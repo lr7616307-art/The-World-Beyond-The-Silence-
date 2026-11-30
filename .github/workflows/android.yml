@@ -18,8 +18,11 @@ jobs:
       - name: Run core tests
         run: dotnet test tests/Libation.Mobile.Core.Tests/Libation.Mobile.Core.Tests.csproj -c Release
 
+  rust:
+    uses: ./.github/workflows/rust-core.yml
+
   build:
-    needs: test
+    needs: [test, rust]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -37,6 +40,11 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Fetch LibriSync Rust core for this ABI
+        uses: actions/download-artifact@v4
+        with:
+          name: rust-core-${{ matrix.expected_abi }}
+          path: src/Libation.Mobile.Android/native-libs/${{ matrix.expected_abi }}
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -67,9 +75,10 @@ jobs:
 
           apk = apks[0]
           with ZipFile(apk) as package:
+              names = set(package.namelist())
               abis = {
                   name.split("/")[1]
-                  for name in package.namelist()
+                  for name in names
                   if name.startswith("lib/") and len(name.split("/")) > 2
               }
 
@@ -80,8 +89,11 @@ jobs:
           print(f"APK size: {size:,} bytes ({size / 1048576:.2f} MiB)")
           if abis != {expected}:
               raise SystemExit(f"Expected only {expected}; APK contains {sorted(abis)}")
-          if size > 25_000_000:
-              raise SystemExit(f"APK exceeds the 25,000,000-byte size ceiling: {size:,} bytes")
+          # Raised from 25 MB when the Rust core (7.5-10.8 MB per ABI before compression) was bundled.
+          if size > 40_000_000:
+              raise SystemExit(f"APK exceeds the 40,000,000-byte size ceiling: {size:,} bytes")
+          if f"lib/{expected}/librust_core.so" not in names:
+              raise SystemExit("librust_core.so is missing from the APK")
           PY
       - name: Upload signed APK only
         uses: actions/upload-artifact@v4

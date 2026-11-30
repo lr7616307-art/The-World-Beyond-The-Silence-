@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="src/Libation.Mobile.Core/Libation.Mobile.Core.csproj" />
+  <Project Path="src/Libation.Mobile.Rust/Libation.Mobile.Rust.csproj" />
   <Project Path="src/Libation.Mobile.UI/Libation.Mobile.UI.csproj" />
   <Project Path="src/Libation.Mobile.Android/Libation.Mobile.Android.csproj" />
   <Project Path="tests/Libation.Mobile.Core.Tests/Libation.Mobile.Core.Tests.csproj" />

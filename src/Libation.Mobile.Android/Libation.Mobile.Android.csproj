@@ -24,5 +24,14 @@
   <ItemGroup>
     <ProjectReference Include="..\Libation.Mobile.UI\Libation.Mobile.UI.csproj" />
     <ProjectReference Include="..\Libation.Mobile.Audible\Libation.Mobile.Audible.csproj" />
+    <ProjectReference Include="..\Libation.Mobile.Rust\Libation.Mobile.Rust.csproj" />
+  </ItemGroup>
+  <!-- LibriSync's Rust core, built by CI (.github/workflows/rust-core.yml) into native-libs/<abi>/.
+       Each ABI is bundled only when its library is present, so the C# projects still build alone. -->
+  <ItemGroup>
+    <AndroidNativeLibrary Include="native-libs/arm64-v8a/librust_core.so" Abi="arm64-v8a"
+                          Condition="Exists('native-libs/arm64-v8a/librust_core.so')" />
+    <AndroidNativeLibrary Include="native-libs/armeabi-v7a/librust_core.so" Abi="armeabi-v7a"
+                          Condition="Exists('native-libs/armeabi-v7a/librust_core.so')" />
   </ItemGroup>
 </Project>

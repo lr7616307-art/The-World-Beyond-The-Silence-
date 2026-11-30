@@ -1,11 +1,8 @@
 name: Rust core (Android)
 
 on:
-  push:
-    branches: [ main ]
-    paths: [ 'native/**', 'client-profiles.json', '.github/workflows/rust-core.yml' ]
-  pull_request:
-    paths: [ 'native/**', 'client-profiles.json', '.github/workflows/rust-core.yml' ]
+  # android.yml calls this so the APK build can bundle the libraries it produces.
+  workflow_call:
   workflow_dispatch:
 
 jobs:

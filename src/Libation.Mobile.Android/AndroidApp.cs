@@ -4,6 +4,7 @@ using Avalonia.Android;
 using Dinah.Core;
 using Libation.Mobile.Audible;
 using Libation.Mobile.Core;
+using Libation.Mobile.Rust;
 using Libation.Mobile.UI;
 using Libation.Mobile.UI.Views;
 using Libation.Mobile.UI.ViewModels;
@@ -23,21 +24,28 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         StartupTrace.Mark("Application.OnCreate begin");
         base.OnCreate();
 
-        // Keep Android-only dependencies in the Android host. Both the complete
-        // Audible identity and the minimum account session use encrypted storage.
+        // Keep Android-only dependencies in the Android host. Sign-in and library sync run
+        // on LibriSync's Rust core; the account lives in Android Keystore-encrypted storage.
         var secrets = new AndroidSecretStore(this);
-        var snapshots = new AudibleIdentitySnapshotStore(secrets);
-        var authenticator = new AudibleAccountAuthenticator(snapshots, new SystemDateTime());
+        var legacySnapshots = new AudibleIdentitySnapshotStore(secrets);
+        var rustBridge = new AndroidRustNativeBridge();
+        var rustAccounts = new RustAccountStore(secrets);
+        var rustDatabase = Path.Combine(
+            System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData),
+            "rust", "librisync.db");
+        var authenticator = new RustAccountAuthenticator(
+            rustBridge, rustAccounts, TimeProvider.System, rustDatabase,
+            token => legacySnapshots.ClearAsync(token));
         var connection = new AccountConnectionService(authenticator, new AccountSessionStore(secrets));
         var browser = new AndroidExternalBrowserLauncher(this);
 
         MainView.PlatformSignInViewModelFactory =
             () => new AudibleSignInViewModel(connection, browser);
 
-        // The provider restores only the identity already stored on this device.
+        // The provider restores only the account already stored on this device.
         // If the user has not signed in, sync reports that sign-in is required.
         MainView.PlatformLibraryCatalogProviderFactory =
-            () => new SavedIdentityAudibleCatalogProvider(snapshots);
+            () => new RustLibraryCatalogProvider(rustBridge, rustAccounts, rustDatabase, TimeProvider.System);
         MainView.PlatformLocalAudioPlayerFactory = () => new AndroidLocalAudioPlayer();
         MainView.PlatformWidevineDiagnosticFactory = () =>
         {
