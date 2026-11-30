@@ -1,0 +1,108 @@
+[package]
+name = "rust-core"
+version = "0.0.1"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+# Optional binary for desktop testing
+[[bin]]
+name = "librisync-cli"
+path = "src/bin/cli.rs"
+required-features = ["cli"]
+
+[features]
+default = []
+cli = ["clap", "tokio/full"]
+
+[dependencies]
+uniffi = "0.28"
+jni = "0.21"
+lazy_static = "1.4"
+
+# Error handling
+thiserror = "1.0"
+anyhow = "1.0"
+
+# HTTP client and async runtime
+reqwest = { version = "0.11", default-features = false, features = ["rustls-tls", "json", "cookies", "stream"] }
+tokio = { version = "1.35", features = ["rt-multi-thread", "fs", "io-util", "time", "sync", "process", "macros"] }
+futures-util = "0.3"
+# CancellationToken for the download pipeline (src/pipeline)
+tokio-util = { version = "0.7", features = ["rt"] }
+# ZIP extraction for store-provided archives (src/pipeline). Deflate only, pure Rust
+# (flate2's default miniz_oxide backend): no C libraries, so it still cross-compiles
+# for Android and iOS.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# Logging facade for the pipeline; the host (server) installs the logger.
+log = "0.4"
+
+# Database
+sqlx = { version = "0.7", features = ["runtime-tokio", "sqlite", "chrono"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Async methods in the Provider trait (multi-provider abstraction)
+async-trait = "0.1"
+
+# Date/time handling
+chrono = { version = "0.4", features = ["serde"] }
+
+# Crypto (for DRM)
+aes = "0.8"
+# "alloc" provides encrypt_padded_vec_mut / decrypt_padded_vec_mut.
+cbc = { version = "0.1", features = ["alloc"] }
+# Amazon's `frc` sign-in cookie: gzip -> AES-CBC -> HMAC-SHA256, keys derived from the
+# device serial with PBKDF2-SHA1. See api/signin_cookies.rs.
+hmac = "0.12"
+sha1 = "0.10"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+flate2 = "1"
+# "oid" is needed for RSA PKCS#1 v1.5 signing (Pkcs1v15Sign::new::<Sha256>), which the
+# ADP request signing in api/signing.rs uses.
+sha2 = { version = "0.10", features = ["oid"] }
+# Query encoding for ADP request signing: the signature covers the exact path+query the
+# server receives, so it must be built the same way reqwest builds it.
+serde_urlencoded = "0.7"
+base64 = "0.21"
+hex = "0.4"
+
+# URL encoding and parsing
+urlencoding = "2.1"
+url = "2.5"
+
+# Random generation (for OAuth PKCE)
+rand = "0.8"
+
+# UUID generation (for device serial numbers)
+uuid = { version = "1.6", features = ["v4"] }
+
+# RSA key generation (for device registration)
+rsa = "0.9"
+pkcs8 = { version = "0.10", features = ["std", "pem"] }
+
+# CLI dependencies (desktop only)
+clap = { version = "4.5", features = ["derive"], optional = true }
+regex = "1.11.3"
+
+# statvfs for the pipeline's free-space check (src/pipeline/fsutil.rs).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[build-dependencies]
+uniffi = { version = "0.28", features = ["build"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full", "test-util"] }
+tempfile = "3.13"
+
+# Release size: the Android APK has a CI size ceiling, and the cdylib otherwise ships
+# with full symbol tables. panic is deliberately left as "unwind" because the JNI bridge
+# relies on catch_unwind to turn panics into JSON errors instead of killing the app.
+[profile.release]
+strip = true
+opt-level = "s"
+lto = "thin"
