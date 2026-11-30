@@ -11,7 +11,7 @@ internal static class StartupTrace
     public static void Mark(string label)
     {
         var sinceProcessStart = global::Android.OS.SystemClock.ElapsedRealtime()
-            - global::Android.OS.Process.StartElapsedRealtime();
+            - global::Android.OS.Process.StartElapsedRealtime;
         global::Android.Util.Log.Info(Tag, $"{label}: {sinceProcessStart} ms since process start");
     }
 }
