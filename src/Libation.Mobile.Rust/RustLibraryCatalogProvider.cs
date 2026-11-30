@@ -75,7 +75,7 @@ public sealed class RustLibraryCatalogProvider(
         return books;
     }
 
-    internal static RemoteAudiobook? Map(JsonElement book)
+    public static RemoteAudiobook? Map(JsonElement book)
     {
         var productId = Text(book, "audible_product_id").Trim();
         if (productId.Length == 0) return null;
@@ -102,7 +102,7 @@ public sealed class RustLibraryCatalogProvider(
         };
     }
 
-    internal static string FormatRuntime(JsonElement book)
+    public static string FormatRuntime(JsonElement book)
     {
         if (!book.TryGetProperty("duration_seconds", out var seconds) || !seconds.TryGetDouble(out var value)
             || !double.IsFinite(value) || value <= 0)
