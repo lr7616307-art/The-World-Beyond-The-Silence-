@@ -547,9 +547,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 LastSuccessfulSync = await _syncStateStore.GetLastSuccessfulSyncAsync(cancellationToken);
             var stored = await _repository.GetBooksAsync(cancellationToken);
             // Remove only the three seeded demo rows from older installations.
-            foreach (var demo in stored.Where(book => book.Status == "Demo" || book.Id.StartsWith("demo-", StringComparison.Ordinal)).ToArray())
+            var demoRows = stored.Where(book => book.Status == "Demo" || book.Id.StartsWith("demo-", StringComparison.Ordinal)).ToArray();
+            foreach (var demo in demoRows)
                 await _repository.RemoveAsync(demo.Id, cancellationToken);
-            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            // Re-read only when rows were actually removed. Most launches have none,
+            // and re-parsing the whole catalogue JSON on the startup path is wasted work.
+            _allBooks = demoRows.Length == 0
+                ? stored
+                : await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
             RefreshAudibleBooks(_allBooks);
             await ReloadQueueAsync(cancellationToken);

@@ -20,6 +20,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
 
     public override void OnCreate()
     {
+        StartupTrace.Mark("Application.OnCreate begin");
         base.OnCreate();
 
         // Keep Android-only dependencies in the Android host. Both the complete
@@ -45,5 +46,6 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
                 ? $"Widevine supported. Security level: {result.SecurityLevel ?? "not reported"}. {result.Diagnostic}"
                 : $"Widevine not available. {result.Diagnostic}";
         };
+        StartupTrace.Mark("Application.OnCreate end");
     }
 }

@@ -1,5 +1,6 @@
 using Android.App;
 using Android.Content.PM;
+using Android.OS;
 using Avalonia.Android;
 
 namespace Libation.Mobile.Android;
@@ -13,4 +14,16 @@ namespace Libation.Mobile.Android;
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode)]
 public class MainActivity : AvaloniaMainActivity
 {
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        StartupTrace.Mark("MainActivity.OnCreate begin");
+        base.OnCreate(savedInstanceState);
+        StartupTrace.Mark("MainActivity.OnCreate end");
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        StartupTrace.Mark("MainActivity.OnResume");
+    }
 }

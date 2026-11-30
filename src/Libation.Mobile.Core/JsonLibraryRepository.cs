@@ -26,10 +26,12 @@ public sealed class JsonLibraryRepository : ILibraryRepository
     public async Task<IReadOnlyList<Audiobook>> GetBooksAsync(
         CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken);
+        // ConfigureAwait(false): nothing here needs the UI thread, so the JSON
+        // parse on the startup path runs on a pool thread instead of blocking it.
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await ReadBooksAsync(cancellationToken);
+            return await ReadBooksAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -138,7 +140,7 @@ public sealed class JsonLibraryRepository : ILibraryRepository
             bufferSize: 4096, useAsync: true);
 
         return await JsonSerializer.DeserializeAsync<List<Audiobook>>(
-                   stream, JsonOptions, cancellationToken) ?? [];
+                   stream, JsonOptions, cancellationToken).ConfigureAwait(false) ?? [];
     }
 
     private async Task WriteBooksAsync(
