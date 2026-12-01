@@ -213,7 +213,7 @@ public sealed class AudiobookDownloaderTests : IDisposable
         var (downloader, _, _) = await Create(new DownloadBridge { LicenseErrorCode = "license_throttled" });
         var ex = await Assert.ThrowsAsync<AudibleLicenseException>(() =>
             downloader.DownloadAsync(new AudiobookDownloadRequest(Metadata())));
-        Assert.True(ex.Throttled);
+        Assert.True(ex.IsThrottled);
     }
 
     [Fact]
@@ -222,7 +222,7 @@ public sealed class AudiobookDownloaderTests : IDisposable
         var (downloader, _, _) = await Create(new DownloadBridge { FinalStatus = "failed" });
         await Assert.ThrowsAsync<HttpRequestException>(() =>
             downloader.DownloadAsync(new AudiobookDownloadRequest(Metadata())));
-        Assert.Empty(Directory.GetFiles(_folder).Where(f => f.Contains("B0ABCDEF12")));
+        Assert.DoesNotContain(Directory.GetFiles(_folder), f => f.Contains("B0ABCDEF12"));
     }
 
     [Fact]
@@ -231,7 +231,7 @@ public sealed class AudiobookDownloaderTests : IDisposable
         var (downloader, _, _) = await Create(ffmpeg: new FakeFfmpeg { DecryptExitCode = 1 });
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             downloader.DownloadAsync(new AudiobookDownloadRequest(Metadata())));
-        Assert.Empty(Directory.GetFiles(_folder).Where(f => f.Contains("B0ABCDEF12")));
+        Assert.DoesNotContain(Directory.GetFiles(_folder), f => f.Contains("B0ABCDEF12"));
     }
 
     [Fact]
@@ -240,7 +240,7 @@ public sealed class AudiobookDownloaderTests : IDisposable
         var (downloader, _, _) = await Create(ffmpeg: new FakeFfmpeg { ValidateLog = "Error while decoding" });
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             downloader.DownloadAsync(new AudiobookDownloadRequest(Metadata())));
-        Assert.Empty(Directory.GetFiles(_folder).Where(f => f.Contains("B0ABCDEF12")));
+        Assert.DoesNotContain(Directory.GetFiles(_folder), f => f.Contains("B0ABCDEF12"));
     }
 
     [Fact]
