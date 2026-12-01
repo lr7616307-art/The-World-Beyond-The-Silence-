@@ -6,6 +6,3 @@ obj/
 *.suo
 *.apk
 *.aab
-
-# Rust libraries copied in by CI
-src/Libation.Mobile.Android/native-libs/

@@ -4,14 +4,32 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Libation.Mobile.Core;
 using Libation.Mobile.UI.ViewModels;
+using Libation.Mobile.UI.Services;
 
 namespace Libation.Mobile.UI.Views;
 
 public partial class MainView : UserControl
 {
     private readonly MainViewModel _viewModel;
+    private static WeakReference<MainView>? _activeView;
+    
+    public static bool TryHandleSystemBack()
+    {
+        return _activeView is not null
+            && _activeView.TryGetTarget(out var view)
+            && view._viewModel.TryNavigateBack();
+    }
     private ILocalAudioPlayer? _localAudioPlayer;
+    private readonly IDownloadQueue? _downloadQueue;
+    private readonly DownloadQueueWorker? _downloadWorker;
+    private readonly IAudioDownloadCompletionHandler? _downloadCompletionHandler;
+    private CancellationTokenSource? _downloadRunCts;
+    private TaskCompletionSource? _downloadRunCompletion;
+    private readonly System.Threading.SemaphoreSlim _downloadRunGate = new(1, 1);
+    private bool _downloadQueueRestartRequested;
+    private CancellationTokenSource? _protectedAudibleOperationCts;
     private string? _playingAudiobookId;
+    private long _playbackSessionGeneration;
     private readonly DispatcherTimer _playbackProgressTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer _playbackCheckpointTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer _sleepTimer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -21,7 +39,12 @@ public partial class MainView : UserControl
     private long? _sleepAtPositionMilliseconds;
     private bool _isSavingPlaybackPosition;
     private bool _isUpdatingPlaybackSlider;
-    private bool? _lastObservedIsPlaying;
+    private bool _isSeekingPlaybackSlider;
+    private CancellationTokenSource? _chapterMetadataLoadCts;
+    private string? _chapterMetadataLoadBookId;
+    private string? _chapterInfoStatusBookId;
+    private string? _chapterInfoStatusTitle;
+    private string? _chapterInfoStatusMessage;
     private static readonly FilePickerFileType AudioFileType = new("Audiobook audio") { Patterns = ["*.mp3", "*.m4a", "*.m4b", "*.aac", "*.flac", "*.ogg", "*.opus", "*.wav"] };
     private static readonly FilePickerFileType BackupFileType = new("Libation Mobile backup") { Patterns = ["*.json"] };
     private static readonly FilePickerFileType CoverImageFileType = new("Audiobook cover image") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp"] };
@@ -30,54 +53,104 @@ public partial class MainView : UserControl
     {
         var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var repository = new JsonLibraryRepository(Path.Combine(dataDirectory, "library.json"));
-        var queue = new JsonDownloadQueue(Path.Combine(dataDirectory, "download-queue.json"));
-        var provider = TryCreate(PlatformLibraryCatalogProviderFactory);
+        var queue = PlatformDownloadQueueFactory?.Invoke()
+            ?? new JsonDownloadQueue(Path.Combine(dataDirectory, "download-queue.json"));
+        _downloadQueue = queue;
+        var provider = PlatformLibraryCatalogProviderFactory?.Invoke();
         var syncService = provider is null ? null : new LibrarySyncService(provider, repository);
         var syncStateStore = new JsonSyncStateStore(Path.Combine(dataDirectory, "library-sync-state.json"));
+        var downloadSettingsStore = new JsonDownloadSettingsStore(Path.Combine(dataDirectory, "download-settings.json"));
         var audioDirectory = Path.Combine(dataDirectory, "audiobooks");
         var coverDirectory = Path.Combine(dataDirectory, "covers");
         var audioImport = new LocalAudioImportService(audioDirectory);
-        var fileImport = new AudiobookFileImportService(audioImport, coverDirectory);
-
-        // Audible downloads are optional: if their platform pieces fail to start, the rest of the app still opens.
-        var providerDownloader = TryCreate(PlatformProviderDownloaderFactory);
-        var providerDownloads = providerDownloader is null
-            ? null
-            : new ProviderDownloadRunner(queue, repository, providerDownloader, fileImport);
         _viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
-            syncStateStore, PlatformWidevineDiagnosticFactory, fileImport,
-            providerDownloads, TryCreate(PlatformDownloadKeepAliveFactory));
-        _localAudioPlayer = TryCreate(PlatformLocalAudioPlayerFactory);
+            syncStateStore, PlatformWidevineDiagnosticFactory, new AudiobookFileImportService(audioImport, coverDirectory),
+            PlatformAudiobookDetailsProviderFactory?.Invoke(), downloadSettingsStore);
+        var downloadPublisher = new StorageFolderAudioDownloadPublisher(
+            () => TopLevel.GetTopLevel(this)?.StorageProvider,
+            downloadSettingsStore, repository, audioImport);
+        _downloadCompletionHandler = downloadPublisher;
+        var ordinaryDownloadSource = new QueuedHttpsAudioDownloadSource(Path.Combine(dataDirectory, "download-staging"));
+        var routedDownloadSource = new RoutedAudioDownloadSource(
+            ordinaryDownloadSource,
+            cancellationToken => PlatformAudibleDownloadSourceFactory is null
+                ? Task.FromResult<IAuthorizedAudioDownloadSource?>(null)
+                : PlatformAudibleDownloadSourceFactory(_viewModel.CurrentDownloadSettings.AudibleQuality, cancellationToken));
+        _downloadWorker = new DownloadQueueWorker(
+            queue,
+            new AudioFileDownloader(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }),
+            routedDownloadSource,
+            downloadPublisher);
+        _localAudioPlayer = PlatformLocalAudioPlayerFactory?.Invoke();
         InitializeComponent();
         DataContext = _viewModel;
-        // Look the slider up by name as well, in case the generated reference was not filled in.
-        (PlaybackSeekSlider ?? this.FindControl<Slider>("PlaybackSeekSlider"))
-            ?.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, PlaybackSeekSliderPointerReleased);
+        // Some Android/Avalonia startup paths do not populate generated x:Name fields.
+        // Resolve the controls from the live visual tree so player updates still reach them.
+        ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
+            ?.AddHandler(
+                Avalonia.Input.InputElement.PointerPressedEvent,
+                PlaybackSeekSliderPointerPressed,
+                Avalonia.Interactivity.RoutingStrategies.Bubble,
+                handledEventsToo: true);
+        ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
+            ?.AddHandler(
+                Avalonia.Input.InputElement.PointerReleasedEvent,
+                PlaybackSeekSliderPointerReleased,
+                Avalonia.Interactivity.RoutingStrategies.Bubble,
+                handledEventsToo: true);
+        ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
+            ?.AddHandler(
+                Avalonia.Input.InputElement.PointerCaptureLostEvent,
+                PlaybackSeekSliderPointerCaptureLost,
+                Avalonia.Interactivity.RoutingStrategies.Bubble,
+                handledEventsToo: true);
+        AttachPlaybackStateNotifications();
+        _activeView = new WeakReference<MainView>(this);
+        PlatformDownloadQueuePauseAction = () =>
+        {
+            if (_activeView is not null && _activeView.TryGetTarget(out var activeView))
+                Dispatcher.UIThread.Post(async () => await activeView.PauseDownloadQueueAsync());
+        };
+        PlatformDownloadQueueResumeAction = () =>
+        {
+            if (_activeView is not null && _activeView.TryGetTarget(out var activeView))
+                Dispatcher.UIThread.Post(async () => await activeView.StartPendingDownloadsAsync());
+        };
+        PlatformWidevineOfflineDownloadCompletedAction = asin =>
+        {
+            if (_activeView is null || !_activeView.TryGetTarget(out var activeView))
+                return;
+            Dispatcher.UIThread.Post(() => _ = activeView.MarkWidevineOfflineDownloadCompletedAsync(asin));
+        };
+        PlatformWidevineOfflineDownloadQueueChangedAction = () =>
+        {
+            if (_activeView is null || !_activeView.TryGetTarget(out var activeView))
+                return;
+            Dispatcher.UIThread.Post(async () =>
+            {
+                try { await activeView._viewModel.RefreshDownloadQueueAsync(); }
+                catch (Exception exception)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Could not refresh Audible download queue: {exception.Message}");
+                }
+            });
+        };
         Loaded += MainViewLoaded;
         Unloaded += MainViewUnloaded;
-    }
-
-    private static T? TryCreate<T>(Func<T>? factory) where T : class
-    {
-        if (factory is null) return null;
-        try { return factory(); }
-        catch (Exception exception)
-        {
-            PlatformErrorReporter?.Invoke("Creating " + typeof(T).Name, exception);
-            return null;
-        }
     }
 
     public MainView(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null)
     {
         _viewModel = new MainViewModel(repository, downloadQueue, syncService);
+        _downloadQueue = downloadQueue;
         InitializeComponent();
         DataContext = _viewModel;
+        _activeView = new WeakReference<MainView>(this);
         Loaded += MainViewLoaded;
         Unloaded += MainViewUnloaded;
     }
 
-    private async void MainViewLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void MainViewLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _playbackProgressTimer.Tick -= PlaybackProgressTimerTick;
         _playbackProgressTimer.Tick += PlaybackProgressTimerTick;
@@ -85,7 +158,25 @@ public partial class MainView : UserControl
         _playbackCheckpointTimer.Tick += PlaybackCheckpointTimerTick;
         _sleepTimer.Tick -= SleepTimerTick;
         _sleepTimer.Tick += SleepTimerTick;
-        await InitializeAndRestorePlaybackAsync();
+
+        // Let Avalonia present the first Home frame before opening the local
+        // catalogue and restoring the playback adapter. This avoids making
+        // disk initialization part of the first visible frame.
+        Dispatcher.UIThread.Post(
+            async () =>
+            {
+                try
+                {
+                    await InitializeAndRestorePlaybackAsync();
+                }
+                catch (Exception ex)
+                {
+                    // A catalogue or playback-restore failure must not crash the UI thread.
+                    System.Diagnostics.Debug.WriteLine($"Audiobook startup initialization failed: {ex}");
+                    _viewModel.ReportAudioStatus("Your library could not be fully loaded. The app is still available; try Reload from Home.");
+                }
+            },
+            DispatcherPriority.Background);
     }
 
     private async Task InitializeAndRestorePlaybackAsync()
@@ -93,7 +184,32 @@ public partial class MainView : UserControl
         // The view may be unloaded and loaded again while the Android playback
         // service keeps running. Recreate its lightweight adapter on each load.
         _localAudioPlayer ??= PlatformLocalAudioPlayerFactory?.Invoke();
+        AttachPlaybackStateNotifications();
         await _viewModel.InitializeAsync();
+        if (_downloadWorker is not null)
+        {
+            // Returning from the background must not mark this view's live
+            // foreground-service transfer as interrupted or queued a second time.
+            var recovered = 0;
+            if (_downloadRunCts is { } activeRun)
+            {
+                if (activeRun.IsCancellationRequested && _downloadRunCompletion is { } completion)
+                    await completion.Task;
+            }
+            else
+            {
+                recovered = await _downloadWorker.RecoverInterruptedDownloadsAsync();
+            }
+            await _viewModel.RefreshDownloadQueueAsync();
+            if (recovered > 0)
+                _viewModel.ReportDownloadSettingsStatus(
+                    $"{recovered} interrupted download(s) were returned to the queue. Tap Start pending downloads when you are ready.");
+        }
+        await ValidateSavedDownloadFolderBookmarkAsync();
+        if (PlatformSignInViewModelFactory?.Invoke() is { } accountViewModel)
+            await accountViewModel.LoadStatusAsync();
+        await AuditWidevineOfflineLibraryAsync(CancellationToken.None);
+        UpdateAudibleAccountSummary();
         if (_localAudioPlayer?.CurrentFilePath is not { Length: > 0 } currentPath)
             return;
 
@@ -103,15 +219,18 @@ public partial class MainView : UserControl
             return;
 
         _playingAudiobookId = currentBook.Id;
+        System.Threading.Interlocked.Increment(ref _playbackSessionGeneration);
         _viewModel.SetNowPlayingBook(currentBook.Id);
         _localAudioPlayer.SetArtwork(currentBook.CoverImagePath);
-        SetPlayerChapterPositions(currentBook);
-        _lastObservedIsPlaying = null;
         _viewModel.ReportAudioStatus((_localAudioPlayer.IsPlaying ? "Playing: " : "Paused: ") + currentBook.Title);
-        // Poll while paused too: notification actions can resume or pause the
-        // service without going through either in-app button handler.
+
+        // Start live UI updates immediately. Chapter metadata is handled separately
+        // with a bounded wait so it can never leave the player on a loading label.
         _playbackProgressTimer.Start();
+        if (_localAudioPlayer.IsPlaying)
+            _playbackCheckpointTimer.Start();
         RestoreSleepTimerUi();
+        BeginChapterMetadataLoad(currentBook.Id);
         UpdatePlaybackProgressUi();
     }
 
@@ -152,6 +271,72 @@ public partial class MainView : UserControl
             await PlayAudiobookAsync(book);
     }
 
+    private async void ExportM4bClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.DetailBook is not { } book ||
+            string.IsNullOrWhiteSpace(book.AudioFilePath) ||
+            !_viewModel.CanExportDetailM4b)
+        {
+            _viewModel.ReportAudioStatus("Choose an existing, unprotected local audio file before exporting M4B.");
+            return;
+        }
+
+        if (!LocalAudioConversionPolicy.IsSupportedUnprotectedInput(book.AudioFilePath))
+        {
+            _viewModel.ReportAudioStatus(
+                "M4B export accepts unprotected local audio only. Protected Audible AAX/AAXC files are not converted.");
+            return;
+        }
+
+        var converter = PlatformUnprotectedAudioConverterFactory?.Invoke();
+        if (converter is null || _downloadCompletionHandler is null)
+        {
+            _viewModel.ReportAudioStatus("The local M4B exporter is unavailable in this Android build.");
+            return;
+        }
+
+        var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var exportDirectory = Path.Combine(dataDirectory, "m4b-export-staging");
+        var outputPath = Path.Combine(exportDirectory, Guid.NewGuid().ToString("N") + ".m4b");
+        try
+        {
+            _viewModel.ReportAudioStatus("Converting unprotected audio to an AAC/M4B-compatible file…");
+            _viewModel.ReportDownloadSettingsStatus("M4B export is running. Keep VØRATH open until it finishes.");
+            await converter.ConvertToM4bAsync(book.AudioFilePath, outputPath);
+
+            var now = DateTimeOffset.UtcNow;
+            var queueItem = new DownloadQueueItem(
+                book.Id, DownloadStatus.Queued, now, now,
+                DisplayTitle: book.Title);
+            await _downloadCompletionHandler.PublishAsync(queueItem, outputPath);
+            await _viewModel.RefreshAudiobookStateAsync(book.Id);
+
+            _viewModel.ReportAudioStatus(
+                "M4B export complete. The unprotected AAC audio was saved to your selected download folder and added to VØRATH's playable library. Existing VØRATH chapter markers remain in the catalogue; this export does not embed chapter atoms in the file.");
+            _viewModel.ReportDownloadSettingsStatus("Playable M4B export completed successfully.");
+        }
+        catch (OperationCanceledException)
+        {
+            _viewModel.ReportAudioStatus("M4B export was cancelled. The original audio was not changed.");
+            _viewModel.ReportDownloadSettingsStatus("M4B export cancelled.");
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine($"Unprotected M4B export failed: {exception}");
+            _viewModel.ReportAudioStatus(
+                exception is NotSupportedException
+                    ? exception.Message
+                    : "M4B export failed. The original audio was kept unchanged; check the source format and selected download folder.");
+            _viewModel.ReportDownloadSettingsStatus("M4B export failed. No completed export was reported.");
+        }
+        finally
+        {
+            try { if (File.Exists(outputPath)) File.Delete(outputPath); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
     private async Task PlayAudiobookAsync(Audiobook book)
     {
         if (string.IsNullOrWhiteSpace(book.AudioFilePath))
@@ -164,21 +349,27 @@ public partial class MainView : UserControl
             _viewModel.ReportAudioStatus("Audio playback is unavailable on this platform.");
             return;
         }
+        var playbackSessionGeneration = System.Threading.Interlocked.Increment(ref _playbackSessionGeneration);
         try
         {
             _localAudioPlayer.Play(book.AudioFilePath, _viewModel.GetResumePositionMilliseconds(book.Id), book.Title);
             _localAudioPlayer.SetArtwork(book.CoverImagePath);
-            SetPlayerChapterPositions(book);
             _playingAudiobookId = book.Id;
             _viewModel.SetNowPlayingBook(book.Id);
-            _lastObservedIsPlaying = null;
             _playbackProgressTimer.Start();
+            _playbackCheckpointTimer.Start();
             _viewModel.ReportAudioStatus("Playing: " + book.Title);
             UpdatePlaybackProgressUi();
+
+            await _viewModel.MarkPlaybackStartedAsync(book.Id);
+            if (playbackSessionGeneration != System.Threading.Interlocked.Read(ref _playbackSessionGeneration))
+                return;
+            BeginChapterMetadataLoad(book.Id);
         }
         catch (Exception)
         {
-            _viewModel.ReportAudioStatus("Could not play this audio file. Re-import it and try again.");
+            if (playbackSessionGeneration == System.Threading.Interlocked.Read(ref _playbackSessionGeneration))
+                _viewModel.ReportAudioStatus("Could not play this audio file. Re-import it and try again.");
         }
     }
 
@@ -188,6 +379,8 @@ public partial class MainView : UserControl
         try
         {
             _localAudioPlayer.Pause();
+            // Keep UI polling active while paused so notification controls stay in sync.
+            _playbackCheckpointTimer.Stop();
             await _viewModel.SavePlaybackPositionAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds);
             UpdatePlaybackProgressUi();
             _viewModel.ReportAudioStatus("Playback paused. Your position has been saved.");
@@ -204,8 +397,8 @@ public partial class MainView : UserControl
         try
         {
             _localAudioPlayer.Resume();
-            _lastObservedIsPlaying = null;
             _playbackProgressTimer.Start();
+            _playbackCheckpointTimer.Start();
             var book = _viewModel.LocalAudioBooks.FirstOrDefault(item => item.Id == _playingAudiobookId);
             if (book is not null) _viewModel.ReportAudioStatus("Playing: " + book.Title);
             UpdatePlaybackProgressUi();
@@ -353,6 +546,7 @@ public partial class MainView : UserControl
         try
         {
             _localAudioPlayer.Pause();
+            // Keep UI polling active while paused so notification controls stay in sync.
             await _viewModel.SavePlaybackPositionAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds);
             UpdatePlaybackProgressUi();
             _viewModel.ReportAudioStatus("Sleep timer finished. Playback paused and position saved.");
@@ -378,7 +572,7 @@ public partial class MainView : UserControl
         {
             _localAudioPlayer.SetPlaybackSpeed(nextSpeed);
             UpdatePlaybackProgressUi();
-            _viewModel.ReportAudioStatus($"Playback speed set to {nextSpeed:0.##}x.");
+            _viewModel.ReportAudioStatus($"Playback speed set to {nextSpeed:0.##}×.");
         }
         catch (Exception)
         {
@@ -416,10 +610,24 @@ public partial class MainView : UserControl
 
     private async void MainViewUnloaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        // Do not cancel the ADRM queue when the UI unloads or the activity
+        // moves to the background. The foreground notification service keeps
+        // the process alive while the worker continues independently of this view.
         _playbackProgressTimer.Stop();
         _playbackCheckpointTimer.Stop();
         _sleepTimer.Stop();
-        (PlaybackSeekSlider ?? this.FindControl<Slider>("PlaybackSeekSlider"))?.RemoveHandler(Avalonia.Input.InputElement.PointerReleasedEvent, PlaybackSeekSliderPointerReleased);
+        ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
+            ?.RemoveHandler(Avalonia.Input.InputElement.PointerPressedEvent, PlaybackSeekSliderPointerPressed);
+        ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
+            ?.RemoveHandler(Avalonia.Input.InputElement.PointerReleasedEvent, PlaybackSeekSliderPointerReleased);
+        ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
+            ?.RemoveHandler(Avalonia.Input.InputElement.PointerCaptureLostEvent, PlaybackSeekSliderPointerCaptureLost);
+        _isSeekingPlaybackSlider = false;
+        if (_localAudioPlayer is ILocalAudioPlayerStateNotifier notifier)
+            notifier.PlaybackStateChanged -= LocalAudioPlayerStateChanged;
+        if (_localAudioPlayer is ILocalAudioPlayerCompletionNotifier completionNotifier)
+            completionNotifier.PlaybackCompleted -= LocalAudioPlaybackCompleted;
+        _chapterMetadataLoadCts?.Cancel();
         _sleepTimer.Tick -= SleepTimerTick;
         _playbackProgressTimer.Tick -= PlaybackProgressTimerTick;
         _playbackCheckpointTimer.Tick -= PlaybackCheckpointTimerTick;
@@ -440,60 +648,320 @@ public partial class MainView : UserControl
             _localAudioPlayer.Dispose();
             _localAudioPlayer = null;
             _playingAudiobookId = null;
-            _lastObservedIsPlaying = null;
         }
     }
 
     private void UpdatePlaybackProgressUi()
     {
-        var isPlaying = _localAudioPlayer?.IsPlaying == true;
-        if (MiniPlayPauseButton is not null) MiniPlayPauseButton.Content = isPlaying ? "⏸" : "▶";
-        if (PlayPauseButton is not null) PlayPauseButton.Content = isPlaying ? "⏸" : "▶";
-        if (_lastObservedIsPlaying != isPlaying)
+        var player = _localAudioPlayer;
+        var position = Math.Max(0, player?.PositionMilliseconds ?? 0);
+        var duration = Math.Max(0, player?.DurationMilliseconds ?? 0);
+        var isPlaying = player?.IsPlaying == true;
+
+        // The mini player, expanded player and notification all read the same
+        // ExoPlayer-backed adapter. Notifications push transitions; this timer
+        // keeps elapsed/remaining time fresh between transitions.
+        var playPauseButton = ResolveControl(PlayPauseButton, "PlayPauseButton");
+        var miniPlayPauseButton = ResolveControl(MiniPlayPauseButton, "MiniPlayPauseButton");
+        var speedButton = ResolveControl(PlaybackSpeedButton, "PlaybackSpeedButton");
+        var seekSlider = ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider");
+        var positionLabel = ResolveControl(PlaybackPositionLabel, "PlaybackPositionLabel");
+        var durationLabel = ResolveControl(PlaybackDurationLabel, "PlaybackDurationLabel");
+        var remainingLabel = ResolveControl(PlaybackRemainingLabel, "PlaybackRemainingLabel");
+
+        var playPauseGeometry = isPlaying
+            ? "M 5 4 H 9 V 20 H 5 Z M 15 4 H 19 V 20 H 15 Z"
+            : "M 7.33 3 L 21.33 12 L 7.33 21 Z";
+        if (playPauseButton is not null)
+            playPauseButton.Foreground = Avalonia.Media.Brushes.White;
+        if (miniPlayPauseButton is not null)
+            miniPlayPauseButton.Foreground = Avalonia.Media.Brushes.White;
+
+        if (playPauseButton?.Content is Avalonia.Controls.Shapes.Path mainPlayPauseIcon)
         {
-            _lastObservedIsPlaying = isPlaying;
-            if (isPlaying) _playbackCheckpointTimer.Start();
-            else _playbackCheckpointTimer.Stop();
+            mainPlayPauseIcon.Data = Avalonia.Media.Geometry.Parse(playPauseGeometry);
+            mainPlayPauseIcon.Fill = Avalonia.Media.Brushes.White;
+            mainPlayPauseIcon.Stroke = Avalonia.Media.Brushes.White;
+        }
+        if (miniPlayPauseButton?.Content is Avalonia.Controls.Shapes.Path miniPlayPauseIcon)
+        {
+            miniPlayPauseIcon.Data = Avalonia.Media.Geometry.Parse(playPauseGeometry);
+            miniPlayPauseIcon.Fill = Avalonia.Media.Brushes.White;
+            miniPlayPauseIcon.Stroke = Avalonia.Media.Brushes.White;
+        }
+        if (speedButton is not null)
+        {
+            var speed = player?.PlaybackSpeed ?? 1f;
+            speedButton.Content = $"{speed:0.##}x";
         }
 
-        if (PlaybackSeekSlider is null || PlaybackPositionLabel is null
-            || PlaybackDurationLabel is null || PlaybackRemainingLabel is null)
+        UpdateCurrentChapterUi(position, duration);
+
+        // The main timeline represents the entire audiobook, not the current chapter.
+        // Keep chapter navigation and chapter title separate from whole-book seeking.
+        if (seekSlider is null || positionLabel is null || durationLabel is null || remainingLabel is null)
             return;
 
-        var position = Math.Max(0, _localAudioPlayer?.PositionMilliseconds ?? 0);
-        var duration = Math.Max(0, _localAudioPlayer?.DurationMilliseconds ?? 0);
-        var chapterRange = GetCurrentChapterRange(position, duration);
-        var chapterElapsed = Math.Max(0, position - chapterRange.Start);
-        var chapterDuration = Math.Max(0, chapterRange.End - chapterRange.Start);
-        UpdateCurrentChapterUi(position, duration);
-        if (PlaybackSpeedButton is not null)
-        {
-            var speed = _localAudioPlayer?.PlaybackSpeed ?? 1f;
-            PlaybackSpeedButton.Content = $"{speed:0.##}x";
-        }
+        var hasCurrentChapter = TryGetCurrentChapterRange(position, duration, out var chapterStart, out var chapterEnd);
+        var seekRangeStart = hasCurrentChapter ? chapterStart : 0;
+        var seekRangeEnd = hasCurrentChapter ? chapterEnd : duration;
+        var seekRangeDuration = Math.Max(0, seekRangeEnd - seekRangeStart);
+
         _isUpdatingPlaybackSlider = true;
         try
         {
-            PlaybackSeekSlider.Maximum = Math.Max(1, chapterDuration);
-            PlaybackSeekSlider.Value = chapterDuration > 0 ? Math.Min(chapterElapsed, chapterDuration) : 0;
-            PlaybackSeekSlider.IsEnabled = duration > 0 && _playingAudiobookId is not null;
-            PlaybackPositionLabel.Text = FormatPlaybackTime(chapterElapsed);
-            PlaybackDurationLabel.Text = chapterDuration > 0 ? FormatPlaybackTime(chapterDuration) : "--:--";
-            var remaining = Math.Max(0, chapterDuration - chapterElapsed);
-            PlaybackRemainingLabel.Text = chapterDuration > 0 ? $"-{FormatPlaybackTime(remaining)}" : "--:--";
+            // With chapter markers, the slider is scoped to the current chapter.
+            // Without markers (or before the first marker), it remains whole-book.
+            seekSlider.Maximum = Math.Max(1, seekRangeDuration);
+            if (!_isSeekingPlaybackSlider)
+                seekSlider.Value = duration > 0
+                    ? Math.Clamp(position - seekRangeStart, 0, seekRangeDuration)
+                    : 0;
+            seekSlider.IsEnabled = duration > 0 && _playingAudiobookId is not null;
+
+            positionLabel.Text = duration > 0
+                ? FormatPlaybackTime(hasCurrentChapter
+                    ? Math.Clamp(position - chapterStart, 0, Math.Max(0, chapterEnd - chapterStart))
+                    : Math.Clamp(position, 0, duration))
+                : "--:--";
+            durationLabel.Text = duration > 0
+                ? "−" + FormatPlaybackTime(Math.Max(0, duration - position))
+                : "−--:--";
+            remainingLabel.Text = duration > 0
+                ? "−" + FormatPlaybackTime(Math.Max(0, (hasCurrentChapter ? chapterEnd : duration) - position))
+                : "−--:--";
         }
         finally { _isUpdatingPlaybackSlider = false; }
     }
 
-    private (long Start, long End) GetCurrentChapterRange(long positionMilliseconds, long durationMilliseconds)
+    private T? ResolveControl<T>(T? generatedControl, string name) where T : Control
+        => generatedControl ?? this.FindControl<T>(name);
+
+    private void AttachPlaybackStateNotifications()
     {
-        var book = _playingAudiobookId is null ? null : _viewModel.LocalAudioBooks.FirstOrDefault(item => item.Id == _playingAudiobookId);
+        if (_localAudioPlayer is ILocalAudioPlayerStateNotifier notifier)
+        {
+            notifier.PlaybackStateChanged -= LocalAudioPlayerStateChanged;
+            notifier.PlaybackStateChanged += LocalAudioPlayerStateChanged;
+        }
+        if (_localAudioPlayer is ILocalAudioPlayerCompletionNotifier completionNotifier)
+        {
+            completionNotifier.PlaybackCompleted -= LocalAudioPlaybackCompleted;
+            completionNotifier.PlaybackCompleted += LocalAudioPlaybackCompleted;
+        }
+    }
+
+    private void LocalAudioPlayerStateChanged(object? sender, EventArgs e)
+        => Dispatcher.UIThread.Post(UpdatePlaybackProgressUi, DispatcherPriority.Background);
+
+    private void LocalAudioPlaybackCompleted(object? sender, AudioPlaybackCompletedEventArgs e)
+    {
+        // Capture which play request was current when the engine reported EOF.
+        // A replay of the same audiobook gets a different generation even though
+        // its catalogue ID and file path are identical.
+        var playbackSessionGeneration = System.Threading.Interlocked.Read(ref _playbackSessionGeneration);
+        Dispatcher.UIThread.Post(
+            () => _ = HandleLocalAudioPlaybackCompletedAsync(e, playbackSessionGeneration),
+            DispatcherPriority.Normal);
+    }
+
+    private async Task HandleLocalAudioPlaybackCompletedAsync(
+        AudioPlaybackCompletedEventArgs e,
+        long playbackSessionGeneration)
+    {
+        // Match by the completed file path rather than the currently selected row:
+        // ExoPlayer may finish just as the user navigates to another screen/title.
+        var completedBook = _viewModel.LocalAudioBooks.FirstOrDefault(book =>
+            !string.IsNullOrWhiteSpace(book.AudioFilePath) &&
+            string.Equals(book.AudioFilePath, e.FilePath, StringComparison.Ordinal));
+        if (completedBook is null)
+            return;
+
+        await _viewModel.MarkPlaybackCompletedAsync(completedBook.Id);
+
+        // Do not let an earlier completion callback clear a replay of the same
+        // audiobook. IDs are not session-unique, so compare the generation as
+        // well. If replay began while the completion save was in flight, restore
+        // the new session's In progress status after the older Finished write.
+        if (playbackSessionGeneration != System.Threading.Interlocked.Read(ref _playbackSessionGeneration))
+        {
+            if (string.Equals(_playingAudiobookId, completedBook.Id, StringComparison.Ordinal))
+                await _viewModel.MarkPlaybackStartedAsync(completedBook.Id);
+            return;
+        }
+
+        // A different audiobook may have started while this completion was
+        // being saved. Its player must remain untouched.
+        if (!string.Equals(_playingAudiobookId, completedBook.Id, StringComparison.Ordinal))
+            return;
+
+        _playbackProgressTimer.Stop();
+        _playbackCheckpointTimer.Stop();
+        _sleepTimer.Stop();
+        _chapterMetadataLoadCts?.Cancel();
+        _chapterMetadataLoadCts = null;
+        _chapterMetadataLoadBookId = null;
+        _chapterInfoStatusBookId = null;
+        _chapterInfoStatusTitle = null;
+        _chapterInfoStatusMessage = null;
+
+        _viewModel.ClearNowPlayingBook(completedBook.Id);
+        _playingAudiobookId = null;
+        _viewModel.ReportAudioStatus("Finished: " + completedBook.Title);
+    }
+
+    private void BeginChapterMetadataLoad(string audiobookId)
+    {
+        _chapterMetadataLoadCts?.Cancel();
+        _chapterMetadataLoadCts = null;
+        _chapterMetadataLoadBookId = audiobookId;
+        _chapterInfoStatusBookId = audiobookId;
+
+        var book = _viewModel.LocalAudioBooks.FirstOrDefault(item => item.Id == audiobookId);
+        if (book is null)
+        {
+            _chapterInfoStatusTitle = "Chapter information unavailable";
+            _chapterInfoStatusMessage = "The current audiobook could not be found in the local catalogue.";
+            UpdatePlaybackProgressUi();
+            return;
+        }
+
+        var chapters = AudiobookChapterService.Normalize(book.Chapters);
+        if (chapters.Count > 0)
+        {
+            _chapterInfoStatusBookId = null;
+            _chapterInfoStatusTitle = null;
+            _chapterInfoStatusMessage = null;
+            SetPlayerChapterPositions(book);
+            UpdatePlaybackProgressUi();
+            return;
+        }
+
+        _chapterInfoStatusTitle = "Loading chapter information…";
+        _chapterInfoStatusMessage = "Checking the audiobook file for embedded chapter markers.";
+        UpdatePlaybackProgressUi();
+
+        var cancellation = new CancellationTokenSource();
+        _chapterMetadataLoadCts = cancellation;
+        _ = LoadChapterMetadataWithTimeoutAsync(audiobookId, cancellation);
+    }
+
+    private async Task LoadChapterMetadataWithTimeoutAsync(string audiobookId, CancellationTokenSource cancellation)
+    {
+        var timedOut = false;
+        try
+        {
+            var loadTask = _viewModel.LoadChapterMetadataAsync(audiobookId, cancellation.Token);
+            var completed = await Task.WhenAny(loadTask, Task.Delay(TimeSpan.FromSeconds(5)));
+            if (completed != loadTask)
+            {
+                timedOut = true;
+                cancellation.Cancel();
+                SetChapterInformationStatus(
+                    audiobookId,
+                    "Chapter information unavailable",
+                    "Reading embedded chapter markers took longer than 5 seconds. Playback can continue; add markers in audiobook details if needed.");
+                _ = ObserveTimedOutChapterLoadAsync(loadTask, cancellation, audiobookId);
+                return;
+            }
+
+            var loaded = await loadTask;
+            if (!string.Equals(_playingAudiobookId, audiobookId, StringComparison.Ordinal))
+                return;
+
+            var refreshedBook = _viewModel.LocalAudioBooks.FirstOrDefault(item => item.Id == audiobookId);
+            var chapters = AudiobookChapterService.Normalize(refreshedBook?.Chapters);
+            if (loaded && chapters.Count > 0 && refreshedBook is not null)
+            {
+                _chapterInfoStatusBookId = null;
+                _chapterInfoStatusTitle = null;
+                _chapterInfoStatusMessage = null;
+                SetPlayerChapterPositions(refreshedBook);
+                UpdatePlaybackProgressUi();
+            }
+            else
+            {
+                SetChapterInformationStatus(
+                    audiobookId,
+                    "Chapter information unavailable",
+                    "No embedded chapter markers were found. Add chapter markers in audiobook details.");
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // A new audiobook or view lifecycle cancelled this metadata read.
+        }
+        catch (Exception ex)
+        {
+            SetChapterInformationStatus(
+                audiobookId,
+                "Chapter information unavailable",
+                $"Chapter metadata could not be read ({ex.GetType().Name}). Playback can continue.");
+        }
+        finally
+        {
+            if (!timedOut)
+            {
+                if (ReferenceEquals(_chapterMetadataLoadCts, cancellation))
+                {
+                    _chapterMetadataLoadCts = null;
+                    _chapterMetadataLoadBookId = null;
+                }
+                cancellation.Dispose();
+            }
+        }
+    }
+
+    private async Task ObserveTimedOutChapterLoadAsync(
+        Task<bool> loadTask,
+        CancellationTokenSource cancellation,
+        string audiobookId)
+    {
+        try { await loadTask; }
+        catch (Exception) { /* The visible timeout state has already been reported. */ }
+        finally
+        {
+            if (ReferenceEquals(_chapterMetadataLoadCts, cancellation))
+            {
+                _chapterMetadataLoadCts = null;
+                _chapterMetadataLoadBookId = null;
+            }
+            cancellation.Dispose();
+        }
+    }
+
+    private void SetChapterInformationStatus(string audiobookId, string title, string message)
+    {
+        if (!string.Equals(_playingAudiobookId, audiobookId, StringComparison.Ordinal))
+            return;
+        _chapterInfoStatusBookId = audiobookId;
+        _chapterInfoStatusTitle = title;
+        _chapterInfoStatusMessage = message;
+        UpdatePlaybackProgressUi();
+    }
+
+    private bool TryGetCurrentChapterRange(
+        long positionMilliseconds,
+        long durationMilliseconds,
+        out long chapterStart,
+        out long chapterEnd)
+    {
+        chapterStart = 0;
+        chapterEnd = Math.Max(0, durationMilliseconds);
+
+        var book = _playingAudiobookId is null
+            ? null
+            : _viewModel.LocalAudioBooks.FirstOrDefault(item => item.Id == _playingAudiobookId);
         var chapters = AudiobookChapterService.Normalize(book?.Chapters, durationMilliseconds);
-        var index = AudiobookChapterService.FindCurrentChapterIndex(chapters, positionMilliseconds);
-        if (chapters.Count == 0 || index < 0) return (0, Math.Max(0, durationMilliseconds));
-        var start = chapters[index].StartPositionMilliseconds;
-        var end = index + 1 < chapters.Count ? chapters[index + 1].StartPositionMilliseconds : durationMilliseconds;
-        return (start, Math.Max(start, end));
+        var currentIndex = AudiobookChapterService.FindCurrentChapterIndex(chapters, positionMilliseconds);
+        if (currentIndex < 0)
+            return false;
+
+        chapterStart = chapters[currentIndex].StartPositionMilliseconds;
+        chapterEnd = currentIndex + 1 < chapters.Count
+            ? chapters[currentIndex + 1].StartPositionMilliseconds
+            : Math.Max(chapterStart, durationMilliseconds);
+        return chapterEnd >= chapterStart;
     }
 
     private void SetPlayerChapterPositions(Audiobook book)
@@ -505,33 +973,34 @@ public partial class MainView : UserControl
 
     private void UpdateCurrentChapterUi(long positionMilliseconds, long durationMilliseconds)
     {
-        if (CurrentChapterTitleLabel is null || ChapterProgressLabel is null)
+        var titleLabel = ResolveControl(CurrentChapterTitleLabel, "CurrentChapterTitleLabel");
+        var progressLabel = ResolveControl(ChapterProgressLabel, "ChapterProgressLabel");
+        if (titleLabel is null || progressLabel is null)
             return;
 
         var book = _playingAudiobookId is null
             ? null
             : _viewModel.LocalAudioBooks.FirstOrDefault(item => item.Id == _playingAudiobookId);
-        if (book is null)
-        {
-            CurrentChapterTitleLabel.Text = "Chapter information unavailable";
-            ChapterProgressLabel.Text = "The current audiobook could not be identified.";
-            return;
-        }
-
-        var chapters = AudiobookChapterService.Normalize(book.Chapters, durationMilliseconds);
+        var chapters = AudiobookChapterService.Normalize(book?.Chapters, durationMilliseconds);
         var currentIndex = AudiobookChapterService.FindCurrentChapterIndex(chapters, positionMilliseconds);
 
         if (chapters.Count == 0)
         {
-            CurrentChapterTitleLabel.Text = "No chapter information available";
-            ChapterProgressLabel.Text = "No embedded chapter markers were found in this audiobook.";
+            titleLabel.Text = _chapterInfoStatusBookId == _playingAudiobookId
+                ? _chapterInfoStatusTitle ?? "Chapter information unavailable"
+                : book is null ? "No audiobook selected" : "Chapter information unavailable";
+            progressLabel.Text = _chapterInfoStatusBookId == _playingAudiobookId
+                ? _chapterInfoStatusMessage ?? "No embedded chapter markers are available."
+                : book is null
+                    ? "Choose an audiobook to display chapter information."
+                    : "No embedded chapter markers were found. Add markers in audiobook details.";
             return;
         }
 
         if (currentIndex < 0)
         {
-            CurrentChapterTitleLabel.Text = "Before first chapter";
-            ChapterProgressLabel.Text = $"Starts at {FormatPlaybackTime(chapters[0].StartPositionMilliseconds)}";
+            titleLabel.Text = "Before first chapter";
+            progressLabel.Text = $"Starts at {FormatPlaybackTime(chapters[0].StartPositionMilliseconds)}";
             return;
         }
 
@@ -539,11 +1008,12 @@ public partial class MainView : UserControl
         var end = currentIndex + 1 < chapters.Count
             ? chapters[currentIndex + 1].StartPositionMilliseconds
             : durationMilliseconds;
-        CurrentChapterTitleLabel.Text = current.Title;
-        var chapterRange = end > current.StartPositionMilliseconds
-            ? $"{FormatPlaybackTime(current.StartPositionMilliseconds)} – {FormatPlaybackTime(end)}"
-            : $"from {FormatPlaybackTime(current.StartPositionMilliseconds)}";
-        ChapterProgressLabel.Text = $"Chapter {currentIndex + 1} of {chapters.Count} · {chapterRange}";
+        titleLabel.Text = current.Title;
+        var chapterDuration = Math.Max(0, end - current.StartPositionMilliseconds);
+        var chapterElapsed = Math.Clamp(positionMilliseconds - current.StartPositionMilliseconds, 0, chapterDuration);
+        progressLabel.Text = chapterDuration > 0
+            ? $"Chapter {currentIndex + 1} of {chapters.Count} · {FormatPlaybackTime(chapterElapsed)} / {FormatPlaybackTime(chapterDuration)}"
+            : $"Chapter {currentIndex + 1} of {chapters.Count} · Duration unavailable";
     }
 
     private static string FormatPlaybackTime(long milliseconds)
@@ -552,31 +1022,80 @@ public partial class MainView : UserControl
         return time.TotalHours >= 1 ? time.ToString(@"h\:mm\:ss") : time.ToString(@"m\:ss");
     }
 
-    private void PlaybackSeekSliderPointerReleased(object? sender, Avalonia.Input.PointerReleasedEventArgs e)
+    private long GetAudiobookSeekTarget(double sliderValue, long currentPosition, long duration)
+    {
+        var targetOffset = Math.Max(0, (long)sliderValue);
+        if (TryGetCurrentChapterRange(currentPosition, duration, out var chapterStart, out var chapterEnd))
+        {
+            return Math.Clamp(chapterStart + targetOffset, chapterStart, chapterEnd);
+        }
+
+        return duration > 0 ? Math.Clamp(targetOffset, 0, duration) : targetOffset;
+    }
+
+    private void PlaybackSeekSliderPointerPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
     {
         if (_isUpdatingPlaybackSlider || _localAudioPlayer is null || _playingAudiobookId is null)
             return;
 
-        var duration = _localAudioPlayer.DurationMilliseconds;
-        var chapterRange = GetCurrentChapterRange(_localAudioPlayer.PositionMilliseconds, duration);
-        var target = Math.Max(0, chapterRange.Start + (long)PlaybackSeekSlider.Value);
-        if (duration > 0) target = Math.Min(target, duration);
-        _localAudioPlayer.Seek(target);
-        UpdateCurrentChapterUi(target, duration);
+        _isSeekingPlaybackSlider = true;
+    }
+
+    private void PlaybackSeekSliderPointerCaptureLost(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (!_isSeekingPlaybackSlider)
+            return;
+
+        // If the gesture is interrupted (for example, the app loses pointer capture),
+        // abandon the preview value and let the next progress update restore playback time.
+        _isSeekingPlaybackSlider = false;
         UpdatePlaybackProgressUi();
-        _ = _viewModel.SavePlaybackPositionAsync(_playingAudiobookId, target);
+    }
+
+    private async void PlaybackSeekSliderPointerReleased(object? sender, Avalonia.Input.PointerReleasedEventArgs e)
+    {
+        var seekSlider = ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider");
+        if (!_isSeekingPlaybackSlider)
+            return;
+
+        _isSeekingPlaybackSlider = false;
+        var player = _localAudioPlayer;
+        var audiobookId = _playingAudiobookId;
+        if (_isUpdatingPlaybackSlider || player is null || audiobookId is null || seekSlider is null)
+        {
+            UpdatePlaybackProgressUi();
+            return;
+        }
+
+        try
+        {
+            var duration = player.DurationMilliseconds;
+            var target = GetAudiobookSeekTarget(seekSlider.Value, player.PositionMilliseconds, duration);
+            player.Seek(target);
+            UpdateCurrentChapterUi(target, duration);
+            UpdatePlaybackProgressUi();
+            await _viewModel.SavePlaybackPositionAsync(audiobookId, target);
+        }
+        catch (Exception)
+        {
+            // A seek gesture must never crash the UI thread. The player may have
+            // moved successfully even if persisting its resume position failed.
+            UpdatePlaybackProgressUi();
+            _viewModel.ReportAudioStatus("Playback moved, but its new position could not be saved.");
+        }
     }
 
     private async void SeekToSelectedPositionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_isUpdatingPlaybackSlider || _localAudioPlayer is null || _playingAudiobookId is null)
+        var seekSlider = ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider");
+        if (_isUpdatingPlaybackSlider || _localAudioPlayer is null || _playingAudiobookId is null || seekSlider is null)
             return;
 
         try
         {
-            var target = Math.Max(0, (long)PlaybackSeekSlider.Value);
             var duration = _localAudioPlayer.DurationMilliseconds;
-            if (duration > 0) target = Math.Min(target, duration);
+            var target = GetAudiobookSeekTarget(
+                seekSlider.Value, _localAudioPlayer.PositionMilliseconds, duration);
             _localAudioPlayer.Seek(target);
             await _viewModel.SavePlaybackPositionAsync(_playingAudiobookId, target);
             UpdatePlaybackProgressUi();
@@ -702,7 +1221,384 @@ public partial class MainView : UserControl
         => await _viewModel.ReloadAsync();
 
     private async void SyncLibraryClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => await _viewModel.SyncLibraryAsync();
+        => await SyncLibraryAndUpdateAccountAsync();
+
+    internal async Task SyncLibraryAndUpdateAccountAsync()
+    {
+        await _viewModel.SyncLibraryAsync();
+        await AuditWidevineOfflineLibraryAsync(CancellationToken.None);
+        UpdateAudibleAccountSummary();
+    }
+
+    /// <summary>
+    /// Reconciles local "offline available" labels with the saved Audible
+    /// Widevine key-set and the title-scoped encrypted DASH cache. A missing
+    /// account identity or transient audit failure never clears catalogue state.
+    /// </summary>
+    private async Task AuditWidevineOfflineLibraryAsync(CancellationToken cancellationToken)
+    {
+        if (PlatformWidevinePlaybackCoordinatorFactory is null)
+            return;
+
+        var candidates = _viewModel.AudibleBooks
+            .Where(book => book.IsWidevineOfflineAvailable
+                && book.Id.StartsWith("provider:", StringComparison.Ordinal))
+            .ToArray();
+        if (candidates.Length == 0)
+            return;
+
+        try
+        {
+            var coordinator = await PlatformWidevinePlaybackCoordinatorFactory(cancellationToken);
+            if (coordinator is null)
+                return;
+
+            var unavailableCount = 0;
+            foreach (var book in candidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var asin = book.Id["provider:".Length..];
+                var hasLicense = await coordinator.HasOfflineLicenseAsync(asin, cancellationToken);
+                var hasCompleteMedia = hasLicense
+                    && await coordinator.HasOfflineMediaAsync(asin, cancellationToken);
+
+                if (hasCompleteMedia)
+                    continue;
+
+                await _viewModel.MarkWidevineOfflineRemovedAsync(book.Id, cancellationToken);
+                unavailableCount++;
+            }
+
+            if (unavailableCount > 0)
+            {
+                _viewModel.ReportAudioStatus(
+                    $"{unavailableCount} Audible offline title(s) need to be downloaded again. Open a title and tap Download offline to restore it.");
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // The integrity check is best-effort; a transient storage/DRM failure
+            // must not interrupt login, catalogue sync or ordinary playback.
+            _viewModel.ReportAudioStatus(
+                "Could not verify every Audible offline copy. Their status will be checked again when you open a title.");
+        }
+    }
+
+    private void UpdateAudibleAccountSummary()
+    {
+        var accountViewModel = PlatformSignInViewModelFactory?.Invoke();
+        if (accountViewModel is null) return;
+
+        if (!accountViewModel.HasConnectedAccount)
+        {
+            accountViewModel.UpdateLibrarySummary(0, null, "Connect an Audible account to sync its library.");
+            return;
+        }
+
+        if (_viewModel.LastSuccessfulSync is null)
+        {
+            accountViewModel.UpdateLibrarySummary(
+                0, null, "Account connected. Sync your Audible library to load its titles.");
+            return;
+        }
+
+        var status = _viewModel.SyncStatus.StartsWith("Provider not connected", StringComparison.Ordinal)
+            ? "Your previously synced library is saved. Sync to refresh it."
+            : _viewModel.SyncStatus;
+        accountViewModel.UpdateLibrarySummary(_viewModel.AudibleBooks.Count, _viewModel.LastSuccessfulSync, status);
+    }
+
+    private async void AudibleBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: Audiobook book }) return;
+        _viewModel.OpenBookDetails(book.Id);
+        await _viewModel.LoadProviderBookDetailsAsync(book.Id);
+    }
+
+    private async void DownloadAudibleBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: Audiobook book })
+            await DownloadOrPlayAudibleBookAsync(book);
+    }
+
+    private async void DownloadAudibleBookFromDetailClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.DetailBook is { } book)
+            await DownloadOrPlayAudibleBookAsync(book);
+    }
+
+    private async Task DownloadOrPlayAudibleBookAsync(Audiobook book)
+    {
+        if (!book.Id.StartsWith("provider:", StringComparison.Ordinal))
+            return;
+
+        // Only genuinely unprotected local audio may enter the ordinary player.
+        if (!string.IsNullOrWhiteSpace(book.AudioFilePath))
+        {
+            await PlayAudiobookAsync(book);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(book.ProtectedAudioFileName))
+        {
+            _viewModel.ReportAudioStatus(
+                $"The protected Audible backup is already saved as {book.ProtectedAudioFileName}. It remains encrypted and will not be opened in VØRATH.");
+            return;
+        }
+
+        // Use the authenticated Audible ADRM download queue. The result remains
+        // protected (AAX/AAXC) when Audible grants protected media; this action
+        // does not start Widevine playback or attempt to remove protection.
+        await DownloadProtectedAudibleBackupAsync(book);
+    }
+
+    private async Task MarkWidevineOfflineDownloadCompletedAsync(string asin)
+    {
+        try
+        {
+            var audiobookId = "provider:" + asin;
+            await _viewModel.MarkWidevineOfflineAvailableAsync(audiobookId);
+            await _viewModel.RefreshDownloadQueueAsync();
+            await _viewModel.RefreshAudiobookStateAsync(audiobookId);
+            _viewModel.ReportAudioStatus(
+                "Audible's protected offline copy is cached. Protected Audible playback is currently disabled in VØRATH.");
+        }
+        catch (Exception ex)
+        {
+            var message = string.IsNullOrWhiteSpace(ex.Message)
+                ? "the protected offline state could not be refreshed"
+                : ex.Message;
+            if (message.Length > 300) message = message[..300];
+            _viewModel.ReportAudioStatus(
+                "The protected offline copy was reported complete, but its status could not be refreshed: " + message);
+        }
+    }
+
+    private async Task DownloadProtectedAudibleBackupAsync(Audiobook book)
+    {
+        var asin = book.Id.StartsWith("provider:", StringComparison.Ordinal)
+            ? book.Id["provider:".Length..]
+            : string.Empty;
+        if (string.IsNullOrWhiteSpace(asin) || _downloadQueue is null)
+        {
+            _viewModel.ReportAudioStatus("The Audible protected download queue is not available in this build.");
+            return;
+        }
+
+        _viewModel.ReportAudioStatus("Requesting an authorized Audible protected download and preparing the transfer…");
+
+        // This is the authenticated Audible ADRM content-licence route. It saves
+        // the provider-granted protected AAX/AAXC file; it never starts playback.
+        await _viewModel.EnqueueAudibleDownloadAsync(book.Id, book.Title);
+        await _viewModel.RefreshDownloadQueueAsync();
+        if (!(await _downloadQueue.GetItemsAsync()).Any(item => item.AudiobookId == book.Id))
+        {
+            _viewModel.ReportAudioStatus("The Audible protected download could not be added to the persistent queue.");
+            return;
+        }
+
+        await StartPendingDownloadsAsync();
+        var refreshedBook = await _viewModel.RefreshAudiobookStateAsync(book.Id) ?? book;
+        var completedItem = (await _downloadQueue.GetItemsAsync())
+            .FirstOrDefault(item => item.AudiobookId == book.Id);
+        switch (completedItem?.Status)
+        {
+            case DownloadStatus.Protected:
+                _viewModel.ReportAudioStatus(
+                    $"Download finished: protected backup {refreshedBook.ProtectedAudioFileName ?? "(.aax/.aaxc)"} was copied to {refreshedBook.ProtectedAudioFolderName ?? "the selected folder"}. It remains encrypted and is not playable in VØRATH.");
+                _viewModel.ReportDownloadSettingsStatus(
+                    "Protected backup saved. It remains encrypted and is not playable in VØRATH.");
+                break;
+
+            case DownloadStatus.Completed:
+                _viewModel.ReportAudioStatus(
+                    "Audible granted an unprotected audio file rather than a protected backup. It was saved as an ordinary local audio file.");
+                _viewModel.ReportDownloadSettingsStatus(
+                    "Audible supplied unprotected audio. No protected backup was created.");
+                break;
+
+            case DownloadStatus.Failed:
+                if (!string.IsNullOrWhiteSpace(refreshedBook.ProtectedAudioFileName))
+                {
+                    _viewModel.ReportAudioStatus(
+                        $"This download attempt failed: {completedItem.ErrorMessage ?? "check the connection and retry"}. Your previously saved protected backup ({refreshedBook.ProtectedAudioFileName}) was not removed.");
+                }
+                else
+                {
+                    _viewModel.ReportAudioStatus(
+                        completedItem.ErrorMessage ?? "Audible did not authorize this protected download. No completed file was published.");
+                }
+                _viewModel.ReportDownloadSettingsStatus("Protected download failed. No new completed file was reported.");
+                break;
+
+            case DownloadStatus.Downloading:
+                _viewModel.ReportAudioStatus(
+                    "Protected download is still running. Check Settings → Downloads for progress and Pause/Resume.");
+                break;
+
+            case DownloadStatus.Queued:
+            case DownloadStatus.Paused:
+                _viewModel.ReportAudioStatus(
+                    "Protected download is queued or paused. Open Settings → Downloads to start or resume it.");
+                break;
+
+            default:
+                _viewModel.ReportAudioStatus(
+                    "No completed protected download was confirmed. Check Settings → Downloads for the current queue state.");
+                break;
+        }
+    }
+
+    private void CancelProtectedAudibleOperationClicked(
+        object? sender,
+        Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var cancellation = _protectedAudibleOperationCts;
+        if (cancellation is null)
+            return;
+
+        try
+        {
+            cancellation.Cancel();
+            _viewModel.ReportAudioStatus("Cancelling the Audible licence/download request…");
+        }
+        catch (ObjectDisposedException)
+        {
+            // The operation completed between the button tap and cancellation.
+        }
+    }
+
+    private async void ProbeAudibleRenewalClicked(
+        object? sender,
+        Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var book = _viewModel.DetailBook;
+        if (book is null || !book.IsWidevineOfflineAvailable ||
+            !book.Id.StartsWith("provider:", StringComparison.Ordinal))
+            return;
+
+        if (PlatformWidevinePlaybackCoordinatorFactory is null)
+        {
+            _viewModel.ReportAudioStatus("Audible renewal diagnostics are unavailable on this platform.");
+            return;
+        }
+
+        if (_protectedAudibleOperationCts is not null)
+        {
+            _viewModel.ReportAudioStatus("Another Audible operation is already running. Cancel it before starting the diagnostic.");
+            return;
+        }
+
+        var operationCts = new CancellationTokenSource();
+        _protectedAudibleOperationCts = operationCts;
+        _viewModel.SetProtectedAudibleOperationInProgress(true);
+
+        try
+        {
+            var coordinator = await PlatformWidevinePlaybackCoordinatorFactory(operationCts.Token);
+            if (coordinator is null)
+            {
+                _viewModel.ReportAudioStatus("Sign in to the Audible account that saved this offline title.");
+                return;
+            }
+
+            var asin = book.Id["provider:".Length..];
+            _viewModel.ReportAudioStatus(
+                "Sending an Audible renewal diagnostic challenge. The returned licence will not be installed or used to replace your saved copy.");
+
+            var result = await coordinator.ProbeOfflineLicenseRenewalAsync(
+                asin, operationCts.Token);
+
+            var status = string.IsNullOrWhiteSpace(result.StatusCode)
+                ? "not supplied"
+                : result.StatusCode;
+            var message = $"Audible renewal diagnostic: status {status}; " +
+                $"licence payload {(result.LicensePayloadPresent ? "present" : "missing")}; " +
+                $"licence ID {(result.LicenseIdentifierPresent ? "present" : "missing")}. " +
+                "The response was not applied; your saved offline copy was not replaced.";
+
+            if (!string.IsNullOrWhiteSpace(result.GrantedRight))
+                message += $" Granted right: {result.GrantedRight}.";
+            if (!string.IsNullOrWhiteSpace(result.AccessExpiryDate))
+                message += $" Access expiry: {result.AccessExpiryDate}.";
+            if (!string.IsNullOrWhiteSpace(result.LicenseExpirationDate))
+                message += $" Licence expiration: {result.LicenseExpirationDate}.";
+
+            var denialReasons = result.LicenseDenialReasons
+                .Where(reason => !string.IsNullOrWhiteSpace(reason))
+                .Take(3)
+                .Select(reason => reason.Trim()[..Math.Min(140, reason.Trim().Length)])
+                .ToArray();
+            if (denialReasons.Length > 0)
+                message += $" Denial reasons: {string.Join("; ", denialReasons)}.";
+
+            if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+                message += $" Audible message: {result.ErrorMessage[..Math.Min(200, result.ErrorMessage.Length)]}";
+
+            _viewModel.ReportAudioStatus(message);
+        }
+        catch (OperationCanceledException) when (operationCts.IsCancellationRequested)
+        {
+            _viewModel.ReportAudioStatus("Audible renewal diagnostic cancelled. The saved offline copy was not replaced.");
+        }
+        catch (Exception ex)
+        {
+            _viewModel.ReportAudioStatus(
+                $"Audible renewal diagnostic failed ({ex.GetType().Name}). The saved offline copy was not replaced.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_protectedAudibleOperationCts, operationCts))
+                _protectedAudibleOperationCts = null;
+            _viewModel.SetProtectedAudibleOperationInProgress(false);
+            operationCts.Dispose();
+        }
+    }
+
+    private async void RemoveAudibleOfflineBookClicked(
+        object? sender,
+        Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var book = _viewModel.DetailBook;
+        if (book is null || !book.IsWidevineOfflineAvailable)
+            return;
+
+        if (PlatformWidevinePlaybackCoordinatorFactory is null)
+        {
+            _viewModel.ReportAudioStatus("Offline Audible management is unavailable on this platform.");
+            return;
+        }
+
+        try
+        {
+            var coordinator = await PlatformWidevinePlaybackCoordinatorFactory(CancellationToken.None);
+            if (coordinator is null)
+            {
+                _viewModel.ReportAudioStatus("Sign in to the Audible account that downloaded this title.");
+                return;
+            }
+
+            var asin = book.Id["provider:".Length..];
+            _viewModel.ReportAudioStatus("Stopping protected playback and releasing the Audible offline licence…");
+            await coordinator.RemoveOfflineLicenseAsync(asin);
+            await _viewModel.MarkWidevineOfflineRemovedAsync(book.Id);
+            _viewModel.ReportAudioStatus("The Audible offline copy and its protected cache have been removed from VØRATH.");
+        }
+        catch (OperationCanceledException)
+        {
+            _viewModel.ReportAudioStatus("Offline title removal was cancelled.");
+        }
+        catch (Exception)
+        {
+            _viewModel.ReportAudioStatus(
+                "Could not remove this offline Audible title. The saved licence is retained when release fails; check the account and try again.");
+        }
+    }
 
     private void ProbeWidevineClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.ProbeWidevine();
@@ -746,6 +1642,18 @@ public partial class MainView : UserControl
             await _viewModel.RemoveBookAsync(book.Id);
     }
 
+    private void AddAccountClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.OpenAddAccountSheet();
+
+    private void CloseAddAccountSheetClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.CloseAddAccountSheet();
+
+    private void AudibleAddAccountClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _viewModel.CloseAddAccountSheet();
+        AudibleSignInClicked(sender, e);
+    }
+
     private async void AudibleSignInClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         try
@@ -757,13 +1665,16 @@ public partial class MainView : UserControl
             }
             var vm = PlatformSignInViewModelFactory();
             await vm.BeginSignInAsync();
-            await vm.LoadStatusAsync();
-            await vm.LoadStatusAsync();
-            _viewModel.ReportAudioStatus(vm.ConnectionStatusLabel + ". " + vm.Status);
+            if (!vm.HasConnectedAccount)
+                UpdateAudibleAccountSummary();
+            // BeginSignInAsync owns the final status (including the provider error).
+            // Reloading here would overwrite a useful failure message with generic
+            // "sign-in required" state when the account is not yet connected.
+            _viewModel.ReportSyncStatus(vm.ConnectionStatusLabel + ". " + vm.Status);
         }
         catch (Exception ex)
         {
-            _viewModel.ReportAudioStatus($"Audible sign-in failed ({ex.GetType().Name}).");
+            _viewModel.ReportSyncStatus($"Audible sign-in failed: {ex.Message}");
         }
     }
 
@@ -774,7 +1685,10 @@ public partial class MainView : UserControl
             if (PlatformSignInViewModelFactory is null) return;
             var vm = PlatformSignInViewModelFactory();
             await vm.DisconnectAsync();
+            if (!vm.HasConnectedAccount)
+                await _viewModel.ClearAllWidevineOfflineFlagsAsync();
             await vm.LoadStatusAsync();
+            UpdateAudibleAccountSummary();
             _viewModel.ReportAudioStatus(vm.Status);
         }
         catch (Exception ex)
@@ -791,6 +1705,108 @@ public partial class MainView : UserControl
             ResumeAudioClicked(sender, e);
         else
             _viewModel.ReportAudioStatus("Choose an audiobook in Library and tap Play first.");
+    }
+
+    private async Task ValidateSavedDownloadFolderBookmarkAsync()
+    {
+        var bookmark = _viewModel.CurrentDownloadSettings.DirectoryBookmark;
+        if (string.IsNullOrWhiteSpace(bookmark))
+            return;
+
+        var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storageProvider is null)
+        {
+            _viewModel.ReportDownloadSettingsStatus("Folder access is unavailable in this environment. Choose a folder again on Android.");
+            return;
+        }
+
+        try
+        {
+            using var folder = await storageProvider.OpenFolderBookmarkAsync(bookmark);
+            _viewModel.ReportDownloadSettingsStatus(folder is null
+                ? "The saved folder permission is no longer available. Choose the download folder again."
+                : $"Download folder ready: {folder.Name}");
+        }
+        catch (Exception)
+        {
+            _viewModel.ReportDownloadSettingsStatus("The saved folder permission could not be restored. Choose the download folder again.");
+        }
+    }
+
+    private async void ChooseDownloadFolderClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storageProvider is null || !storageProvider.CanPickFolder)
+        {
+            _viewModel.ReportDownloadSettingsStatus("Folder selection is not supported on this device.");
+            return;
+        }
+
+        try
+        {
+            var folders = await storageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Choose VØRATH download folder",
+                AllowMultiple = false
+            });
+            if (folders.Count == 0)
+                return;
+
+            var folder = folders[0];
+            try
+            {
+                var bookmark = await folder.SaveBookmarkAsync();
+                if (string.IsNullOrWhiteSpace(bookmark))
+                {
+                    _viewModel.ReportDownloadSettingsStatus("Android did not grant persistent access to that folder. Please choose another folder.");
+                    return;
+                }
+
+                await _viewModel.SetDownloadDirectoryAsync(bookmark, folder.Name);
+                _viewModel.ReportDownloadSettingsStatus($"Download folder saved: {folder.Name}");
+            }
+            finally
+            {
+                folder.Dispose();
+            }
+
+            await ValidateSavedDownloadFolderBookmarkAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // User cancelled the picker; keep the previously selected folder.
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Download folder selection failed: {ex}");
+            _viewModel.ReportDownloadSettingsStatus("Could not save that folder. Please choose it again.");
+        }
+    }
+
+    private async void CycleDownloadFolderOrganizationClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        try
+        {
+            await _viewModel.CycleDownloadFolderOrganizationAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Download organization preference save failed: {ex}");
+            _viewModel.ReportDownloadSettingsStatus("Could not save the file organization preference.");
+        }
+    }
+
+    private async void CycleAudibleDownloadQualityClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        try
+        {
+            await _viewModel.CycleAudibleDownloadQualityAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Audible download quality preference save failed: {ex}");
+            _viewModel.ReportDownloadSettingsStatus("Could not save the Audible download quality preference.");
+        }
     }
 
     private async void ImportAudiobookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -839,31 +1855,343 @@ public partial class MainView : UserControl
         await _viewModel.ImportCoverArtAsync(book.Id, files[0].Name, stream);
     }
 
+    public async void QueueAuthorizedDownloadClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.DetailBook is not { } book || book.IsProviderCatalogueEntry)
+            return;
+
+        var urlBox = ResolveControl(AuthorizedDownloadUrlBox, "AuthorizedDownloadUrlBox");
+        var sourceUrl = urlBox?.Text ?? string.Empty;
+        await _viewModel.EnqueueAuthorizedDownloadAsync(book.Id, sourceUrl);
+        if (_viewModel.DownloadSettingsStatus.StartsWith("Added to the download queue.", StringComparison.Ordinal))
+        {
+            if (urlBox is not null) urlBox.Text = string.Empty;
+            await StartPendingDownloadsAsync();
+        }
+    }
+
+    public async void DownloadQueueActionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_downloadRunCts is not null)
+        {
+            await PauseDownloadQueueAsync();
+            return;
+        }
+
+        await StartPendingDownloadsAsync();
+    }
+
+    private async Task PauseDownloadQueueAsync()
+    {
+        Task? completionTask;
+        var requestedPause = false;
+
+        await _downloadRunGate.WaitAsync();
+        try
+        {
+            completionTask = _downloadRunCompletion?.Task;
+            if (_downloadRunCts is { } running && !running.IsCancellationRequested)
+            {
+                // Cancel while holding the same gate used to reserve/clear a run.
+                // Start can no longer race with a stale or replaced CTS.
+                _downloadQueueRestartRequested = false;
+                running.Cancel();
+                requestedPause = true;
+            }
+        }
+        finally
+        {
+            _downloadRunGate.Release();
+        }
+
+        if (completionTask is not null)
+            await completionTask;
+
+        await _viewModel.RefreshDownloadQueueAsync();
+        if (requestedPause || _viewModel.QueueItems.Any(item => item.Status == DownloadStatus.Paused))
+        {
+            _viewModel.ReportDownloadSettingsStatus(
+                "Downloads paused. Partial bytes are saved and will be used when you resume.");
+        }
+    }
+
+    private void OpenDownloadsPageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.OpenDownloadsPage();
+
+    private void CloseDownloadsPageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.CloseDownloadsPage();
+
+    private void CancelQueueRemovalClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.CancelQueueRemoval();
+
+    private async void ConfirmQueueRemovalClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var pendingId = _viewModel.PendingQueueRemovalId;
+        if (!string.IsNullOrWhiteSpace(pendingId) && _downloadQueue is not null)
+        {
+            var pendingItem = (await _downloadQueue.GetItemsAsync())
+                .FirstOrDefault(item => item.AudiobookId == pendingId);
+            if (pendingItem?.Status == DownloadStatus.Downloading)
+                await PauseDownloadQueueAsync();
+        }
+
+        await _viewModel.ConfirmQueueRemovalAsync();
+    }
+
+    private async Task StartPendingDownloadsAsync()
+    {
+        if (_downloadWorker is null || _downloadQueue is null)
+        {
+            _viewModel.ReportDownloadSettingsStatus("The download worker is unavailable in this build.");
+            return;
+        }
+        if (!_viewModel.HasSelectedDownloadDirectory)
+        {
+            _viewModel.ReportDownloadSettingsStatus("Choose a download folder in Settings before starting downloads.");
+            return;
+        }
+
+        CancellationTokenSource? cancellation = null;
+        TaskCompletionSource? completion = null;
+        Task? previousCompletion = null;
+
+        // Reserve the runner before the first queue I/O. A second Start tap now
+        // sees the active runner immediately; a Pause tap can cancel it even
+        // while queue state is being refreshed.
+        await _downloadRunGate.WaitAsync();
+        try
+        {
+            if (_downloadRunCts is { } existingRun)
+            {
+                if (!existingRun.IsCancellationRequested)
+                {
+                    // A caller may have enqueued an item just as the current loop
+                    // observed an empty queue. The current loop will process it if
+                    // possible; request one safe follow-up check after it exits.
+                    _downloadQueueRestartRequested = true;
+                    return;
+                }
+
+                previousCompletion = _downloadRunCompletion?.Task;
+            }
+            else
+            {
+                cancellation = new CancellationTokenSource();
+                completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _downloadRunCts = cancellation;
+                _downloadRunCompletion = completion;
+                _viewModel.SetDownloadQueueRunning(true);
+            }
+        }
+        finally
+        {
+            _downloadRunGate.Release();
+        }
+
+        // A previous paused run is still unwinding. Wait outside the gate so its
+        // finally block can clear the old run, then compete safely for a new one.
+        if (previousCompletion is not null)
+        {
+            await previousCompletion;
+            await StartPendingDownloadsAsync();
+            return;
+        }
+
+        if (cancellation is null || completion is null)
+            return;
+
+        try
+        {
+            var queuedItems = await _downloadQueue.GetItemsAsync(cancellation.Token);
+            foreach (var pausedItem in queuedItems.Where(item => item.Status == DownloadStatus.Paused))
+            {
+                await _downloadQueue.UpdateStatusAsync(
+                    pausedItem.AudiobookId, DownloadStatus.Queued,
+                    cancellationToken: cancellation.Token);
+            }
+
+            await _viewModel.RefreshDownloadQueueAsync(cancellation.Token);
+            queuedItems = await _downloadQueue.GetItemsAsync(cancellation.Token);
+            if (!queuedItems.Any(item => item.Status == DownloadStatus.Queued))
+            {
+                _viewModel.ReportDownloadSettingsStatus("There are no pending downloads.");
+                return;
+            }
+
+            _viewModel.ReportDownloadSettingsStatus("Download queue started. Downloads run one at a time.");
+            PlatformDownloadNotificationStartAction?.Invoke("VØRATH · Audiobook downloads");
+            var lastNotificationBytes = 0L;
+            var lastNotificationAt = DateTimeOffset.UtcNow;
+            var lastNotificationPercent = -1;
+            var progress = new Progress<DownloadQueueProgress>(value =>
+            {
+                if (!_viewModel.IsDownloadQueueRunning)
+                    return;
+                _viewModel.ReportDownloadProgress(value);
+                var now = DateTimeOffset.UtcNow;
+                var percent = value.Percentage is { } p ? (int)Math.Clamp(Math.Round(p), 0, 100) : (int?)null;
+                if (now - lastNotificationAt < TimeSpan.FromSeconds(1) &&
+                    percent == lastNotificationPercent)
+                    return;
+
+                var title = _viewModel.QueueItems.FirstOrDefault(item => item.AudiobookId == value.AudiobookId)?.DisplayTitle
+                    ?? "Downloading audiobook";
+                var elapsed = Math.Max(0.1, (now - lastNotificationAt).TotalSeconds);
+                var speed = Math.Max(0, value.BytesReceived - lastNotificationBytes) / elapsed;
+                lastNotificationBytes = value.BytesReceived;
+                lastNotificationAt = now;
+                lastNotificationPercent = percent ?? -1;
+                var detail = value.TotalBytes is > 0
+                    ? $"{value.Percentage:0}% · {FormatTransferBytes(value.BytesReceived)} of {FormatTransferBytes(value.TotalBytes.Value)} · {FormatTransferBytes((long)speed)}/s"
+                    : $"{FormatTransferBytes(value.BytesReceived)} downloaded · {FormatTransferBytes((long)speed)}/s";
+                if (speed > 0 && value.TotalBytes is > 0 && value.TotalBytes.Value > value.BytesReceived)
+                {
+                    var remaining = TimeSpan.FromSeconds((value.TotalBytes.Value - value.BytesReceived) / speed);
+                    detail += $" · {FormatTransferEta(remaining)} left";
+                }
+                PlatformDownloadNotificationUpdateAction?.Invoke(title, detail, percent, percent is null);
+            });
+
+            while (await _downloadWorker.ProcessNextAsync(progress, cancellation.Token))
+            {
+                await _viewModel.RefreshDownloadQueueAsync(cancellation.Token);
+                await _viewModel.RefreshLibraryAfterDownloadAsync(cancellation.Token);
+            }
+
+            await _viewModel.RefreshDownloadQueueAsync(CancellationToken.None);
+            await _viewModel.RefreshLibraryAfterDownloadAsync(CancellationToken.None);
+            var finalItems = await _downloadQueue.GetItemsAsync(CancellationToken.None);
+            var failed = finalItems.Count(item => item.Status == DownloadStatus.Failed);
+            var protectedCount = finalItems.Count(item => item.Status == DownloadStatus.Protected);
+            _viewModel.ReportDownloadSettingsStatus(failed > 0
+                ? $"{failed} download(s) failed. Check the queue for details and retry options."
+                : protectedCount > 0
+                    ? $"{protectedCount} protected file(s) downloaded. They remain DRM-protected and are not playable in VØRATH."
+                    : "All queued downloads finished successfully.");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            await _viewModel.RefreshDownloadQueueAsync(CancellationToken.None);
+            _viewModel.ReportDownloadSettingsStatus(
+                "Downloads paused. The active item retains its partial bytes and can be resumed.");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Download queue processing failed: {ex}");
+            _viewModel.ReportDownloadSettingsStatus("The download queue stopped unexpectedly. Pending items are preserved.");
+        }
+        finally
+        {
+            _viewModel.ReportDownloadProgress(null);
+            if (cancellation.IsCancellationRequested)
+                PlatformDownloadNotificationPausedAction?.Invoke();
+            else
+                PlatformDownloadNotificationFinishAction?.Invoke();
+
+            var restartRequested = false;
+            await _downloadRunGate.WaitAsync();
+            try
+            {
+                if (ReferenceEquals(_downloadRunCts, cancellation))
+                {
+                    _downloadRunCts = null;
+                    _downloadRunCompletion = null;
+                    _viewModel.SetDownloadQueueRunning(false);
+                    restartRequested = _downloadQueueRestartRequested && !cancellation.IsCancellationRequested;
+                    _downloadQueueRestartRequested = false;
+                }
+                cancellation.Dispose();
+                completion.TrySetResult();
+            }
+            finally
+            {
+                _downloadRunGate.Release();
+            }
+
+            // Close the narrow race where an item is enqueued after the worker's
+            // final empty-queue check but before this runner clears its state.
+            if (restartRequested && _downloadQueue is not null &&
+                (await _downloadQueue.GetItemsAsync()).Any(item => item.Status == DownloadStatus.Queued))
+            {
+                await StartPendingDownloadsAsync();
+            }
+        }
+    }
+
+    private static string FormatTransferBytes(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024d:0.0} KB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024d * 1024):0.0} MB";
+        return $"{bytes / (1024d * 1024 * 1024):0.00} GB";
+    }
+
+    private static string FormatTransferEta(TimeSpan remaining)
+    {
+        if (remaining.TotalHours >= 1) return $"~{(int)remaining.TotalHours}h {remaining.Minutes}m";
+        if (remaining.TotalMinutes >= 1) return $"~{(int)remaining.TotalMinutes}m {remaining.Seconds}s";
+        return $"~{Math.Max(1, remaining.Seconds)}s";
+    }
+
     private async void QueueClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: Audiobook book })
             await _viewModel.EnqueueAsync(book.Id);
     }
 
-    private async void DownloadAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (sender is Button { DataContext: Audiobook book })
-            await _viewModel.EnqueueAsync(book.Id);
-    }
-
-    private void CancelDownloadClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => _viewModel.CancelProviderDownload();
-
     private async void RetryQueueClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: DownloadQueueItem item } && item.Status == DownloadStatus.Failed)
+        {
+            if (item.AudiobookId.StartsWith("provider:", StringComparison.Ordinal))
+            {
+                await _viewModel.EnqueueAudibleDownloadAsync(
+                    item.AudiobookId, item.DisplayTitle ?? "Audible audiobook");
+                await _viewModel.RefreshDownloadQueueAsync();
+                await StartPendingDownloadsAsync();
+                return;
+            }
+
             await _viewModel.RetryFailedAsync(item.AudiobookId);
+            if (item.SourceUrl is not null)
+                await StartPendingDownloadsAsync();
+        }
     }
 
-    private async void RemoveQueueClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void RemoveQueueClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: DownloadQueueItem item })
-            await _viewModel.RemoveFromQueueAsync(item.AudiobookId);
+            _viewModel.RequestQueueRemoval(item.AudiobookId, item.DisplayTitle ?? "this audiobook");
+    }
+
+    private async void QueueAudibleDownloadActionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: DownloadQueueItem item } ||
+            !item.AudiobookId.StartsWith("provider:", StringComparison.Ordinal) ||
+            _downloadQueue is null)
+            return;
+
+        // Read the persisted status rather than the possibly stale item template.
+        // The worker marks an item Downloading before its first provider/network call.
+        var currentItem = (await _downloadQueue.GetItemsAsync())
+            .FirstOrDefault(entry => entry.AudiobookId == item.AudiobookId);
+        if (currentItem is null)
+            return;
+
+        if (currentItem.Status == DownloadStatus.Downloading)
+        {
+            await PauseDownloadQueueAsync();
+            _viewModel.ReportDownloadSettingsStatus(
+                "Audible protected download paused. Partial bytes are retained for resume.");
+            return;
+        }
+
+        // Re-enqueue a paused provider item before requesting a run. If another
+        // item is already downloading, that runner will pick this one up next.
+        await _viewModel.EnqueueAudibleDownloadAsync(
+            currentItem.AudiobookId, currentItem.DisplayTitle ?? "Audible audiobook");
+        await _viewModel.RefreshDownloadQueueAsync();
+        await StartPendingDownloadsAsync();
     }
 
     private void HomeTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectTab(0);
@@ -881,10 +2209,7 @@ public partial class MainView : UserControl
         => _viewModel.CloseFullPlayer();
 
     private void OpenChaptersClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        _viewModel.OpenChapters();
-        UpdatePlaybackProgressUi();
-    }
+        => _viewModel.OpenChapters();
 
     private void CloseChaptersClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.CloseChapters();
@@ -907,10 +2232,17 @@ public partial class MainView : UserControl
         }
     }
 
-    private void OpenBookDetailsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void OpenHomeSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.OpenHomeSearch();
+
+    private void CloseHomeSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.CloseHomeSearch();
+
+    private async void OpenBookDetailsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string audiobookId })
-            _viewModel.OpenBookDetails(audiobookId);
+        if (sender is not Button { Tag: string audiobookId }) return;
+        _viewModel.OpenBookDetails(audiobookId);
+        await _viewModel.LoadProviderBookDetailsAsync(audiobookId);
     }
     private void CloseBookDetailsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.CloseBookDetails();
@@ -929,15 +2261,8 @@ public partial class MainView : UserControl
         if (_viewModel.DetailBook is not { } book) return;
         await ChooseCoverForBookAsync(book);
     }
-    private void ToggleHomeSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (HomeSearchBox is null) return;
-        HomeSearchBox.IsVisible = !HomeSearchBox.IsVisible;
-        if (HomeSearchToggleButton is not null)
-            HomeSearchToggleButton.Content = HomeSearchBox.IsVisible ? "×" : "⌕";
-        if (HomeSearchBox.IsVisible)
-            Dispatcher.UIThread.Post(() => HomeSearchBox.Focus());
-    }
+    private void ShowAllClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.SetListeningStatusFilter("All");
 
     private void ShowNotStartedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.SetListeningStatusFilter("Not started");
@@ -967,12 +2292,11 @@ public partial class MainView : UserControl
     private async void MarkInProgressClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ApplyListeningStatusAsync("In progress");
     private async void MarkNotStartedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ApplyListeningStatusAsync("Not started");
 
-    private async void RemoveImportedBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void RemoveImportedBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_viewModel.MenuBook is not { } book) return;
         _viewModel.CloseBookMenu();
-        var confirmed = await ShowConfirmDialogAsync($"Remove \"{book.Title}\" from your library?");
-        if (confirmed) await _viewModel.RemoveBookAsync(book.Id);
+        _viewModel.RequestRemoveBook(book.Id);
     }
 
     private void EditImportedBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1013,48 +2337,14 @@ public partial class MainView : UserControl
         _viewModel.OpenBookDetails(book.Id);
     }
 
-    private async Task<bool> ShowConfirmDialogAsync(string message)
-    {
-        var dialog = new Window
-        {
-            Title = "Confirm removal",
-            Width = 340,
-            SizeToContent = SizeToContent.Height,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            CanResize = false
-        };
-        var result = false;
-        var yes = new Button { Content = "Remove", MinWidth = 110 };
-        var no = new Button { Content = "Cancel", MinWidth = 110 };
-        yes.Click += (_, _) => { result = true; dialog.Close(); };
-        no.Click += (_, _) => dialog.Close();
-        dialog.Content = new StackPanel
-        {
-            Margin = new Avalonia.Thickness(20),
-            Spacing = 16,
-            Children =
-            {
-                new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
-                new StackPanel
-                {
-                    Orientation = Avalonia.Layout.Orientation.Horizontal,
-                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-                    Spacing = 10,
-                    Children = { no, yes }
-                }
-            }
-        };
-        var owner = TopLevel.GetTopLevel(this) as Window;
-        if (owner is null) return false;
-        await dialog.ShowDialog(owner);
-        return result;
-    }
+    private void RemoveSelectedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.RequestRemoveSelectedAudiobooks();
 
-    private async void RemoveSelectedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        var confirmed = await ShowConfirmDialogAsync($"Remove {_viewModel.SelectedAudiobookCountLabel} from your library?");
-        if (confirmed) await _viewModel.RemoveSelectedAudiobooksAsync();
-    }
+    private async void ConfirmRemovalClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await _viewModel.ConfirmPendingRemovalAsync();
+
+    private void CancelRemovalClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.CancelPendingRemoval();
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
 }

@@ -6,14 +6,18 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
   <application android:allowBackup="false"
-               android:label="VØRATH"
+               android:label="VØRATH Lab"
                android:icon="@mipmap/ic_launcher"
                android:usesCleartextTraffic="false">
     <service android:name="org.libationmobile.app.AndroidLocalAudioPlaybackService"
              android:exported="false"
              android:foregroundServiceType="mediaPlayback" />
-    <service android:name="org.libationmobile.app.AndroidDownloadService"
+    <service android:name="org.libationmobile.app.AndroidWidevineOfflineDownloadService"
+             android:exported="false"
+             android:foregroundServiceType="dataSync" />
+    <service android:name="org.libationmobile.app.AndroidDownloadNotificationService"
              android:exported="false"
              android:foregroundServiceType="dataSync" />
   </application>

@@ -61,6 +61,88 @@ public sealed class JsonDownloadQueue : IDownloadQueue
         }, cancellationToken);
     }
 
+    public async Task EnqueueProviderAsync(
+        string audiobookId,
+        string displayTitle,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(displayTitle);
+        const string providerPrefix = "provider:";
+        if (!audiobookId.StartsWith(providerPrefix, StringComparison.Ordinal) ||
+            audiobookId.Length != providerPrefix.Length + 10 ||
+            audiobookId.AsSpan(providerPrefix.Length).ToString().Any(character => !char.IsAsciiLetterOrDigit(character)))
+            throw new ArgumentException("A valid Audible provider identifier is required.", nameof(audiobookId));
+        if (displayTitle.Trim().Length > 300)
+            throw new ArgumentOutOfRangeException(nameof(displayTitle));
+
+        await MutateAsync(items =>
+        {
+            var index = items.FindIndex(item =>
+                string.Equals(item.AudiobookId, audiobookId, StringComparison.Ordinal));
+            var now = DateTimeOffset.UtcNow;
+            if (index < 0)
+            {
+                items.Add(new DownloadQueueItem(
+                    audiobookId, DownloadStatus.Queued, now, now,
+                    DisplayTitle: displayTitle.Trim()));
+                return;
+            }
+
+            var existing = items[index];
+            var status = existing.Status is DownloadStatus.Failed or DownloadStatus.Completed or DownloadStatus.Paused
+                ? DownloadStatus.Queued
+                : existing.Status;
+            items[index] = existing with
+            {
+                Status = status,
+                UpdatedAtUtc = now,
+                ErrorMessage = status == DownloadStatus.Queued ? null : existing.ErrorMessage,
+                DisplayTitle = displayTitle.Trim()
+            };
+        }, cancellationToken);
+    }
+
+    public async Task EnqueueAuthorizedAsync(
+        string audiobookId,
+        string sourceUrl,
+        string displayTitle,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(displayTitle);
+        var uri = AuthorizedAudioDownloadUrl.Parse(sourceUrl);
+
+        await MutateAsync(items =>
+        {
+            var existingIndex = items.FindIndex(item =>
+                string.Equals(item.AudiobookId, audiobookId, StringComparison.Ordinal));
+            var now = DateTimeOffset.UtcNow;
+
+            if (existingIndex < 0)
+            {
+                items.Add(new DownloadQueueItem(
+                    audiobookId, DownloadStatus.Queued, now, now,
+                    SourceUrl: uri.AbsoluteUri, DisplayTitle: displayTitle.Trim()));
+                return;
+            }
+
+            var existing = items[existingIndex];
+            if (existing.Status == DownloadStatus.Downloading ||
+                existing.Status == DownloadStatus.Completed)
+                return;
+
+            items[existingIndex] = existing with
+            {
+                Status = DownloadStatus.Queued,
+                UpdatedAtUtc = now,
+                ErrorMessage = null,
+                SourceUrl = uri.AbsoluteUri,
+                DisplayTitle = displayTitle.Trim()
+            };
+        }, cancellationToken);
+    }
+
     public async Task UpdateStatusAsync(
         string audiobookId,
         DownloadStatus status,
@@ -89,11 +171,59 @@ public sealed class JsonDownloadQueue : IDownloadQueue
             if (status == DownloadStatus.Failed && normalizedError is null)
                 throw new ArgumentException("A failed item must include a short error message.", nameof(errorMessage));
 
+            var restartingProtectedCopy =
+                status == DownloadStatus.Downloading &&
+                current.Status == DownloadStatus.Protected;
+
             items[index] = current with
             {
                 Status = status,
                 UpdatedAtUtc = DateTimeOffset.UtcNow,
-                ErrorMessage = normalizedError
+                ErrorMessage = normalizedError,
+                BytesReceived = restartingProtectedCopy ? 0 : current.BytesReceived,
+                TotalBytes = restartingProtectedCopy ? null : current.TotalBytes
+            };
+        }, cancellationToken);
+    }
+
+    public async Task UpdateProgressAsync(
+        string audiobookId,
+        long bytesReceived,
+        long? totalBytes,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
+        if (bytesReceived < 0 || totalBytes is < 0)
+            throw new ArgumentOutOfRangeException(nameof(bytesReceived));
+
+        await MutateAsync(items =>
+        {
+            var index = items.FindIndex(item =>
+                string.Equals(item.AudiobookId, audiobookId, StringComparison.Ordinal));
+            if (index < 0)
+                return;
+
+            var current = items[index];
+            // Ignore late progress callbacks after pause/completion/failure.
+            if (current.Status != DownloadStatus.Downloading)
+                return;
+
+            var updatedTotal = totalBytes is > 0
+                ? current.TotalBytes is > 0
+                    ? Math.Max(current.TotalBytes.Value, totalBytes.Value)
+                    : totalBytes
+                : current.TotalBytes;
+            var updatedBytes = Math.Max(current.BytesReceived, bytesReceived);
+            // Never reduce the already persisted byte count to match a later,
+            // smaller provider length report. Expand the known total instead.
+            if (updatedTotal is > 0 && updatedBytes > updatedTotal.Value)
+                updatedTotal = updatedBytes;
+
+            items[index] = current with
+            {
+                BytesReceived = updatedBytes,
+                TotalBytes = updatedTotal,
+                UpdatedAtUtc = DateTimeOffset.UtcNow
             };
         }, cancellationToken);
     }
@@ -173,9 +303,11 @@ public sealed class JsonDownloadQueue : IDownloadQueue
     private static bool IsAllowedTransition(DownloadStatus current, DownloadStatus next)
         => current switch
         {
-            DownloadStatus.Queued => next is DownloadStatus.Downloading or DownloadStatus.Failed,
-            DownloadStatus.Downloading => next is DownloadStatus.Completed or DownloadStatus.Failed or DownloadStatus.Queued,
+            DownloadStatus.Queued => next is DownloadStatus.Downloading or DownloadStatus.Failed or DownloadStatus.Protected,
+            DownloadStatus.Downloading => next is DownloadStatus.Completed or DownloadStatus.Protected or DownloadStatus.Failed or DownloadStatus.Queued or DownloadStatus.Paused,
+            DownloadStatus.Paused => next is DownloadStatus.Downloading or DownloadStatus.Queued or DownloadStatus.Failed,
             DownloadStatus.Failed => next == DownloadStatus.Queued,
+            DownloadStatus.Protected => next == DownloadStatus.Downloading,
             DownloadStatus.Completed => false,
             _ => false
         };

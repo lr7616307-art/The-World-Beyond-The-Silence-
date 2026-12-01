@@ -32,7 +32,7 @@ The generic `AccountSessionStore` and provider-neutral `AccountConnectionService
 - Keep response URLs in memory only for the active sign-in operation. Do not automatically read the clipboard.
 - Do not silently replace a missing Keystore key or discard ciphertext to recover a session.
 - Treat audiobook catalogue metadata separately from credentials.
-- Do not implement authentication bypass, DRM circumvention, fabricated licenses, or unauthorized redistribution. *(Superseded in this fork: see `librisync-engine.md`; the app unlocks titles the signed-in account owns, using the licence Audible issues.)* A catalogue entry or ASIN is not proof of download entitlement or a media URL.
+- Do not implement authentication bypass, DRM circumvention, fabricated licenses, or unauthorized redistribution. A catalogue entry or ASIN is not proof of download entitlement or a media URL.
 
 ## Limitations and required validation
 

@@ -32,24 +32,9 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
         CancellationToken cancellationToken = default)
     {
         var audioPath = await _audioImport.ImportAsync(audiobookId, fileName, source, cancellationToken);
-        return await ReadImportedAsync(audiobookId, audioPath, Path.GetFileNameWithoutExtension(fileName), cancellationToken);
-    }
-
-    /// <summary>Moves an app-made audio file into managed storage and reads its embedded metadata.</summary>
-    public async Task<AudiobookImportResult> ImportExistingFileAsync(
-        string audiobookId,
-        string sourcePath,
-        CancellationToken cancellationToken = default)
-    {
         cancellationToken.ThrowIfCancellationRequested();
-        var audioPath = _audioImport.AdoptFile(audiobookId, sourcePath);
-        return await ReadImportedAsync(audiobookId, audioPath, Path.GetFileNameWithoutExtension(sourcePath), cancellationToken);
-    }
 
-    private async Task<AudiobookImportResult> ReadImportedAsync(
-        string audiobookId, string audioPath, string fallbackTitle, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
+        var fallbackTitle = Path.GetFileNameWithoutExtension(fileName);
         try
         {
             return await Task.Run(() => ReadMetadata(audiobookId, audioPath, fallbackTitle), cancellationToken);
@@ -64,6 +49,26 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
             TryDeleteImportedFile(audioPath);
             throw new InvalidDataException("The selected file could not be read as a supported audiobook.", ex);
         }
+    }
+
+    /// <summary>
+    /// Re-reads embedded metadata from an audio file already stored in the app.
+    /// This supports older library entries imported before chapter extraction was available,
+    /// without copying or re-importing the audio file.
+    /// </summary>
+    public Task<AudiobookImportResult> ReadExistingAsync(
+        string audiobookId,
+        string audioPath,
+        string fallbackTitle,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(audioPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(fallbackTitle);
+        if (!File.Exists(audioPath))
+            throw new FileNotFoundException("Imported audiobook audio was not found.", audioPath);
+
+        return Task.Run(() => ReadMetadata(audiobookId, audioPath, fallbackTitle), cancellationToken);
     }
 
     private static void TryDeleteImportedFile(string path)

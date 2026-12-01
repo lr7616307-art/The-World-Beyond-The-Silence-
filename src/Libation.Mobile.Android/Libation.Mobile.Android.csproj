@@ -3,46 +3,31 @@
     <TargetFramework>net10.0-android36.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <RootNamespace>Libation.Mobile.Android</RootNamespace>
-    <ApplicationId>org.libationmobile.app</ApplicationId>
-    <ApplicationTitle>VØRATH</ApplicationTitle>
-    <ApplicationVersion>105102</ApplicationVersion>
+    <!-- Lab build: separate id so it installs beside the stable VØRATH app. -->
+    <ApplicationId>org.libationmobile.lab</ApplicationId>
+    <ApplicationTitle>VØRATH Lab</ApplicationTitle>
+    <!-- The CI workflow supplies a unique, increasing versionCode for every build. -->
+    <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">1</ApplicationVersion>
     <ApplicationDisplayVersion>0.1.2</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>29.0</SupportedOSPlatformVersion>
     <RuntimeIdentifiers>android-arm;android-arm64</RuntimeIdentifiers>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <!-- Precompile hot startup methods instead of JIT-compiling them on every cold start. -->
-    <AndroidEnableProfiledAot>true</AndroidEnableProfiledAot>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Android" Version="12.1.2" />
     <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" Version="1.11.1" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer.Dash" Version="1.11.1" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.DataSource" Version="1.11.1" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.Database" Version="1.11.1" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.Transformer" Version="1.11.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <AndroidJavaSource Include="Java\UnprotectedM4bExporter.java" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Libation.Mobile.UI\Libation.Mobile.UI.csproj" />
     <ProjectReference Include="..\Libation.Mobile.Audible\Libation.Mobile.Audible.csproj" />
-    <ProjectReference Include="..\Libation.Mobile.Rust\Libation.Mobile.Rust.csproj" />
-  </ItemGroup>
-  <!-- LibriSync's Rust core, built by CI (.github/workflows/rust-core.yml) into native-libs/<abi>/.
-       Each ABI is bundled only when its library is present, so the C# projects still build alone. -->
-  <ItemGroup>
-    <AndroidNativeLibrary Include="native-libs/arm64-v8a/librust_core.so" Abi="arm64-v8a"
-                          Condition="Exists('native-libs/arm64-v8a/librust_core.so')" />
-    <AndroidNativeLibrary Include="native-libs/armeabi-v7a/librust_core.so" Abi="armeabi-v7a"
-                          Condition="Exists('native-libs/armeabi-v7a/librust_core.so')" />
-  </ItemGroup>
-  <!-- ffmpeg-kit (the build LibriSync ships, LGPL-3) and the one Java library it needs. CI downloads
-       both into native-libs/ and checks their hashes; see .github/workflows/android.yml. Bind="false"
-       packs the Java classes and native libraries without generating C# bindings, because the app
-       calls them through JNI. -->
-  <ItemGroup>
-    <AndroidLibrary Include="native-libs/ffmpeg-kit.aar" Bind="false"
-                    Condition="Exists('native-libs/ffmpeg-kit.aar')" />
-    <AndroidLibrary Include="native-libs/smart-exception-java.jar" Bind="false"
-                    Condition="Exists('native-libs/smart-exception-java.jar')" />
   </ItemGroup>
 </Project>

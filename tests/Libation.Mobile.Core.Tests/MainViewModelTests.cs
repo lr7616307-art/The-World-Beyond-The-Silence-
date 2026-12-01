@@ -7,6 +7,122 @@ namespace Libation.Mobile.Core.Tests;
 public sealed class MainViewModelTests
 {
     [Fact]
+    public void AddAccountSheet_UsesViewModelStateAndRaisesNotifications()
+    {
+        using var directory = new TemporaryDirectory();
+        var vm = CreateViewModel(directory.Path);
+        var notifications = new List<string?>();
+        vm.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+        vm.OpenAddAccountSheet();
+        Assert.True(vm.IsAddAccountSheetVisible);
+        Assert.Contains(nameof(vm.IsAddAccountSheetVisible), notifications);
+
+        vm.CloseAddAccountSheet();
+        Assert.False(vm.IsAddAccountSheetVisible);
+        Assert.Equal(2, notifications.Count(name => name == nameof(vm.IsAddAccountSheetVisible)));
+    }
+
+    [Fact]
+    public void SystemBack_ClosesAccountSheetBeforeLeavingAccountTab()
+    {
+        using var directory = new TemporaryDirectory();
+        var vm = CreateViewModel(directory.Path);
+        vm.SelectTab(2);
+        vm.OpenAddAccountSheet();
+
+        Assert.True(vm.TryNavigateBack());
+        Assert.False(vm.IsAddAccountSheetVisible);
+        Assert.True(vm.IsAudibleAccountTab);
+    }
+
+    [Fact]
+    public async Task OpeningBookDetails_ClearsStaleDownloadFailureFromPreviousTitle()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        await repository.UpsertAsync(new Audiobook(
+            "provider:1234567890",
+            "Example audiobook",
+            "Example author",
+            "Example narrator",
+            "1h",
+            "Not started"));
+        var vm = new MainViewModel(
+            repository,
+            new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+        await vm.InitializeAsync();
+        vm.ReportAudioStatus("The download request failed. Check your connection and retry.");
+
+        vm.OpenBookDetails("provider:1234567890");
+
+        Assert.Equal(string.Empty, vm.AudioImportStatus);
+        Assert.Equal("Availability not reported by Audible", vm.DetailAudibleAvailabilityLabel);
+    }
+
+    [Fact]
+    public async Task RefreshAudiobookState_UpdatesOpenDetailAfterProtectedFileIsPublished()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        var book = new Audiobook(
+            "provider:1234567890",
+            "Example audiobook",
+            "Example author",
+            "Example narrator",
+            "1h",
+            "Not started");
+        await repository.UpsertAsync(book);
+        var vm = new MainViewModel(
+            repository,
+            new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+        await vm.InitializeAsync();
+        vm.OpenBookDetails(book.Id);
+
+        await repository.UpsertAsync(book with
+        {
+            ProtectedAudioFileName = "Example audiobook.aax",
+            ProtectedAudioFolderName = "Downloads",
+            ProtectedAudioProtection = "AudibleAdrm",
+            FileSizeBytes = 12_345
+        });
+
+        var refreshed = await vm.RefreshAudiobookStateAsync(book.Id);
+
+        Assert.Equal("Example audiobook.aax", refreshed?.ProtectedAudioFileName);
+        Assert.Equal("Example audiobook.aax", vm.DetailBook?.ProtectedAudioFileName);
+        Assert.Equal("STATUS UNKNOWN", vm.DetailBook?.AudibleAvailabilityShortLabel);
+        Assert.Contains("not an ordinary MP3/M4B", vm.DetailProtectedDownloadLabel,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Widevine DASH", vm.DetailProtectedDownloadLabel,
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AudibleDownloadQuality_CyclesAndPersistsGlobalPreference()
+    {
+        using var directory = new TemporaryDirectory();
+        var settingsStore = new JsonDownloadSettingsStore(Path.Combine(directory.Path, "download-settings.json"));
+        var vm = new MainViewModel(
+            new JsonLibraryRepository(Path.Combine(directory.Path, "library.json")),
+            new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")),
+            downloadSettingsStore: settingsStore);
+
+        await vm.InitializeAsync();
+        Assert.Equal("High quality", vm.AudibleDownloadQualityLabel);
+
+        await vm.CycleAudibleDownloadQualityAsync();
+
+        Assert.Equal(AudibleDownloadQuality.Normal, (await settingsStore.GetAsync()).AudibleQuality);
+        Assert.Equal("Normal quality", vm.AudibleDownloadQualityLabel);
+
+        await vm.CycleAudibleDownloadQualityAsync();
+
+        Assert.Equal(AudibleDownloadQuality.High, (await settingsStore.GetAsync()).AudibleQuality);
+        Assert.Equal("High quality", vm.AudibleDownloadQualityLabel);
+    }
+
+    [Fact]
     public void ProbeWidevine_UsesPlatformDiagnosticAndRaisesNotification()
     {
         using var directory = new TemporaryDirectory();
@@ -82,6 +198,166 @@ public sealed class MainViewModelTests
         Assert.NotNull(vm.LastSuccessfulSync);
         Assert.Contains("1 audiobook metadata entry updated", vm.SyncStatus);
         Assert.False(vm.IsSyncing);
+    }
+
+    [Fact]
+    public async Task AudibleLibraryEntries_OpenReadOnlyDetailsAndExposeAvailability()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        var remote = new RemoteAudiobook("remote-asin", "Audible title", "Author", "Narrator", "5h")
+        {
+            Description = "Audible product summary",
+            IsPlayableOnAudible = true,
+            IsDownloadedOnAudible = false
+        };
+        var vm = new MainViewModel(
+            repository,
+            new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")),
+            new LibrarySyncService(new FakeCatalogProvider([remote]), repository));
+
+        await vm.InitializeAsync();
+        await vm.SyncLibraryAsync();
+
+        var book = Assert.Single(vm.AudibleBooks);
+        Assert.False(book.CanQueueDownload);
+        Assert.False(book.CanDelete);
+        Assert.Equal("AVAILABLE", book.AudibleAvailabilityShortLabel);
+
+        vm.OpenBookDetails(book.Id);
+
+        Assert.True(vm.IsBookDetailsVisible);
+        Assert.True(vm.IsDetailProviderBook);
+        Assert.False(vm.CanEditDetailBook);
+        Assert.Equal("Available to download in VØRATH", vm.DetailAudibleAvailabilityLabel);
+        Assert.Equal("Audible product summary", vm.DetailBookDescription);
+    }
+
+    [Fact]
+    public async Task AudibleDetails_HideLibraryAndBackReturnsToTheFilteredResults()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        var detailProvider = new FakeAudiobookDetailsProvider(new ProviderAudiobookDetails(
+            [new AudiobookChapter("Introduction", 0), new AudiobookChapter("Chapter 1", 120_000)],
+            42_000_000));
+        var vm = new MainViewModel(
+            repository,
+            new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")),
+            new LibrarySyncService(new FakeCatalogProvider([
+                new RemoteAudiobook("ikigai-1", "Ikigai for Young Readers", "Hector Garcia", "Narrator", "3h 48m"),
+                new RemoteAudiobook("other-1", "Another book", "Someone Else", "Narrator", "5h")
+            ]), repository),
+            audiobookDetailsProvider: detailProvider);
+
+        await vm.InitializeAsync();
+        await vm.SyncLibraryAsync();
+        vm.SelectTab(1);
+        vm.AudibleSearchText = "Ikigai";
+        var book = Assert.Single(vm.AudibleBooks);
+
+        vm.OpenBookDetails(book.Id);
+        Assert.False(vm.IsAudibleLibraryTab);
+        await vm.LoadProviderBookDetailsAsync(book.Id);
+
+        Assert.True(vm.IsBookDetailsVisible);
+        Assert.Equal("2 chapters", vm.DetailChapterLabel);
+        Assert.Equal("40.1 MB", vm.DetailFileSizeLabel);
+        Assert.Equal(2, vm.DetailBook!.Chapters.Count);
+        Assert.Equal("Ikigai for Young Readers", vm.DetailBook.Title);
+
+        Assert.True(vm.TryNavigateBack());
+        Assert.False(vm.IsBookDetailsVisible);
+        Assert.True(vm.IsAudibleLibraryTab);
+        Assert.Equal("Ikigai", vm.AudibleSearchText);
+        Assert.Single(vm.AudibleBooks);
+        Assert.Equal(1, detailProvider.CallCount);
+    }
+
+    [Fact]
+    public async Task AudibleLibrarySystemBack_ClearsSearchAndStaysOnLibraryBeforeLeaving()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        var vm = new MainViewModel(
+            repository,
+            new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")),
+            new LibrarySyncService(new FakeCatalogProvider([
+                new RemoteAudiobook("ikigai-1", "Ikigai", "Hector Garcia", "Narrator", "3h"),
+                new RemoteAudiobook("other-1", "Another book", "Someone Else", "Narrator", "5h")
+            ]), repository));
+
+        await vm.InitializeAsync();
+        await vm.SyncLibraryAsync();
+        vm.SelectTab(1);
+        vm.AudibleSearchText = "Ikigai";
+        Assert.Single(vm.AudibleBooks);
+
+        Assert.True(vm.TryNavigateBack());
+        Assert.True(vm.IsAudibleLibraryTab);
+        Assert.Empty(vm.AudibleSearchText);
+        Assert.Equal(2, vm.AudibleBooks.Count);
+
+        Assert.True(vm.TryNavigateBack());
+        Assert.True(vm.IsHomeTab);
+    }
+
+    [Fact]
+    public async Task HomeSearchPage_FiltersCatalogueAndOpensSharedAudiobookDetails()
+    {
+        using var directory = new TemporaryDirectory();
+        var vm = CreateViewModel(directory.Path);
+        await vm.InitializeAsync();
+
+        vm.NewTitle = "Atomic Habits";
+        vm.NewAuthor = "James Clear";
+        await vm.AddBookAsync();
+        vm.NewTitle = "The Psychology of Money";
+        vm.NewAuthor = "Morgan Housel";
+        await vm.AddBookAsync();
+
+        vm.OpenHomeSearch();
+        Assert.True(vm.IsHomeSearchVisible);
+        Assert.False(vm.IsHomeTab);
+        Assert.True(vm.IsHomeNavigationSelected);
+
+        vm.SearchText = "Atomic";
+        var result = Assert.Single(vm.Books);
+        Assert.Equal("Atomic Habits", result.Title);
+
+        vm.OpenBookDetails(result.Id);
+        Assert.True(vm.IsBookDetailsVisible);
+        Assert.False(vm.IsHomeSearchVisible);
+        Assert.Equal("Atomic Habits", vm.DetailBook?.Title);
+
+        Assert.True(vm.TryNavigateBack());
+        Assert.False(vm.IsBookDetailsVisible);
+        Assert.True(vm.IsHomeSearchVisible);
+        Assert.Single(vm.Books);
+        Assert.Equal("Atomic", vm.SearchText);
+
+        Assert.True(vm.TryNavigateBack());
+        Assert.False(vm.IsHomeSearchVisible);
+        Assert.True(vm.IsHomeTab);
+        Assert.Equal("Atomic", vm.SearchText);
+        Assert.False(vm.TryNavigateBack());
+    }
+
+    [Fact]
+    public void HomeIndicator_IsVisibleOnlyOnTheHomeTab()
+    {
+        using var directory = new TemporaryDirectory();
+        var vm = CreateViewModel(directory.Path);
+
+        Assert.True(vm.IsHomeTab);
+        vm.SelectTab(1);
+        Assert.False(vm.IsHomeTab);
+        vm.SelectTab(2);
+        Assert.False(vm.IsHomeTab);
+        vm.SelectTab(3);
+        Assert.False(vm.IsHomeTab);
+        vm.SelectTab(0);
+        Assert.True(vm.IsHomeTab);
     }
 
     [Fact]
@@ -311,6 +587,162 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public async Task ListeningStatusFilter_DefaultsToAllAndFiltersEachStatus()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        await repository.ReplaceAllAsync([
+            new Audiobook("not-started", "Not started book", "Author", "", "", "Manually added")
+            {
+                AudioFilePath = "not-started.mp3",
+                ListeningStatus = "Not started"
+            },
+            new Audiobook("in-progress", "In progress book", "Author", "", "", "Manually added")
+            {
+                AudioFilePath = "in-progress.mp3",
+                ListeningStatus = "In progress"
+            },
+            new Audiobook("finished", "Finished book", "Author", "", "", "Manually added")
+            {
+                AudioFilePath = "finished.mp3",
+                ListeningStatus = "Finished"
+            }
+        ]);
+        var vm = new MainViewModel(repository, new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+
+        await vm.InitializeAsync();
+
+        Assert.Equal("All", vm.ListeningStatusFilter);
+        Assert.Equal(3, vm.AllCount);
+        Assert.Equal(3, vm.FilteredLocalAudioBooks.Count);
+
+        vm.SetListeningStatusFilter("Not started");
+        Assert.Single(vm.FilteredLocalAudioBooks);
+        Assert.Equal("Not started book", vm.FilteredLocalAudioBooks[0].Title);
+
+        vm.SetListeningStatusFilter("In progress");
+        Assert.Single(vm.FilteredLocalAudioBooks);
+        Assert.Equal("In progress book", vm.FilteredLocalAudioBooks[0].Title);
+
+        vm.SetListeningStatusFilter("Finished");
+        Assert.Single(vm.FilteredLocalAudioBooks);
+        Assert.Equal("Finished book", vm.FilteredLocalAudioBooks[0].Title);
+
+        vm.SetListeningStatusFilter("All");
+        Assert.Equal(3, vm.FilteredLocalAudioBooks.Count);
+    }
+
+    [Fact]
+    public async Task MarkPlaybackStartedAsync_ChangesNotStartedBookToInProgressAndPersistsCounts()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        await repository.ReplaceAllAsync([
+            new Audiobook("local-1", "Test audiobook", "Author", "", "", "Manually added")
+            {
+                AudioFilePath = "test-audio.mp3",
+                ListeningStatus = "Not started"
+            }
+        ]);
+        var vm = new MainViewModel(repository, new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+        await vm.InitializeAsync();
+
+        Assert.Equal(1, vm.NotStartedCount);
+        Assert.Equal(0, vm.InProgressCount);
+
+        await vm.MarkPlaybackStartedAsync("local-1");
+
+        Assert.Equal(0, vm.NotStartedCount);
+        Assert.Equal(1, vm.InProgressCount);
+        Assert.Single(vm.FilteredLocalAudioBooks);
+        Assert.Equal("In progress", Assert.Single(await repository.GetBooksAsync()).ListeningStatus);
+
+        vm.SetListeningStatusFilter("In progress");
+        Assert.Single(vm.FilteredLocalAudioBooks);
+    }
+
+    [Fact]
+    public async Task MarkPlaybackCompletedAsync_MarksBookFinishedAndResetsResumePosition()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        await repository.ReplaceAllAsync([
+            new Audiobook("local-complete", "Completed audiobook", "Author", "", "", "Manually added")
+            {
+                AudioFilePath = "completed-audio.mp3",
+                ListeningStatus = "In progress",
+                PlaybackPositionMilliseconds = 125_000
+            }
+        ]);
+        var vm = new MainViewModel(repository, new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+        await vm.InitializeAsync();
+
+        Assert.Equal(1, vm.InProgressCount);
+        Assert.Equal(0, vm.FinishedCount);
+
+        await vm.MarkPlaybackCompletedAsync("local-complete");
+
+        var saved = Assert.Single(await repository.GetBooksAsync());
+        Assert.Equal("Finished", saved.ListeningStatus);
+        Assert.Equal(0, saved.PlaybackPositionMilliseconds);
+        Assert.Equal(0, vm.InProgressCount);
+        Assert.Equal(1, vm.FinishedCount);
+        Assert.Equal(0, vm.GetResumePositionMilliseconds("local-complete"));
+        vm.SetListeningStatusFilter("Finished");
+        Assert.Single(vm.FilteredLocalAudioBooks);
+    }
+
+    [Fact]
+    public async Task ReplayAfterCompletion_RestartsFromZeroAndReturnsBookToInProgress()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        await repository.ReplaceAllAsync([
+            new Audiobook("local-replay", "Replay audiobook", "Author", "", "", "Manually added")
+            {
+                AudioFilePath = "replay-audio.mp3",
+                ListeningStatus = "In progress",
+                PlaybackPositionMilliseconds = 987_000
+            }
+        ]);
+        var vm = new MainViewModel(repository, new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+        await vm.InitializeAsync();
+
+        await vm.MarkPlaybackCompletedAsync("local-replay");
+        Assert.Equal("Finished", Assert.Single(await repository.GetBooksAsync()).ListeningStatus);
+        Assert.Equal(0, vm.GetResumePositionMilliseconds("local-replay"));
+
+        await vm.MarkPlaybackStartedAsync("local-replay");
+
+        var replayed = Assert.Single(await repository.GetBooksAsync());
+        Assert.Equal("In progress", replayed.ListeningStatus);
+        Assert.Equal(0, replayed.PlaybackPositionMilliseconds);
+        Assert.Equal(0, vm.FinishedCount);
+        Assert.Equal(1, vm.InProgressCount);
+
+        vm.SetNowPlayingBook("local-replay");
+        Assert.True(vm.HasNowPlayingBook);
+        Assert.Equal("local-replay", vm.NowPlayingBook?.Id);
+    }
+
+    [Fact]
+    public async Task MarkPlaybackCompletedAsync_DoesNotMarkProviderOnlyEntryFinished()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        await repository.ReplaceAllAsync([
+            new Audiobook("provider:audible-1", "Audible title", "Author", "", "", "Audible")
+        ]);
+        var vm = new MainViewModel(repository, new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+        await vm.InitializeAsync();
+
+        await vm.MarkPlaybackCompletedAsync("provider:audible-1");
+
+        Assert.Equal("Audible", Assert.Single(await repository.GetBooksAsync()).Status);
+        Assert.Equal(0, vm.FinishedCount);
+    }
+
+    [Fact]
     public async Task Search_FiltersByTitleAuthorAndNarrator()
     {
         using var directory = new TemporaryDirectory();
@@ -350,6 +782,33 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public async Task HomeAudiobookCount_OnlyCountsLocalAudiobooksDisplayedOnHome()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        await repository.ReplaceAllAsync([
+            new Audiobook("local-1", "Local audiobook", "Author", "", "", "Manually added")
+            {
+                AudioFilePath = "local-audio.mp3",
+                ListeningStatus = "Not started"
+            },
+            new Audiobook("provider:audible-1", "Audible catalogue entry", "Author", "", "", "Audible")
+        ]);
+        var vm = new MainViewModel(repository, new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+
+        await vm.InitializeAsync();
+
+        Assert.Equal(1, vm.LocalAudioBooks.Count);
+        Assert.Single(vm.FilteredLocalAudioBooks);
+        Assert.Equal("1 of 1 audiobooks", vm.CatalogueSummaryLabel);
+
+        vm.SetListeningStatusFilter("In progress");
+
+        Assert.Empty(vm.FilteredLocalAudioBooks);
+        Assert.Equal("0 of 1 audiobooks", vm.CatalogueSummaryLabel);
+    }
+
+    [Fact]
     public async Task Search_NoMatchesShowsNoResultsInsteadOfEmptyCatalogue()
     {
         using var directory = new TemporaryDirectory();
@@ -362,36 +821,42 @@ public sealed class MainViewModelTests
         vm.SearchText = "Atomic Habits";
         Assert.Empty(vm.Books);
         Assert.Equal("No matching audiobooks. Try another title, author or narrator.", vm.EmptyMessage);
-        Assert.Equal("0 of 1 audiobooks", vm.CatalogueSummaryLabel);
+        Assert.Equal("0 of 0 audiobooks", vm.CatalogueSummaryLabel);
 
         vm.SearchText = "Project Hail Mary";
         Assert.Single(vm.Books);
         Assert.Empty(vm.EmptyMessage);
-        Assert.Equal("1 of 1 audiobooks", vm.CatalogueSummaryLabel);
+        Assert.Equal("0 of 0 audiobooks", vm.CatalogueSummaryLabel);
     }
 
     [Fact]
-    public async Task Enqueue_AudibleCatalogueEntryShowsOfficialHandoffAndDoesNotQueue()
+    public async Task Enqueue_AudibleCatalogueEntryIsAddedToTheVOrathQueue()
     {
         using var directory = new TemporaryDirectory();
         var queue = new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json"));
         var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
         var vm = new MainViewModel(repository, queue,
             new LibrarySyncService(new FakeCatalogProvider([
-                new RemoteAudiobook("audible-asin", "Audible title", "Author", "Narrator", "5h")
+                new RemoteAudiobook("B012345678", "Audible title", "Author", "Narrator", "5h")
             ]), repository));
         await vm.InitializeAsync();
         await vm.SyncLibraryAsync();
 
-        var book = Assert.Single(vm.Books.Where(item => item.Id == "provider:audible-asin"));
-        Assert.True(book.CanQueueDownload);
-        Assert.Equal("Download", book.DownloadActionLabel);
+        var book = Assert.Single(vm.Books.Where(item => item.Id == "provider:B012345678"));
+        Assert.False(book.CanQueueDownload); // Audible IDs cannot be sent to the generic direct-URL form.
+        Assert.Equal("Download protected Audible audio", book.DownloadActionLabel);
+        Assert.Equal("Protected backup already saved",
+            (book with { ProtectedAudioFileName = "audible-title.aaxc" }).DownloadActionLabel);
+        Assert.Equal("Download protected Audible audio",
+            (book with { IsWidevineOfflineAvailable = true }).DownloadActionLabel);
 
-        // No download engine is attached in this test, so nothing may be queued.
         await vm.EnqueueAsync(book.Id);
 
-        Assert.Empty(await queue.GetItemsAsync());
-        Assert.Contains("not available", vm.ErrorMessage);
+        var queued = Assert.Single(await queue.GetItemsAsync());
+        Assert.Equal(book.Id, queued.AudiobookId);
+        Assert.Equal(DownloadStatus.Queued, queued.Status);
+        Assert.Empty(vm.ErrorMessage);
+        Assert.Contains("Audible download queue", vm.DownloadSettingsStatus);
     }
 
     [Fact]
@@ -403,16 +868,27 @@ public sealed class MainViewModelTests
             new JsonLibraryRepository(Path.Combine(directory.Path, "library.json")), queue);
         await vm.InitializeAsync();
 
-        Assert.Equal("0 queued · 0 downloading · 0 completed · 0 failed", vm.QueueSummaryLabel);
+        Assert.Equal("0 queued · 0 downloading · 0 paused · 0 completed · 0 failed", vm.QueueSummaryLabel);
+        Assert.Equal("Start pending downloads", vm.DownloadQueueActionLabel);
 
         await vm.EnqueueAsync("book-1");
-        Assert.Equal("1 queued · 0 downloading · 0 completed · 0 failed", vm.QueueSummaryLabel);
+        Assert.Equal("1 queued · 0 downloading · 0 paused · 0 completed · 0 failed", vm.QueueSummaryLabel);
+        Assert.Equal("Start pending downloads", vm.DownloadQueueActionLabel);
 
+        await queue.UpdateStatusAsync("book-1", DownloadStatus.Downloading);
+        await queue.UpdateStatusAsync("book-1", DownloadStatus.Paused);
+        await vm.ReloadAsync();
+
+        Assert.Equal("0 queued · 0 downloading · 1 paused · 0 completed · 0 failed", vm.QueueSummaryLabel);
+        Assert.Equal("Resume downloads", vm.DownloadQueueActionLabel);
+
+        await queue.UpdateStatusAsync("book-1", DownloadStatus.Queued);
         await queue.UpdateStatusAsync("book-1", DownloadStatus.Downloading);
         await queue.UpdateStatusAsync("book-1", DownloadStatus.Completed);
         await vm.ReloadAsync();
 
-        Assert.Equal("0 queued · 0 downloading · 1 completed · 0 failed", vm.QueueSummaryLabel);
+        Assert.Equal("0 queued · 0 downloading · 0 paused · 1 completed · 0 failed", vm.QueueSummaryLabel);
+        Assert.Equal("Start pending downloads", vm.DownloadQueueActionLabel);
     }
 
     [Fact]
@@ -601,6 +1077,178 @@ public sealed class MainViewModelTests
         Assert.Equal(0, vm.GetResumePositionMilliseconds(book.Id));
     }
 
+    [Fact]
+    public async Task TryNavigateBack_ClosesSearchPageAndPreservesItsQuery()
+    {
+        using var directory = new TemporaryDirectory();
+        var vm = CreateViewModel(directory.Path);
+        await vm.InitializeAsync();
+        vm.NewTitle = "Searchable title";
+        vm.NewAuthor = "Author";
+        await vm.AddBookAsync();
+        vm.OpenHomeSearch();
+        vm.SearchText = "Searchable";
+        Assert.Single(vm.Books);
+        Assert.True(vm.IsHomeSearchVisible);
+        Assert.True(vm.IsHomeNavigationSelected);
+
+        Assert.True(vm.TryNavigateBack());
+
+        Assert.False(vm.IsHomeSearchVisible);
+        Assert.True(vm.IsHomeTab);
+        Assert.Equal("Searchable", vm.SearchText);
+        Assert.Single(vm.Books);
+        Assert.False(vm.TryNavigateBack());
+    }
+
+    [Fact]
+    public async Task ClearNowPlayingBook_HidesMiniAndFullPlayerAfterMatchingTitleCompletes()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        var book = new Audiobook("local-player-clear", "Completed audiobook", "Author", "", "", "Manually added")
+        {
+            AudioFilePath = "completed-audio.mp3"
+        };
+        await repository.ReplaceAllAsync([book]);
+        var vm = new MainViewModel(repository, new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+        await vm.InitializeAsync();
+
+        vm.SetNowPlayingBook(book.Id);
+        vm.OpenFullPlayer();
+
+        Assert.True(vm.HasNowPlayingBook);
+        Assert.True(vm.IsFullPlayerVisible);
+
+        Assert.True(vm.ClearNowPlayingBook(book.Id));
+
+        Assert.False(vm.HasNowPlayingBook);
+        Assert.Null(vm.NowPlayingBook);
+        Assert.False(vm.IsFullPlayerVisible);
+        Assert.False(vm.IsChaptersVisible);
+    }
+
+    [Fact]
+    public async Task MiniPlayer_IsHiddenWhileFullPlayerOrChaptersAreVisible_AndRestoredAfterCollapse()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        var book = new Audiobook("local-mini-player-visibility", "Mini-player visibility", "Author", "", "", "Manually added")
+        {
+            AudioFilePath = "mini-player-visibility.mp3"
+        };
+        await repository.ReplaceAllAsync([book]);
+        var vm = new MainViewModel(repository, new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+        await vm.InitializeAsync();
+
+        vm.SetNowPlayingBook(book.Id);
+        Assert.True(vm.HasMiniPlayer);
+
+        var miniPlayerNotifications = 0;
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(MainViewModel.HasMiniPlayer))
+                miniPlayerNotifications++;
+        };
+
+        vm.OpenFullPlayer();
+        Assert.True(vm.IsFullPlayerVisible);
+        Assert.False(vm.HasMiniPlayer);
+
+        vm.OpenChapters();
+        Assert.True(vm.IsChaptersVisible);
+        Assert.False(vm.HasMiniPlayer);
+
+        vm.CloseChapters();
+        Assert.True(vm.IsFullPlayerVisible);
+        Assert.False(vm.HasMiniPlayer);
+
+        vm.CloseFullPlayer();
+        Assert.False(vm.IsFullPlayerVisible);
+        Assert.True(vm.HasMiniPlayer);
+        Assert.Equal(4, miniPlayerNotifications);
+    }
+
+    [Fact]
+    public async Task ClearNowPlayingBook_IgnoresDelayedCompletionForPreviousTitle()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        var first = new Audiobook("local-previous", "Previous audiobook", "Author", "", "", "Manually added")
+        {
+            AudioFilePath = "previous-audio.mp3"
+        };
+        var current = new Audiobook("local-current", "Current audiobook", "Author", "", "", "Manually added")
+        {
+            AudioFilePath = "current-audio.mp3"
+        };
+        await repository.ReplaceAllAsync([first, current]);
+        var vm = new MainViewModel(repository, new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+        await vm.InitializeAsync();
+
+        vm.SetNowPlayingBook(current.Id);
+        vm.OpenFullPlayer();
+
+        Assert.False(vm.ClearNowPlayingBook(first.Id));
+        Assert.Equal(current.Id, vm.NowPlayingBook?.Id);
+        Assert.True(vm.IsFullPlayerVisible);
+    }
+
+    [Fact]
+    public async Task TryNavigateBack_ClosesNestedPlayerAndReturnsToHomeWithoutChangingPlaybackBook()
+    {
+        using var directory = new TemporaryDirectory();
+        var vm = CreateViewModel(directory.Path);
+        await vm.InitializeAsync();
+        vm.NewTitle = "Now playing";
+        vm.NewAuthor = "Author";
+        await vm.AddBookAsync();
+        var book = Assert.Single(vm.Books);
+        vm.SetNowPlayingBook(book.Id);
+        vm.SelectTab(2);
+        vm.OpenFullPlayer();
+        vm.OpenChapters();
+
+        Assert.True(vm.TryNavigateBack());
+        Assert.True(vm.IsFullPlayerVisible);
+        Assert.False(vm.IsChaptersVisible);
+
+        Assert.True(vm.TryNavigateBack());
+        Assert.False(vm.IsFullPlayerVisible);
+        Assert.Equal(book.Id, vm.NowPlayingBook?.Id);
+    }
+
+    [Fact]
+    public async Task ConfirmPendingRemoval_RemovesBookAndClosesStaleDetailsAndMenu()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        var vm = new MainViewModel(repository, new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+        await vm.InitializeAsync();
+        vm.NewTitle = "Imported title";
+        vm.NewAuthor = "Author";
+        await vm.AddBookAsync();
+        var book = Assert.Single(vm.Books);
+        vm.OpenBookMenu(book.Id);
+        vm.OpenBookDetails(book.Id);
+        vm.RequestRemoveBook(book.Id);
+
+        Assert.True(vm.IsRemovalConfirmationVisible);
+        Assert.True(vm.TryNavigateBack());
+        Assert.False(vm.IsRemovalConfirmationVisible);
+        Assert.Single(vm.Books);
+
+        vm.RequestRemoveBook(book.Id);
+        await vm.ConfirmPendingRemovalAsync();
+
+        Assert.False(vm.IsRemovalConfirmationVisible);
+        Assert.False(vm.IsBookDetailsVisible);
+        Assert.Null(vm.DetailBook);
+        Assert.Null(vm.MenuBook);
+        Assert.Empty(vm.Books);
+        Assert.Empty(await repository.GetBooksAsync());
+    }
+
     private static MainViewModel CreateViewModel(string directory)
         => new(new JsonLibraryRepository(Path.Combine(directory, "library.json")),
             new JsonDownloadQueue(Path.Combine(directory, "queue.json")));
@@ -609,6 +1257,19 @@ public sealed class MainViewModelTests
     {
         public Task<IReadOnlyList<RemoteAudiobook>> GetLibraryAsync(CancellationToken cancellationToken = default)
             => error is null ? Task.FromResult(books ?? (IReadOnlyList<RemoteAudiobook>)[]) : Task.FromException<IReadOnlyList<RemoteAudiobook>>(error);
+    }
+
+    private sealed class FakeAudiobookDetailsProvider(ProviderAudiobookDetails details) : IAudiobookDetailsProvider
+    {
+        public int CallCount { get; private set; }
+
+        public Task<ProviderAudiobookDetails?> GetDetailsAsync(
+            string providerId,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromResult<ProviderAudiobookDetails?>(details);
+        }
     }
 
     private sealed class BlockingCatalogProvider : ILibraryCatalogProvider

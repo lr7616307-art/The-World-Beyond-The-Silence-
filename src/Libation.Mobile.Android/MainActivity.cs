@@ -1,7 +1,7 @@
 using Android.App;
 using Android.Content.PM;
-using Android.OS;
 using Avalonia.Android;
+using Libation.Mobile.UI.Views;
 
 namespace Libation.Mobile.Android;
 
@@ -14,21 +14,21 @@ namespace Libation.Mobile.Android;
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode)]
 public class MainActivity : AvaloniaMainActivity
 {
-    protected override void OnCreate(Bundle? savedInstanceState)
-    {
-        StartupTrace.Mark("MainActivity.OnCreate begin");
-        try { base.OnCreate(savedInstanceState); }
-        catch (Exception exception)
-        {
-            CrashLog.Write("MainActivity.OnCreate", exception);
-            throw;
-        }
-        StartupTrace.Mark("MainActivity.OnCreate end");
-    }
-
     protected override void OnResume()
     {
         base.OnResume();
-        StartupTrace.Mark("MainActivity.OnResume");
+        // Reconcile a download left active by process death only after the app
+        // is visibly resumed. Explicitly paused jobs remain paused until tapped.
+        AndroidWidevineOfflineDownloadService.RecoverInterrupted(this);
+    }
+
+    public override void OnBackPressed()
+    {
+        // Consume Back while an app page, overlay, search, or player screen
+        // can handle it. Do not finish the activity and tear down playback.
+        if (MainView.TryHandleSystemBack())
+            return;
+
+        base.OnBackPressed();
     }
 }

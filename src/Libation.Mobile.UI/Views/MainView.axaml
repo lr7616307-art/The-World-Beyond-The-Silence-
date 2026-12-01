@@ -2,37 +2,74 @@
   <UserControl.Resources>
     <local:CoverImageConverter x:Key="CoverImageConverter" />
     <local:CoverImageVisibilityConverter x:Key="CoverImageVisibilityConverter" />
+    <Geometry x:Key="PlayIconGeometry">M 6 3 L 20 12 L 6 21 Z</Geometry>
+    <Geometry x:Key="PlayerPlayIconGeometry">M 7.33 3 L 21.33 12 L 7.33 21 Z</Geometry>
+    <Geometry x:Key="PauseIconGeometry">M 5 4 H 9 V 20 H 5 Z M 15 4 H 19 V 20 H 15 Z</Geometry>
+    <Geometry x:Key="PreviousChapterIconGeometry">M 5 4 H 8 V 20 H 5 Z M 19 5 L 9 12 L 19 19 Z</Geometry>
+    <Geometry x:Key="NextChapterIconGeometry">M 16 4 H 19 V 20 H 16 Z M 5 5 L 15 12 L 5 19 Z</Geometry>
+    <Geometry x:Key="RewindIconGeometry">M 13 5 L 5 12 L 13 19 M 21 5 L 13 12 L 21 19</Geometry>
+    <Geometry x:Key="ForwardIconGeometry">M 11 5 L 19 12 L 11 19 M 3 5 L 11 12 L 3 19</Geometry>
+    <Geometry x:Key="CollapsePlayerIconGeometry">M 5 9 L 12 16 L 19 9</Geometry>
   </UserControl.Resources>
   <Grid RowDefinitions="*,Auto,Auto" Background="#0B0911">
     <Grid Grid.Row="0">
       <ScrollViewer>
         <StackPanel Margin="20,16,20,20" Spacing="16">
-          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsHomeExperienceVisible}">
-            <StackPanel Grid.Column="0" Spacing="0">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="0" VerticalAlignment="Center" IsVisible="{Binding IsHomeBrandingVisible}">
               <TextBlock Text="VØRATH" FontSize="13" FontWeight="Bold" LetterSpacing="3" Foreground="#B9A5E8"/>
               <TextBlock Text="BEYOND THE SILENCE" FontSize="9" LetterSpacing="2" Foreground="#817494"/>
             </StackPanel>
-            <Button x:Name="HomeSearchToggleButton" Grid.Column="1" Content="⌕" FontSize="26" Foreground="#A78BFA"
-                    Background="Transparent" BorderThickness="0" Padding="8" VerticalAlignment="Center"
-                    ToolTip.Tip="Search audiobooks" Click="ToggleHomeSearchClicked" IsVisible="{Binding IsHomeTab}"/>
+            <Button Grid.Column="1" Background="Transparent" BorderThickness="0"
+                    Padding="0" Width="44" Height="44"
+                    VerticalAlignment="Center"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                    ToolTip.Tip="Search audiobooks" IsVisible="{Binding IsHomeTab}"
+                    Click="OpenHomeSearchClicked">
+              <Path Width="22" Height="22" Stretch="Uniform"
+                    Data="M 18,10 A 8,8 0,1,1 2,10 A 8,8 0,1,1 18,10 M 15.7,15.7 L 22,22"
+                    Stroke="#B9A5E8" StrokeThickness="2"
+                    StrokeLineCap="Round"/>
+            </Button>
           </Grid>
 
-          <StackPanel IsVisible="{Binding IsHomeTab}" Spacing="16">
-            <TextBlock Text="Home" FontSize="30" FontWeight="Bold" />
-            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="5">
-              <Button Grid.Column="0" Background="#C17A18" Click="ShowNotStartedClicked">
-                <TextBlock Text="{Binding NotStartedTabLabel}" FontSize="10" LineHeight="12" TextWrapping="NoWrap"/>
-              </Button>
-              <Button Grid.Column="1" Background="#C63E46" Click="ShowInProgressClicked">
-                <TextBlock Text="{Binding InProgressTabLabel}" FontSize="10" LineHeight="12" TextWrapping="NoWrap"/>
-              </Button>
-              <Button Grid.Column="2" Background="#218B52" Click="ShowFinishedClicked">
-                <TextBlock Text="{Binding FinishedTabLabel}" FontSize="10" LineHeight="12" TextWrapping="NoWrap"/>
-              </Button>
-            </Grid>
-            <TextBox x:Name="HomeSearchBox" PlaceholderText="Search your audiobooks"
-                     Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" IsVisible="False"/>
-            <Button Content="＋  Import Audiobook" FontSize="17" MinHeight="54" Click="ImportAudiobookClicked" />
+          <StackPanel IsVisible="{Binding IsHomeTab}" Spacing="16" Margin="0,-14,0,0">
+            <Border CornerRadius="8" BorderBrush="#51416F" BorderThickness="1"
+                    Background="Transparent" Padding="0" Margin="0,-2,0,0">
+              <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="0">
+                <Button Grid.Column="0" MinWidth="0" MinHeight="40" Padding="5,4"
+                        Background="Transparent" BorderThickness="0" Click="ShowAllClicked">
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="3">
+                    <TextBlock Text="All" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding AllCount}" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="1" MinWidth="0" MinHeight="40" Padding="5,4"
+                        Background="Transparent" BorderThickness="0" Click="ShowNotStartedClicked">
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="3">
+                    <TextBlock Text="Not Started" FontSize="9" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                    <TextBlock Text="{Binding NotStartedCount}" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="2" MinWidth="0" MinHeight="40" Padding="5,4"
+                        Background="Transparent" BorderThickness="0" Click="ShowInProgressClicked">
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="3">
+                    <TextBlock Text="In Progress" FontSize="9" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                    <TextBlock Text="{Binding InProgressCount}" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="3" MinWidth="0" MinHeight="40" Padding="5,4"
+                        Background="Transparent" BorderThickness="0" Click="ShowFinishedClicked">
+                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="3">
+                    <TextBlock Text="Finished" FontSize="9" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                    <TextBlock Text="{Binding FinishedCount}" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                  </StackPanel>
+                </Button>
+                <Border Grid.Column="0" Width="1" HorizontalAlignment="Right" Background="#51416F" IsHitTestVisible="False"/>
+                <Border Grid.Column="1" Width="1" HorizontalAlignment="Right" Background="#51416F" IsHitTestVisible="False"/>
+                <Border Grid.Column="2" Width="1" HorizontalAlignment="Right" Background="#51416F" IsHitTestVisible="False"/>
+              </Grid>
+            </Border>
             <TextBlock Text="{Binding AudioImportStatus}" TextWrapping="Wrap" FontSize="12" />
                         <Border CornerRadius="12" Padding="10" Background="#211A2D" IsVisible="{Binding IsSelectionMode}">
               <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
@@ -64,7 +101,14 @@
                           <TextBlock Text="{Binding Length}" FontSize="11" Opacity="0.65"/>
                           <TextBlock Text="Resume from saved position" FontSize="11" Foreground="#C4B5FD"/>
                         </StackPanel>
-                        <Button Grid.Column="2" Content="▶" FontSize="18" VerticalAlignment="Center" Click="PlayAudioClicked"/>
+                        <Button Grid.Column="2" Width="40" Height="40" MinWidth="40" MinHeight="40"
+                                VerticalAlignment="Center" Padding="0"
+                                Background="Transparent" BorderThickness="0" CornerRadius="20"
+                                Foreground="#FFFFFF"
+                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                ToolTip.Tip="Play audiobook" Click="PlayAudioClicked">
+                          <Path Data="{StaticResource PlayIconGeometry}" Fill="#FFFFFF" Width="18" Height="18" Stretch="Uniform"/>
+                        </Button>
                       </Grid>
                     </Border>
                   </DataTemplate>
@@ -95,9 +139,21 @@
                             <TextBlock Text="{Binding ListeningStatus}" FontSize="10" FontWeight="SemiBold"/>
                           </Border>
                         </StackPanel>
-                        <StackPanel Grid.Column="2" Grid.RowSpan="2" VerticalAlignment="Center" Spacing="6">
-                          <Button Content="⋮" FontSize="22" Padding="8,4" Background="Transparent" BorderThickness="0" Click="BookOverflowClicked"/>
-                          <Button Content="▶" FontSize="20" Click="PlayAudioClicked" IsVisible="{Binding CanDelete}"/>
+                        <StackPanel Grid.Column="2" Grid.RowSpan="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
+                          <Button Content="⋮" FontSize="22" Width="40" Height="40" MinWidth="40" MinHeight="40"
+                                  HorizontalAlignment="Center"
+                                  Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="20"
+                                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                  Click="BookOverflowClicked"/>
+                          <Button Width="40" Height="40" MinWidth="40" MinHeight="40"
+                                  HorizontalAlignment="Center" Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="20"
+                                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                  ToolTip.Tip="Play audiobook" Click="PlayAudioClicked" IsVisible="{Binding CanDelete}">
+                            <Button.RenderTransform>
+                              <TranslateTransform X="4"/>
+                            </Button.RenderTransform>
+                            <Path Data="{StaticResource PlayIconGeometry}" Fill="#FFFFFF" Width="18" Height="18" Stretch="Uniform"/>
+                          </Button>
                           <CheckBox Content="Select" IsVisible="{Binding DataContext.IsSelectionMode, RelativeSource={RelativeSource AncestorType=UserControl}}" IsChecked="{Binding IsSelectedForBulkAction, Mode=OneWay}" Click="ToggleSelectionClicked"/>
                         </StackPanel>
                       </Grid>
@@ -108,6 +164,51 @@
             </StackPanel>
           </StackPanel>
 
+          <StackPanel IsVisible="{Binding IsHomeSearchVisible}" Spacing="14">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <Button Grid.Column="0" Content="‹" FontSize="28" Padding="6,0"
+                      Background="Transparent" BorderThickness="0" Click="CloseHomeSearchClicked"/>
+              <TextBox Grid.Column="1" PlaceholderText="Search your audiobooks"
+                       Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                       VerticalContentAlignment="Center"/>
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="SEARCH RESULTS" FontSize="11" LetterSpacing="2"
+                         Foreground="#B9A5E8" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="{Binding CatalogueSummaryLabel}"
+                         FontSize="11" Opacity="0.6" VerticalAlignment="Center"/>
+            </Grid>
+            <TextBlock Text="{Binding EmptyMessage}" FontSize="13" Opacity="0.7"
+                       TextWrapping="Wrap"/>
+            <ItemsControl ItemsSource="{Binding Books}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Tag="{Binding Id}" Click="OpenBookDetailsClicked"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          Padding="0" Margin="0,0,0,8" Background="Transparent" BorderThickness="0">
+                    <Border CornerRadius="16" Padding="12" Background="#171321"
+                            BorderBrush="#51416F" BorderThickness="1">
+                      <Grid ColumnDefinitions="72,*,Auto" ColumnSpacing="10">
+                        <Image Grid.Column="0" Width="64" Height="84"
+                               Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}"
+                               Stretch="UniformToFill"/>
+                        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold"
+                                     TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.75"/>
+                          <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.65"/>
+                          <TextBlock Text="{Binding Length}" FontSize="11" Opacity="0.6"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Text="›" FontSize="24" Foreground="#B9A5E8"
+                                   VerticalAlignment="Center"/>
+                      </Grid>
+                    </Border>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
           <StackPanel IsVisible="{Binding IsBookDetailsVisible}" Spacing="14">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Text="AUDIOBOOK DETAILS" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8" VerticalAlignment="Center"/>
@@ -115,7 +216,7 @@
             </Grid>
             <Border CornerRadius="22" Padding="18" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="13">
-                <Image Width="260" Height="260" HorizontalAlignment="Center" Source="{Binding DetailBook.CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
+                <Image Width="260" Height="260" HorizontalAlignment="Center" Source="{Binding DetailBook.CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="Uniform"/>
                 <TextBlock Text="{Binding DetailBook.Title}" FontSize="25" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center"/>
                 <TextBlock Text="{Binding DetailBook.Author}" FontSize="17" TextAlignment="Center" Foreground="#C4B5FD"/>
                 <TextBlock Text="{Binding DetailBook.Narrator}" FontSize="14" TextAlignment="Center" Opacity="0.75"/>
@@ -140,13 +241,81 @@
                   </Border>
                 </Grid>
                 <Border CornerRadius="8" Padding="8,5" HorizontalAlignment="Center"
-                        Background="{Binding DetailBook.ListeningStatus, Converter={x:Static local:ListeningStatusBackgroundConverter.Instance}}">
+                        Background="{Binding DetailBook.ListeningStatus, Converter={x:Static local:ListeningStatusBackgroundConverter.Instance}}"
+                        IsVisible="{Binding IsDetailLocalBook}">
                   <TextBlock Text="{Binding DetailBook.ListeningStatus}" FontWeight="SemiBold" FontSize="12"/>
                 </Border>
-                <Grid ColumnDefinitions="*,Auto">
-                  <Button Grid.Column="0" Content="▶  Play audiobook" FontSize="16" Click="PlayDetailBookClicked"/>
+                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsDetailLocalBook}">
+                  <Button Grid.Column="0" FontSize="16" Click="PlayDetailBookClicked">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                      <Path Data="{StaticResource PlayIconGeometry}" Fill="#FFFFFF" Width="16" Height="16" Stretch="Uniform"/>
+                      <TextBlock Text="Play audiobook" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
                   <Button Grid.Column="1" Content="⋮" FontSize="22" Click="DetailBookMenuClicked"/>
                 </Grid>
+                <Button Content="Export playable M4B"
+                        IsVisible="{Binding CanExportDetailM4b}"
+                        HorizontalAlignment="Stretch"
+                        Click="ExportM4bClicked"/>
+                <Border CornerRadius="12" Padding="12" Background="#211A2D"
+                        IsVisible="{Binding IsDetailProviderBook}">
+                  <StackPanel Spacing="7">
+                    <TextBlock Text="{Binding DetailAudibleAvailabilityLabel}" FontSize="15"
+                               FontWeight="SemiBold" Foreground="#C4B5FD"/>
+                    <Button Content="{Binding DetailBook.DownloadActionLabel}" HorizontalAlignment="Stretch"
+                            FontSize="17" Padding="14,12"
+                            Click="DownloadAudibleBookFromDetailClicked"/>
+                    <TextBlock Text="{Binding DownloadSettingsStatus}"
+                               FontSize="11" Opacity="0.78" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding AudioImportStatus}" FontSize="12"
+                               Foreground="#F0C6A8" TextWrapping="Wrap"/>
+                    <Button HorizontalAlignment="Stretch" IsVisible="{Binding HasPlayableDetailAudio}"
+                            Click="PlayDetailBookClicked">
+                      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                        <Path Data="{StaticResource PlayIconGeometry}" Fill="#FFFFFF" Width="16" Height="16" Stretch="Uniform"/>
+                        <TextBlock Text="Play audiobook in VØRATH" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </Button>
+                    <Button Content="Export playable M4B"
+                            IsVisible="{Binding CanExportDetailM4b}"
+                            HorizontalAlignment="Stretch"
+                            Click="ExportM4bClicked"/>
+                    <TextBlock Text="{Binding DetailProtectedDownloadLabel}"
+                               IsVisible="{Binding HasProtectedDetailDownload}"
+                               FontSize="12" Opacity="0.78" TextWrapping="Wrap"/>
+                    <Button Content="Cancel Audible operation"
+                            IsVisible="{Binding IsProtectedAudibleOperationInProgress}"
+                            HorizontalAlignment="Stretch"
+                            Click="CancelProtectedAudibleOperationClicked"/>
+                    <TextBlock Text="Diagnostic only: sends a renewal challenge to Audible and reports response metadata. It does not install the returned licence or replace this offline copy."
+                               IsVisible="{Binding DetailBook.IsWidevineOfflineAvailable}"
+                               FontSize="10" Opacity="0.68" TextWrapping="Wrap"/>
+                    <Button Content="Check Audible renewal support"
+                            IsVisible="{Binding DetailBook.IsWidevineOfflineAvailable}"
+                            HorizontalAlignment="Stretch"
+                            Click="ProbeAudibleRenewalClicked"/>
+                    <Button Content="Remove offline copy"
+                            IsVisible="{Binding DetailBook.IsWidevineOfflineAvailable}"
+                            HorizontalAlignment="Stretch"
+                            Click="RemoveAudibleOfflineBookClicked"/>
+                  </StackPanel>
+                </Border>
+                <Border CornerRadius="12" Padding="12" Background="#211A2D"
+                        IsVisible="{Binding IsDetailLocalBook}">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="DOWNLOAD AUTHORIZED AUDIO" FontSize="11" LetterSpacing="1.5"
+                               Foreground="#B9A5E8" FontWeight="SemiBold"/>
+                    <TextBox x:Name="AuthorizedDownloadUrlBox"
+                             PlaceholderText="Paste direct HTTPS audio URL (.mp3, .m4b, etc.)"/>
+                    <TextBlock Text="Use a direct public HTTPS audio link you are authorized to download. Links with login credentials, query tokens or fragments are not accepted. For Audible titles, use the Download button in the Audible Library."
+                               FontSize="11" Opacity="0.72" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding DownloadSettingsStatus}" FontSize="11"
+                               Foreground="#B9A5E8" TextWrapping="Wrap"/>
+                    <Button Content="⇩  Download to selected folder"
+                            HorizontalAlignment="Stretch" Click="QueueAuthorizedDownloadClicked"/>
+                  </StackPanel>
+                </Border>
               </StackPanel>
             </Border>
             <Border CornerRadius="18" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
@@ -155,19 +324,13 @@
                 <TextBlock Text="{Binding DetailBookDescription}" TextWrapping="Wrap" LineHeight="22"/>
               </StackPanel>
             </Border>
-            <Border CornerRadius="18" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
-              <StackPanel Spacing="8">
-                <TextBlock Text="REVIEWS" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
-                <TextBlock Text="No review or rating information was embedded in this audiobook file." FontSize="13" Opacity="0.7" TextWrapping="Wrap"/>
-              </StackPanel>
-            </Border>
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding CanEditDetailBook}">
               <Button Grid.Column="0" Content="Edit information" Click="EditDetailBookClicked"/>
               <Button Grid.Column="1" Content="Change cover" Click="ChooseCoverFromDetailClicked"/>
             </Grid>
             <StackPanel Spacing="8">
-              <TextBlock Text="CHAPTERS IN THIS FILE" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
-              <TextBlock Text="No chapter markers were found in this audiobook." FontSize="12" Opacity="0.65" IsVisible="{Binding HasNoDetailBookChapters}"/>
+              <TextBlock Text="CHAPTERS" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
+              <TextBlock Text="{Binding DetailChapterEmptyMessage}" FontSize="12" Opacity="0.65" IsVisible="{Binding HasNoDetailBookChapters}"/>
               <ItemsControl ItemsSource="{Binding DetailBook.Chapters}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
@@ -207,24 +370,48 @@
             </Grid>
             <TextBox PlaceholderText="Search Audible titles or authors" Text="{Binding AudibleSearchText, UpdateSourceTrigger=PropertyChanged}"/>
             <TextBlock Text="{Binding SyncStatus}" FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
+            <TextBlock Text="{Binding AudioImportStatus}" FontSize="12"
+                       Foreground="#F0C6A8" TextWrapping="Wrap"/>
+            <Button Content="Cancel current Audible operation"
+                    IsVisible="{Binding IsProtectedAudibleOperationInProgress}"
+                    HorizontalAlignment="Stretch"
+                    Click="CancelProtectedAudibleOperationClicked"/>
             <TextBlock Text="{Binding LastSuccessfulSyncLabel}" FontSize="11" Opacity="0.6"/>
-            <TextBlock Text="{Binding DownloadStatusMessage}" IsVisible="{Binding HasDownloadStatus}" FontSize="12" TextWrapping="Wrap" Foreground="#B9A5E8"/>
-            <Button Content="Cancel download" Click="CancelDownloadClicked" IsVisible="{Binding IsDownloadingFromAudible}" FontSize="12"/>
             <TextBlock Text="{Binding AudibleLibraryEmptyMessage}" FontSize="14" Opacity="0.7" IsVisible="{Binding HasNoAudibleBooks}"/>
             <ItemsControl ItemsSource="{Binding AudibleBooks}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Border CornerRadius="16" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
                     <Grid ColumnDefinitions="78,*,Auto">
-                      <Image Grid.Column="0" Width="68" Height="92" Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
-                      <StackPanel Grid.Column="1" Margin="12,0" Spacing="3">
-                        <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap"/>
-                        <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.7"/>
-                        <TextBlock Text="{Binding Length}" FontSize="11" Opacity="0.6"/>
-                      </StackPanel>
-                      <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Right">
-                        <TextBlock Text="AUDIBLE" FontSize="9" LetterSpacing="1" Foreground="#B9A5E8" HorizontalAlignment="Right"/>
-                        <Button Content="{Binding DownloadActionLabel}" IsEnabled="{Binding CanQueueDownload}" Click="DownloadAudibleClicked" FontSize="12" Padding="10,4"/>
+                      <Button Grid.Column="0" Grid.ColumnSpan="2" Background="Transparent" BorderThickness="0"
+                              Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                              Click="AudibleBookClicked">
+                        <Grid ColumnDefinitions="78,*">
+                          <Border Grid.Column="0" Width="68" Height="92" CornerRadius="8" ClipToBounds="True" Background="#292238">
+                            <Grid>
+                              <Image Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
+                              <TextBlock Text="◉" FontSize="28" Foreground="#B9A5E8"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                                         IsVisible="{Binding HasNoCoverArt}"/>
+                            </Grid>
+                          </Border>
+                          <StackPanel Grid.Column="1" Margin="12,0" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.78"/>
+                            <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.68"/>
+                            <TextBlock Text="{Binding Length}" FontSize="11" Opacity="0.6"/>
+                          </StackPanel>
+                        </Grid>
+                      </Button>
+                      <StackPanel Grid.Column="2" Width="96" Spacing="4"
+                                  VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Button Content="{Binding DownloadActionIcon}" FontSize="22" Padding="8,6"
+                                Width="48" Height="48" HorizontalAlignment="Center"
+                                ToolTip.Tip="{Binding DownloadActionLabel}"
+                                Click="DownloadAudibleBookClicked"/>
+                        <TextBlock Text="{Binding AudibleAvailabilityShortLabel}" Width="96"
+                                   FontSize="8" LetterSpacing="0.3" Foreground="#B9A5E8"
+                                   TextAlignment="Center" TextWrapping="NoWrap"/>
                       </StackPanel>
                     </Grid>
                   </Border>
@@ -233,23 +420,26 @@
             </ItemsControl>
           </StackPanel>
 
-          <StackPanel IsVisible="{Binding IsAudibleAccountTab}" Spacing="16">
-            <TextBlock Text="Audible account" FontSize="28" FontWeight="Bold"/>
-            <Border CornerRadius="18" Padding="18" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
-              <StackPanel Spacing="10">
-                <TextBlock Text="ACCOUNT &amp; SESSIONS" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
-                <TextBlock Text="{Binding SyncStatus}" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding LastSuccessfulSyncLabel}" FontSize="12" Opacity="0.65"/>
-                <TextBlock Text="Sign in using your Amazon India account. Your session is stored securely on this device." FontSize="12" Opacity="0.7" TextWrapping="Wrap"/>
-                <Button Content="Sign in with Audible" Click="AudibleSignInClicked"/>
-                <Button Content="Disconnect this session" Click="AudibleDisconnectClicked"/>
-                <Button Content="Sync Audible library" Click="SyncLibraryClicked" IsEnabled="{Binding CanSync}"/>
-              </StackPanel>
-            </Border>
+          <StackPanel x:Name="AccountContentPanel" IsVisible="{Binding IsAudibleAccountTab}" Spacing="16">
+            <TextBlock Text="Accounts" FontSize="30" FontWeight="Bold"/>
           </StackPanel>
 
-          <StackPanel IsVisible="{Binding IsSettingsTab}" Spacing="16">
+          <StackPanel IsVisible="{Binding IsSettingsHomeVisible}" Spacing="16">
             <TextBlock Text="Settings" FontSize="30" FontWeight="Bold"/>
+            <Border CornerRadius="16" Padding="14" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+              <Button Background="Transparent" BorderThickness="0" Padding="4"
+                      HorizontalContentAlignment="Stretch" Click="OpenDownloadsPageClicked">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="Downloads" FontSize="19" FontWeight="Bold"/>
+                    <TextBlock Text="Progress, active downloads, pause, resume and download settings"
+                               FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="›" FontSize="30" Foreground="#B9A5E8"
+                             VerticalAlignment="Center"/>
+                </Grid>
+              </Button>
+            </Border>
             <Border CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="10">
                 <TextBlock Text="Backup and restore" FontSize="19" FontWeight="Bold"/>
@@ -274,30 +464,145 @@
             </Border>
           </StackPanel>
 
-          <StackPanel IsVisible="{Binding IsFullPlayerVisible}" Spacing="14">
-            <Grid ColumnDefinitions="*,Auto">
-              <Button Grid.Column="0" Content="‹  Back" HorizontalAlignment="Left" Click="CloseFullPlayerClicked"/>
-              <Button Grid.Column="1" Content="☷  Chapters" Click="OpenChaptersClicked"/>
+          <StackPanel IsVisible="{Binding IsDownloadsPageVisible}" Spacing="16">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <Button Grid.Column="0" Content="‹  Back" Padding="12,8" Click="CloseDownloadsPageClicked"/>
+              <TextBlock Grid.Column="1" Text="Downloads" FontSize="28" FontWeight="Bold"
+                         VerticalAlignment="Center"/>
             </Grid>
+            <Border CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+              <StackPanel Spacing="12">
+                <TextBlock Text="Download queue" FontSize="21" FontWeight="Bold"/>
+                <TextBlock Text="{Binding QueueSummaryLabel}" FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
+                <Button Content="{Binding DownloadQueueActionLabel}" HorizontalAlignment="Stretch"
+                        Padding="14,11" Click="DownloadQueueActionClicked"/>
+                <TextBlock Text="No downloads yet. Start a download from an audiobook’s details page."
+                           FontSize="12" Opacity="0.65" IsVisible="{Binding IsQueueEmpty}"/>
+                <ItemsControl ItemsSource="{Binding QueueItems}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border CornerRadius="12" Padding="12" Margin="0,4"
+                              Background="#211A2D" BorderBrush="#51416F" BorderThickness="1">
+                        <StackPanel Spacing="8">
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding DisplayTitle}" FontSize="14"
+                                       FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock Grid.Column="1" Text="{Binding StatusLabel}" FontSize="11"
+                                       Foreground="#C4B5FD" VerticalAlignment="Top"/>
+                          </Grid>
+                          <TextBlock Text="{Binding ErrorMessage}" FontSize="11" Foreground="#E89A9A"
+                                     TextWrapping="Wrap" IsVisible="{Binding HasErrorMessage}"/>
+                          <StackPanel Spacing="4" IsVisible="{Binding HasProgress}">
+                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercentage}" Height="6"/>
+                            <TextBlock Text="{Binding ProgressLabel}" FontSize="11" Opacity="0.72"/>
+                          </StackPanel>
+                          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                            <Button Grid.Column="0" Content="{Binding DownloadActionLabel}" Padding="8,8"
+                                    IsVisible="{Binding CanToggleAudibleDownload}"
+                                    Click="QueueAudibleDownloadActionClicked"/>
+                            <Button Grid.Column="1" Content="Retry" Padding="8,8"
+                                    IsVisible="{Binding CanRetry}" Click="RetryQueueClicked"/>
+                            <Button Grid.Column="2" Content="Remove" Padding="8,8"
+                                    IsVisible="{Binding CanRemove}" Click="RemoveQueueClicked"/>
+                          </Grid>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+            <Border CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+              <StackPanel Spacing="11">
+                <TextBlock Text="Download settings" FontSize="19" FontWeight="Bold"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Download directory" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding DownloadDirectoryLabel}" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Choose folder" Padding="12,9"
+                          VerticalAlignment="Center" Click="ChooseDownloadFolderClicked"/>
+                </Grid>
+                <TextBlock Text="Android will remember the folder permission. You can change it at any time."
+                           FontSize="11" Opacity="0.62" TextWrapping="Wrap"/>
+                <Border Height="1" Background="#40324F" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="File organization" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding DownloadFolderOrganizationLabel}" FontSize="12" Foreground="#C4B5FD"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9"
+                          VerticalAlignment="Center" Click="CycleDownloadFolderOrganizationClicked"/>
+                </Grid>
+                <TextBlock Text="{Binding DownloadFolderOrganizationExample}" FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+                <Border Height="1" Background="#40324F" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Audible download quality" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding AudibleDownloadQualityLabel}" FontSize="12" Foreground="#C4B5FD"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9"
+                          VerticalAlignment="Center" Click="CycleAudibleDownloadQualityClicked"/>
+                </Grid>
+                <TextBlock Text="{Binding DownloadSettingsStatus}" FontSize="11" Foreground="#B9A5E8" TextWrapping="Wrap"/>
+                <TextBlock Text="Audible downloads remain encrypted and protected. Unprotected audio is saved to the selected folder."
+                           FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <StackPanel IsVisible="{Binding IsFullPlayerVisible}" Spacing="14">
             <Border CornerRadius="24" Padding="18" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="14">
-                <Image Width="320" Height="320" HorizontalAlignment="Center" Source="{Binding NowPlayingBook.CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
+                <Grid Width="320" Height="320" HorizontalAlignment="Center">
+                  <Image Source="{Binding NowPlayingBook.CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="Uniform"/>
+                  <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0"
+                          HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8"
+                          Background="Transparent" BorderThickness="0" CornerRadius="0"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                          ToolTip.Tip="Collapse player" Click="CloseFullPlayerClicked">
+                    <Path Data="{StaticResource CollapsePlayerIconGeometry}" Stroke="#FFFFFF" StrokeThickness="2.4"
+                          StrokeLineCap="Round" Width="22" Height="22" Stretch="Uniform"/>
+                  </Button>
+                </Grid>
                 <TextBlock Text="{Binding NowPlayingBook.Title}" FontSize="24" FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding NowPlayingBook.Author}" FontSize="16" TextAlignment="Center" Opacity="0.7"/>
-                <TextBlock x:Name="CurrentChapterTitleLabel" Text="Loading chapter information…" FontSize="14" TextAlignment="Center" Foreground="#D8C7FF" TextWrapping="Wrap"/>
+                <TextBlock x:Name="CurrentChapterTitleLabel" Text="Ready when you are" FontSize="14" TextAlignment="Center" Foreground="#D8C7FF" TextWrapping="Wrap"/>
                 <TextBlock x:Name="ChapterProgressLabel" Text="{Binding NowPlayingChapterCountLabel}" FontSize="12" TextAlignment="Center" Opacity="0.65"/>
-                <Slider x:Name="PlaybackSeekSlider" Minimum="0" Maximum="1000" Value="0" IsEnabled="False"/>
-                <Grid ColumnDefinitions="*,*,*">
-                  <TextBlock x:Name="PlaybackPositionLabel" Grid.Column="0" Text="00:00" FontSize="12"/>
-                  <TextBlock x:Name="PlaybackDurationLabel" Grid.Column="1" Text="--:--" FontSize="12" HorizontalAlignment="Center"/>
-                  <TextBlock x:Name="PlaybackRemainingLabel" Grid.Column="2" Text="--:--" FontSize="12" HorizontalAlignment="Right"/>
+                <Slider x:Name="PlaybackSeekSlider" Minimum="0" Maximum="1000" Value="0"
+                        IsEnabled="False" MinHeight="36" Foreground="#FFFFFF"
+                        IsSnapToTickEnabled="False" TickFrequency="0"/>
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
+                  <TextBlock x:Name="PlaybackPositionLabel" Grid.Column="0" Text="00:00" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Left"/>
+                  <TextBlock x:Name="PlaybackDurationLabel" Grid.Column="1" Text="--:--" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Center"/>
+                  <TextBlock x:Name="PlaybackRemainingLabel" Grid.Column="2" Text="−--:--" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Right"/>
                 </Grid>
                 <Grid ColumnDefinitions="*,*,*,*,*" ColumnSpacing="3">
-                  <Button Grid.Column="0" Content="⏮" FontSize="22" Click="PreviousChapterClicked"/>
-                  <Button Grid.Column="1" Content="↶" FontSize="22" ToolTip.Tip="Rewind 10 seconds" Click="RewindAudioClicked"/>
-                  <Button x:Name="PlayPauseButton" Grid.Column="2" Content="▶" FontSize="25" Click="TogglePlaybackClicked"/>
-                  <Button Grid.Column="3" Content="↷" FontSize="22" ToolTip.Tip="Forward 10 seconds" Click="ForwardAudioClicked"/>
-                  <Button Grid.Column="4" Content="⏭" FontSize="22" Click="NextChapterClicked"/>
+                  <Button Grid.Column="0" Foreground="#FFFFFF" Background="Transparent" BorderThickness="0" ToolTip.Tip="Previous chapter" Click="PreviousChapterClicked">
+                    <Path Data="{StaticResource PreviousChapterIconGeometry}" Fill="#FFFFFF" Width="22" Height="22" Stretch="Uniform"/>
+                  </Button>
+                  <Button Grid.Column="1" Foreground="#FFFFFF" Background="Transparent" BorderThickness="0" ToolTip.Tip="Rewind 10 seconds" Click="RewindAudioClicked">
+                    <Path Data="{StaticResource RewindIconGeometry}" Stroke="#FFFFFF" StrokeThickness="2.2"
+                          StrokeLineCap="Round" Width="22" Height="22" Stretch="Uniform"/>
+                  </Button>
+                  <Button x:Name="PlayPauseButton" Grid.Column="2" Width="56" Height="56" MinWidth="56" MinHeight="56" Padding="0"
+                          Foreground="#FFFFFF" Background="Transparent" BorderBrush="#FFFFFF" BorderThickness="1" CornerRadius="28"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                          Click="TogglePlaybackClicked">
+                    <Path Data="{StaticResource PlayerPlayIconGeometry}" Fill="#FFFFFF" Width="22" Height="22" Stretch="Uniform"
+                          HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Path.RenderTransform>
+                      <TranslateTransform X="3"/>
+                    </Path.RenderTransform>
+                  </Path>
+                  </Button>
+                  <Button Grid.Column="3" Foreground="#FFFFFF" Background="Transparent" BorderThickness="0" ToolTip.Tip="Forward 10 seconds" Click="ForwardAudioClicked">
+                    <Path Data="{StaticResource ForwardIconGeometry}" Stroke="#FFFFFF" StrokeThickness="2.2"
+                          StrokeLineCap="Round" Width="22" Height="22" Stretch="Uniform"/>
+                  </Button>
+                  <Button Grid.Column="4" Foreground="#FFFFFF" Background="Transparent" BorderThickness="0" ToolTip.Tip="Next chapter" Click="NextChapterClicked">
+                    <Path Data="{StaticResource NextChapterIconGeometry}" Fill="#FFFFFF" Width="22" Height="22" Stretch="Uniform"/>
+                  </Button>
                 </Grid>
                 <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
                   <Button x:Name="PlaybackSpeedButton" Grid.Column="0" Content="Speed · 1.0×" Click="PlaybackSpeedClicked"/>
@@ -314,9 +619,7 @@
               <Button Grid.Column="1" Content="Done" Click="CloseChaptersClicked"/>
             </Grid>
             <TextBlock Text="{Binding NowPlayingBook.Title}" FontSize="13" Opacity="0.65" TextWrapping="Wrap"/>
-            <TextBlock Text="{Binding NowPlayingChaptersUnavailableMessage}" FontSize="13" Opacity="0.75"
-                       TextWrapping="Wrap" IsVisible="{Binding HasNoNowPlayingChapters}"/>
-            <ItemsControl ItemsSource="{Binding NowPlayingBook.Chapters}" IsVisible="{Binding HasNowPlayingChapters}">
+            <ItemsControl ItemsSource="{Binding NowPlayingBook.Chapters}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Button HorizontalContentAlignment="Stretch" Padding="14" Margin="0,0,0,6" Click="ChapterSelectedClicked" Tag="{Binding StartPositionMilliseconds}">
@@ -331,10 +634,22 @@
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
+      <Button IsVisible="{Binding IsHomeTab}"
+              Width="56" Height="56" MinWidth="56" MinHeight="56"
+              HorizontalAlignment="Right" VerticalAlignment="Bottom"
+              Margin="0,0,18,12" Padding="0"
+              Background="#8B5CF6" BorderThickness="0" CornerRadius="28"
+              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+              ZIndex="10" ToolTip.Tip="Import audiobook"
+              Click="ImportAudiobookClicked">
+        <TextBlock Text="＋" FontSize="30" FontWeight="Light"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                   TextAlignment="Center"/>
+      </Button>
     </Grid>
 
     <Border Grid.Row="1" Background="#181421" BorderBrush="#51416F" BorderThickness="1,1,1,0"
-            Padding="10,8" IsVisible="{Binding HasNowPlayingBook}">
+            Padding="10,8" IsVisible="{Binding HasMiniPlayer}">
       <Grid ColumnDefinitions="52,*,Auto,Auto" ColumnSpacing="9">
         <Button Grid.Column="0" Padding="0" Background="Transparent" BorderThickness="0" Click="OpenFullPlayerClicked">
           <Image Width="48" Height="48" Source="{Binding NowPlayingBook.CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
@@ -345,8 +660,23 @@
             <TextBlock Text="{Binding NowPlayingBook.Author}" FontSize="10" Opacity="0.65" MaxLines="1"/>
           </StackPanel>
         </Button>
-        <Button x:Name="MiniRewindButton" Grid.Column="2" Content="↶" FontSize="20" ToolTip.Tip="Rewind 10 seconds" Padding="8" Click="RewindAudioClicked"/>
-        <Button x:Name="MiniPlayPauseButton" Grid.Column="3" Content="▶" FontSize="20" Padding="10" Click="TogglePlaybackClicked"/>
+        <Button x:Name="MiniRewindButton" Grid.Column="2" Foreground="#FFFFFF" ToolTip.Tip="Rewind 10 seconds"
+                Background="Transparent" BorderThickness="0" Padding="8" Click="RewindAudioClicked">
+          <Path Data="{StaticResource RewindIconGeometry}" Stroke="#FFFFFF" StrokeThickness="2.2"
+                StrokeLineCap="Round" Width="20" Height="20" Stretch="Uniform"/>
+        </Button>
+        <Button x:Name="MiniPlayPauseButton" Grid.Column="3"
+                Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0"
+                Foreground="#FFFFFF" Background="Transparent" BorderBrush="#FFFFFF" BorderThickness="1" CornerRadius="22"
+                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                Click="TogglePlaybackClicked">
+          <Path Data="{StaticResource PlayerPlayIconGeometry}" Fill="#FFFFFF" Width="18" Height="18" Stretch="Uniform"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Path.RenderTransform>
+              <TranslateTransform X="3"/>
+            </Path.RenderTransform>
+          </Path>
+        </Button>
       </Grid>
     </Border>
 
@@ -354,7 +684,12 @@
             <Border Background="#211A2D" CornerRadius="22" Padding="20" VerticalAlignment="Bottom" Margin="8" BorderBrush="#69568D" BorderThickness="1">
               <StackPanel Spacing="10">
                 <TextBlock Text="{Binding MenuBook.Title}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap"/>
-                <Button Content="▶  Play" HorizontalContentAlignment="Left" Click="PlayMenuBookClicked"/>
+                <Button HorizontalContentAlignment="Left" Click="PlayMenuBookClicked">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Path Data="{StaticResource PlayIconGeometry}" Fill="#FFFFFF" Width="16" Height="16" Stretch="Uniform"/>
+                    <TextBlock Text="Play" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
                 <Button Content="Edit" HorizontalContentAlignment="Left" Click="EditImportedBookClicked"/>
                 <Button Content="Info" HorizontalContentAlignment="Left" Click="BookInfoClicked"/>
                 <Button Content="Remove" Foreground="#FF7B83" HorizontalContentAlignment="Left" Click="RemoveImportedBookClicked"/>
@@ -392,12 +727,138 @@
             </Border>
           </Border>
 
-    <Border Grid.Row="2" Background="#100D17" BorderBrush="#51416F" BorderThickness="0,1,0,0" Padding="8,6">
-      <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="4">
-        <Button Grid.Column="0" Classes="bottom-nav" Content="⌂\nHome" Click="HomeTabClicked"/>
-        <Button Grid.Column="1" Classes="bottom-nav" Content="▤\nAudible Library" Click="AudibleLibraryTabClicked"/>
-        <Button Grid.Column="2" Classes="bottom-nav" Content="◉\nAccount" Click="AudibleAccountTabClicked"/>
-        <Button Grid.Column="3" Classes="bottom-nav" Content="⚙\nSettings" Click="SettingsTabClicked"/>
+    <Border Grid.Row="0" Background="#B8000000" IsVisible="{Binding IsQueueRemovalConfirmationVisible}" ZIndex="32">
+      <Border Background="#211A2D" CornerRadius="20" Padding="20" Margin="20"
+              VerticalAlignment="Center" HorizontalAlignment="Stretch"
+              BorderBrush="#69568D" BorderThickness="1">
+        <StackPanel Spacing="16">
+          <TextBlock Text="Remove download?" FontSize="20" FontWeight="Bold"/>
+          <TextBlock Text="{Binding QueueRemovalConfirmationMessage}" TextWrapping="Wrap"/>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+            <Button Grid.Column="0" Content="Keep download" Click="CancelQueueRemovalClicked"/>
+            <Button Grid.Column="1" Content="Remove from queue" Foreground="#FF7B83" Click="ConfirmQueueRemovalClicked"/>
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <Border Grid.Row="0" Background="#B8000000" IsVisible="{Binding IsRemovalConfirmationVisible}" ZIndex="30">
+      <Border Background="#211A2D" CornerRadius="20" Padding="20" Margin="20"
+              VerticalAlignment="Center" HorizontalAlignment="Stretch"
+              BorderBrush="#69568D" BorderThickness="1">
+        <StackPanel Spacing="16">
+          <TextBlock Text="Confirm removal" FontSize="20" FontWeight="Bold"/>
+          <TextBlock Text="{Binding RemovalConfirmationMessage}" TextWrapping="Wrap"/>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+            <Button Grid.Column="0" Content="Cancel" Click="CancelRemovalClicked"/>
+            <Button Grid.Column="1" Content="Remove" Foreground="#FF7B83" Click="ConfirmRemovalClicked"/>
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <Border Grid.Row="0" IsVisible="{Binding IsAddAccountSheetVisible}"
+            Background="#99000000" ZIndex="31">
+      <Border VerticalAlignment="Bottom" Background="#242A35" CornerRadius="26,26,0,0"
+              Padding="24,28,24,30" BorderBrush="#343B49" BorderThickness="1,1,0,0">
+        <StackPanel Spacing="14">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Add Account" FontSize="24" FontWeight="Bold"/>
+            <Button Grid.Column="1" Content="✕" Background="Transparent" BorderThickness="0"
+                    FontSize="22" Click="CloseAddAccountSheetClicked"/>
+          </Grid>
+          <TextBlock Text="Choose an audiobook source to connect." FontSize="14" Opacity="0.72"/>
+          <Button MinHeight="104" Padding="16" Background="#2B313D" BorderBrush="#3B4351"
+                  BorderThickness="1" CornerRadius="16" Click="AudibleAddAccountClicked">
+            <Grid ColumnDefinitions="76,*,Auto" ColumnSpacing="12">
+              <Border Grid.Column="0" Width="64" Height="64" CornerRadius="14" Background="#182E37"
+                      VerticalAlignment="Center">
+                <TextBlock Text="◉" FontSize="34" Foreground="#78B9C6"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                <TextBlock Text="Audible" FontSize="18" FontWeight="Bold"/>
+                <TextBlock Text="Sign in to sync and download your Audible library."
+                           FontSize="13" Opacity="0.75" TextWrapping="Wrap"/>
+              </StackPanel>
+              <TextBlock Grid.Column="2" Text="›" FontSize="30" VerticalAlignment="Center" Opacity="0.8"/>
+            </Grid>
+          </Button>
+          <Border MinHeight="104" Padding="16" Background="#2B313D" BorderBrush="#3B4351"
+                  BorderThickness="1" CornerRadius="16" Opacity="0.58">
+            <Grid ColumnDefinitions="76,*,Auto" ColumnSpacing="12">
+              <Border Grid.Column="0" Width="64" Height="64" CornerRadius="14" Background="#253640"
+                      VerticalAlignment="Center">
+                <TextBlock Text="▤" FontSize="30" Foreground="#78B9C6"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                <TextBlock Text="Libro.fm" FontSize="18" FontWeight="Bold"/>
+                <TextBlock Text="DRM-free audiobook accounts are not connected in this build."
+                           FontSize="13" Opacity="0.75" TextWrapping="Wrap"/>
+              </StackPanel>
+              <TextBlock Grid.Column="2" Text="›" FontSize="30" VerticalAlignment="Center" Opacity="0.8"/>
+            </Grid>
+          </Border>
+          <Border MinHeight="104" Padding="16" Background="#2B313D" BorderBrush="#3B4351"
+                  BorderThickness="1" CornerRadius="16" Opacity="0.58">
+            <Grid ColumnDefinitions="76,*,Auto" ColumnSpacing="12">
+              <Border Grid.Column="0" Width="64" Height="64" CornerRadius="14" Background="#253640"
+                      VerticalAlignment="Center">
+                <TextBlock Text="C" FontSize="32" FontWeight="Bold" Foreground="#78B9C6"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                <TextBlock Text="Chirp" FontSize="18" FontWeight="Bold"/>
+                <TextBlock Text="Chirp account connection is not available in this build."
+                           FontSize="13" Opacity="0.75" TextWrapping="Wrap"/>
+              </StackPanel>
+              <TextBlock Grid.Column="2" Text="›" FontSize="30" VerticalAlignment="Center" Opacity="0.8"/>
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <Border Grid.Row="2" HorizontalAlignment="Stretch" Background="#0B0911"
+            BorderBrush="#51416F" BorderThickness="0,1,0,0" Padding="4,2">
+      <Grid HorizontalAlignment="Stretch" ColumnDefinitions="*,*,*,*" ColumnSpacing="0">
+        <Button Grid.Column="0" Classes="quiet-nav" MinWidth="0" HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,4"
+                Background="Transparent" BorderThickness="0" Click="HomeTabClicked">
+          <StackPanel HorizontalAlignment="Center" Spacing="3">
+            <TextBlock Text="⌂" FontSize="20" HorizontalAlignment="Center"/>
+            <TextBlock Text="Home" FontSize="10" HorizontalAlignment="Center"/>
+            <Border Height="2" Background="#8A8790" IsVisible="{Binding IsHomeNavigationSelected}"/>
+          </StackPanel>
+        </Button>
+        <Button Grid.Column="1" Classes="quiet-nav" MinWidth="0" HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,4"
+                Background="Transparent" BorderThickness="0" Click="AudibleLibraryTabClicked">
+          <StackPanel HorizontalAlignment="Center" Spacing="3">
+            <TextBlock Text="▤" FontSize="20" HorizontalAlignment="Center"/>
+            <TextBlock Text="Library" FontSize="10" HorizontalAlignment="Center"/>
+            <Border Height="2" Background="#8A8790" IsVisible="{Binding IsAudibleLibraryTab}"/>
+          </StackPanel>
+        </Button>
+        <Button Grid.Column="2" Classes="quiet-nav" MinWidth="0" HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,4"
+                Background="Transparent" BorderThickness="0" Click="AudibleAccountTabClicked">
+          <StackPanel HorizontalAlignment="Center" Spacing="3">
+            <TextBlock Text="♙" FontSize="20" HorizontalAlignment="Center"/>
+            <TextBlock Text="Account" FontSize="10" HorizontalAlignment="Center"/>
+            <Border Height="2" Background="#8A8790" IsVisible="{Binding IsAudibleAccountTab}"/>
+          </StackPanel>
+        </Button>
+        <Button Grid.Column="3" Classes="quiet-nav" MinWidth="0" HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,4"
+                Background="Transparent" BorderThickness="0" Click="SettingsTabClicked">
+          <StackPanel HorizontalAlignment="Center" Spacing="3">
+            <TextBlock Text="⚙" FontSize="20" HorizontalAlignment="Center"/>
+            <TextBlock Text="Settings" FontSize="10" HorizontalAlignment="Center"/>
+            <Border Height="2" Background="#8A8790" IsVisible="{Binding IsSettingsTab}"/>
+          </StackPanel>
+        </Button>
       </Grid>
     </Border>
   </Grid>

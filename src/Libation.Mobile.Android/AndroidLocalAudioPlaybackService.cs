@@ -2,8 +2,13 @@ using Android.App;
 using Android.Content;
 using AndroidX.Media3.Common;
 using AndroidX.Media3.ExoPlayer;
+using AndroidX.Media3.ExoPlayer.Dash;
+using AndroidX.Media3.ExoPlayer.Source;
 using Android.OS;
+using Libation.Mobile.Audible;
 using Android.Graphics;
+using System.Security.Cryptography;
+using Java.Util;
 
 namespace Libation.Mobile.Android;
 
@@ -12,8 +17,10 @@ namespace Libation.Mobile.Android;
 public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 {
     public const string ActionPlay = "org.libationmobile.app.action.PLAY";
+    public const string ActionPlayWidevineDash = "org.libationmobile.app.action.PLAY_WIDEVINE_DASH";
     public const string ActionPause = "org.libationmobile.app.action.PAUSE";
     public const string ActionResume = "org.libationmobile.app.action.RESUME";
+    public const string ActionDismissNotification = "org.libationmobile.app.action.DISMISS_NOTIFICATION";
     public const string ActionSeek = "org.libationmobile.app.action.SEEK";
     public const string ActionRewind = "org.libationmobile.app.action.REWIND";
     public const string ActionForward = "org.libationmobile.app.action.FORWARD";
@@ -26,6 +33,12 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public const string ActionCancelSleepTimer = "org.libationmobile.app.action.CANCEL_SLEEP_TIMER";
     public const string ActionSetArtwork = "org.libationmobile.app.action.SET_ARTWORK";
     public const string ExtraFilePath = "file_path";
+    public const string ExtraManifestUri = "widevine_manifest_uri";
+    public const string ExtraOfflineKeySetId = "widevine_offline_key_set_id";
+    public const string ExtraWidevineAccountId = "widevine_account_id";
+    public const string ExtraWidevineAsin = "widevine_asin";
+    public const string ExtraWidevineStreamKeys = "widevine_stream_keys";
+    public const string ExtraWidevineContentVersionKey = "widevine_content_version_key";
     public const string ExtraTitle = "title";
     public const string ExtraArtworkPath = "artwork_path";
     public const string ExtraChapterPositions = "chapter_positions";
@@ -37,9 +50,16 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     private const string ChannelId = "libation_audiobook_playback";
     private const int NotificationId = 4102;
+    private static readonly UUID WidevineUuid = UUID.FromString("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed");
     private IExoPlayer? _player;
     private string _title = "Audiobook";
     private string? _currentFilePath;
+    private bool _isWidevinePlayback;
+    private bool _completionPublished;
+    private int _lastStartId;
+    private bool _notificationDismissed = true;
+    private bool _isForeground;
+    private string? _widevineAsin;
     private string? _coverImagePath;
     private Bitmap? _coverBitmap;
     private float _playbackSpeed = 1f;
@@ -51,6 +71,10 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private long? _sleepChapterPositionMilliseconds;
 
     public static AndroidLocalAudioPlaybackService? Current { get; private set; }
+    public static event Action? PlaybackStateChanged;
+    public static event Action<string, long>? LocalAudioPlaybackCompleted;
+    public static event Action<string>? WidevinePlaybackReady;
+    public static event Action<string, string>? WidevinePlaybackFailed;
     public static bool HasActivePlayer => Current?._player is not null;
     public static bool IsPlaying => Current?._player?.IsPlaying ?? false;
     public static string? CurrentFilePath => Current?._currentFilePath;
@@ -58,10 +82,63 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public static long DurationMilliseconds => Current?.ReadDuration() ?? 0;
     public static float PlaybackSpeed => Current?._playbackSpeed ?? 1f;
 
+    /// <summary>
+    /// Stops this title's protected player on the Android main looper before its
+    /// offline licence or cache is removed. Clear-audio playback is unaffected.
+    /// </summary>
+    public static async Task StopWidevinePlaybackIfCurrentAsync(
+        string asin,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(asin);
+        var service = Current;
+        if (service is null ||
+            !service._isWidevinePlayback ||
+            !string.Equals(service._widevineAsin, asin, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var completion = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        void StopOnMainLooper()
+        {
+            try
+            {
+                if (Current == service &&
+                    service._isWidevinePlayback &&
+                    string.Equals(service._widevineAsin, asin, StringComparison.OrdinalIgnoreCase))
+                {
+                    service.StopPlayback();
+                    service.StopSelf();
+                    service.PublishPlaybackState();
+                }
+                completion.TrySetResult(true);
+            }
+            catch (Exception exception)
+            {
+                completion.TrySetException(exception);
+            }
+        }
+
+        if (Looper.MyLooper() == Looper.MainLooper)
+        {
+            StopOnMainLooper();
+        }
+        else
+        {
+            var handler = service._checkpointHandler ?? new Handler(Looper.MainLooper!);
+            if (!handler.Post(new Java.Lang.Runnable(StopOnMainLooper)))
+                throw new InvalidOperationException("Unable to stop protected playback before removing the offline title.");
+        }
+
+        await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public override void OnCreate()
     {
         base.OnCreate();
         Current = this;
+        PublishPlaybackState();
         CreateNotificationChannel();
         _checkpointHandler = new Handler(Looper.MainLooper!);
         _checkpointRunnable = new Java.Lang.Runnable(() =>
@@ -85,6 +162,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
+        _lastStartId = startId;
+        var requestedAction = intent?.Action;
+        var requestedAsin = intent?.GetStringExtra(ExtraWidevineAsin);
         try
         {
             switch (intent?.Action)
@@ -92,15 +172,35 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                 case ActionPlay:
                     StartPlayback(intent);
                     break;
+                case ActionPlayWidevineDash:
+                    StartWidevineDashPlayback(intent);
+                    break;
                 case ActionPause:
                     if (_player?.IsPlaying == true) _player.Pause();
                     SavePlaybackSnapshot();
                     UpdateNotification();
                     break;
                 case ActionResume:
-                    if (_player is not null && !_player.IsPlaying) _player.Play();
+                    _notificationDismissed = false;
+                    if (_player is null)
+                    {
+                        RestoreSavedPlayback(forceAutoPlay: true);
+                    }
+                    else
+                    {
+                        if (!_player.IsPlaying)
+                        {
+                            PromoteToForeground(BuildNotification());
+                            _player.Play();
+                        }
+                    }
                     SavePlaybackSnapshot();
                     UpdateNotification();
+                    break;
+                case ActionDismissNotification:
+                    // A user swipe only dismisses the notification; it must
+                    // not stop the player or clear the saved resume position.
+                    DismissPlaybackNotification();
                     break;
                 case ActionSeek:
                     if (_player is not null)
@@ -152,10 +252,16 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             // position. A later app launch can retry recovery.
             // A failed command must not discard the last known-good resume point.
             // This also protects the previous audiobook when a new Play request is invalid.
+            if (requestedAction == ActionPlayWidevineDash && IsValidAsin(requestedAsin))
+                PublishWidevinePlaybackFailed(
+                    requestedAsin!,
+                    "Android could not prepare the protected Audible offline stream. Check the saved offline licence and cached audio, then retry.");
+
             StopPlayback(clearRecovery: false);
             StopSelf(startId);
         }
 
+        PublishPlaybackState();
         return StartCommandResult.NotSticky;
     }
 
@@ -165,18 +271,25 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             throw new FileNotFoundException("Audiobook audio file was not found.", path);
 
+        DismissPlaybackNotification();
         StopPlayer();
         _title = intent.GetStringExtra(ExtraTitle);
         if (string.IsNullOrWhiteSpace(_title))
             _title = System.IO.Path.GetFileNameWithoutExtension(path);
+        WidevinePlaybackRecoveryStore.Clear(this);
+        _widevineAsin = null;
         _currentFilePath = path;
+        _isWidevinePlayback = false;
+        _completionPublished = false;
+        _chapterPositions = [];
         SetArtwork(intent.GetStringExtra(ExtraArtworkPath));
         _playbackSpeed = 1f;
+        _notificationDismissed = false;
 
         // Android requires a service started with startForegroundService() to
         // promote itself promptly. MediaPlayer.Prepare() can block while a
         // large local audiobook is inspected, so promote before preparing it.
-        StartForeground(NotificationId, BuildNotification());
+        PromoteToForeground(BuildNotification());
 
         _player = new ExoPlayerBuilder(this).Build();
         _player.AddListener(this);
@@ -195,6 +308,114 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             _player.Play();
         SavePlaybackSnapshot();
         UpdateNotification();
+        PublishPlaybackState();
+    }
+
+
+    private void StartWidevineDashPlayback(Intent intent)
+    {
+        var manifestValue = intent.GetStringExtra(ExtraManifestUri);
+        if (string.IsNullOrWhiteSpace(manifestValue) ||
+            !Uri.TryCreate(manifestValue, UriKind.Absolute, out var manifestUri) ||
+            !string.Equals(manifestUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+            manifestUri.UserInfo.Length != 0)
+            throw new InvalidDataException("A valid HTTPS Audible DASH manifest is required.");
+
+        var accountId = intent.GetStringExtra(ExtraWidevineAccountId);
+        var asin = intent.GetStringExtra(ExtraWidevineAsin);
+        if (string.IsNullOrWhiteSpace(accountId) || string.IsNullOrWhiteSpace(asin))
+            throw new InvalidDataException("The protected Audible account/title reference is missing.");
+
+        var keySetId = intent.GetByteArrayExtra(ExtraOfflineKeySetId);
+        if (keySetId is null || keySetId.Length is 0 or > 1024)
+            throw new InvalidDataException("A saved Android Widevine offline key-set identifier is required.");
+
+        var streamKeyValues = intent.GetIntArrayExtra(ExtraWidevineStreamKeys);
+        if (streamKeyValues is null || streamKeyValues.Length is 0 or > 384 ||
+            streamKeyValues.Length % 3 != 0)
+            throw new InvalidDataException("The saved offline DASH audio selection is invalid.");
+
+        var contentVersionKey = intent.GetStringExtra(ExtraWidevineContentVersionKey);
+        if (!AudibleWidevineCacheIdentity.IsValidContentVersionKey(contentVersionKey))
+            throw new InvalidDataException("The saved Audible content-version cache reference is invalid.");
+        intent.RemoveExtra(ExtraWidevineContentVersionKey);
+
+        DismissPlaybackNotification();
+        StopPlayer();
+        _title = intent.GetStringExtra(ExtraTitle);
+        if (string.IsNullOrWhiteSpace(_title))
+            _title = "Audible audiobook";
+        PlaybackRecoveryStore.Clear(this);
+        _currentFilePath = null; // Protected media is never represented as a clear local file.
+        _widevineAsin = asin;
+        _isWidevinePlayback = true;
+        _chapterPositions = [];
+        SetArtwork(intent.GetStringExtra(ExtraArtworkPath));
+        _playbackSpeed = 1f;
+        _notificationDismissed = false;
+
+        PromoteToForeground(BuildNotification());
+
+        MediaItem mediaItem;
+        try
+        {
+            var streamKeys = new global::Android.Runtime.JavaList<StreamKey>();
+            for (var offset = 0; offset < streamKeyValues.Length; offset += 3)
+            {
+                var periodIndex = streamKeyValues[offset];
+                var groupIndex = streamKeyValues[offset + 1];
+                var trackIndex = streamKeyValues[offset + 2];
+                if (periodIndex < 0 || groupIndex < 0 || trackIndex < 0)
+                    throw new InvalidDataException("The saved offline DASH audio selection contains an invalid index.");
+                streamKeys.Add(new StreamKey(periodIndex, groupIndex, trackIndex));
+            }
+
+            var drmConfiguration = new MediaItem.DrmConfiguration.Builder(WidevineUuid)
+                .SetKeySetId(keySetId)
+                .Build();
+            mediaItem = new MediaItem.Builder()
+                .SetUri(global::Android.Net.Uri.Parse(manifestUri.AbsoluteUri))
+                .SetMimeType("application/dash+xml")
+                .SetStreamKeys(streamKeys)
+                .SetDrmConfiguration(drmConfiguration)
+                .Build();
+
+        }
+        finally
+        {
+            // Media3's DRM configuration copies the supplied key-set byte array.
+            CryptographicOperations.ZeroMemory(keySetId);
+            intent.RemoveExtra(ExtraOfflineKeySetId);
+            intent.RemoveExtra(ExtraWidevineStreamKeys);
+        }
+
+        var offlineStore = new AndroidWidevineDashOfflineStore(this);
+        var cacheDataSourceFactory = offlineStore.CreatePlaybackDataSourceFactory(
+            accountId, asin, manifestUri, contentVersionKey!);
+        // Cache-only source: if any DASH manifest/segment is missing, playback
+        // fails rather than silently falling back to the network.
+        var mediaSource = new DashMediaSource.Factory(cacheDataSourceFactory)
+            .CreateMediaSource(mediaItem);
+
+        _player = new ExoPlayerBuilder(this).Build();
+        _player.AddListener(this);
+        _player.SetMediaSource(mediaSource);
+        var position = Math.Max(0L, intent.GetLongExtra(ExtraPosition, 0));
+        if (position > 0) _player.SeekTo(position);
+        _player.Prepare();
+
+        var speed = intent.GetFloatExtra(ExtraSpeed, 1f);
+        if (!float.IsNaN(speed) && !float.IsInfinity(speed))
+        {
+            _playbackSpeed = Math.Clamp(speed, 0.5f, 3f);
+            _player.PlaybackParameters = new PlaybackParameters(_playbackSpeed, 1f);
+        }
+        if (intent.GetBooleanExtra(ExtraAutoPlay, true))
+            _player.Play();
+
+        SavePlaybackSnapshot();
+        UpdateNotification();
+        PublishPlaybackState();
     }
 
 
@@ -202,30 +423,54 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     // lifecycle synchronized with the actual decoder state.
     public void OnPlaybackStateChanged(int playbackState)
     {
+        if (playbackState == 3 && _isWidevinePlayback && IsValidAsin(_widevineAsin))
+            PublishWidevinePlaybackReady(_widevineAsin!);
+
         if (playbackState == 4) // Player.STATE_ENDED
         {
+            // Only a natural end of a clear local file marks the catalogue title
+            // Finished. Explicit Stop, decoder errors and protected Audible
+            // playback must never be interpreted as successful completion.
+            if (!_isWidevinePlayback && !_completionPublished &&
+                !string.IsNullOrWhiteSpace(_currentFilePath))
+            {
+                _completionPublished = true;
+                PublishLocalAudioPlaybackCompleted(_currentFilePath, ReadDuration());
+            }
+
             StopPlayback();
-            StopSelf();
+            // Do not let a delayed stop request for this completed start ID
+            // terminate a newer replay command delivered to the same service.
+            StopSelf(_lastStartId);
+            PublishPlaybackState();
             return;
         }
 
         UpdateNotification();
+        PublishPlaybackState();
     }
 
     public void OnIsPlayingChanged(bool isPlaying)
     {
         SavePlaybackSnapshot();
         UpdateNotification();
+        PublishPlaybackState();
     }
 
     public void OnPlayerError(PlaybackException? error)
     {
+        if (_isWidevinePlayback && IsValidAsin(_widevineAsin))
+            PublishWidevinePlaybackFailed(
+                _widevineAsin!,
+                "Android could not read or decode the protected offline audio. Check the saved licence and cached segments, then retry.");
+
         // Decoder or source errors should stop playback, but must not erase the
         // last recoverable position. Capture the best available position before
         // releasing ExoPlayer so the user can retry after reopening the app.
         SavePlaybackSnapshot();
         StopPlayback(clearRecovery: false);
-        StopSelf();
+        StopSelf(_lastStartId);
+        PublishPlaybackState();
     }
 
     public void OnAudioAttributesChanged(AudioAttributes? value) { }
@@ -242,13 +487,18 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public void OnMediaMetadataChanged(MediaMetadata? metadata) { }
     public void OnMetadata(Metadata? metadata) { }
     public void OnPlayWhenReadyChanged(bool playWhenReady, int reason) => UpdateNotification();
-    public void OnPositionDiscontinuity(PlayerPositionInfo? oldPosition, PlayerPositionInfo? newPosition, int reason) { }
+    public void OnPositionDiscontinuity(PlayerPositionInfo? oldPosition, PlayerPositionInfo? newPosition, int reason)
+    {
+        SavePlaybackSnapshot();
+        PublishPlaybackState();
+    }
     public void OnPlaybackParametersChanged(PlaybackParameters? parameters)
     {
         if (parameters is not null && float.IsFinite(parameters.Speed) && parameters.Speed > 0)
             _playbackSpeed = Math.Clamp(parameters.Speed, 0.5f, 3f);
         SavePlaybackSnapshot();
         UpdateNotification();
+        PublishPlaybackState();
     }
     public void OnPlaybackSuppressionReasonChanged(int reason) { }
     public void OnPlayerErrorChanged(PlaybackException? error) { }
@@ -265,7 +515,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public void OnTracksChanged(Tracks? tracks) { }
     public void OnVideoSizeChanged(VideoSize? size) { }
 
-    private void RestoreSavedPlayback()
+    private void RestoreSavedPlayback(bool forceAutoPlay = false)
     {
         var snapshot = PlaybackRecoveryStore.Load(this);
         if (snapshot is null) return;
@@ -281,7 +531,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         intent.PutExtra(ExtraArtworkPath, snapshot.CoverImagePath);
         intent.PutExtra(ExtraPosition, snapshot.PositionMilliseconds);
         intent.PutExtra(ExtraSpeed, snapshot.PlaybackSpeed);
-        intent.PutExtra(ExtraAutoPlay, snapshot.WasPlaying);
+        intent.PutExtra(ExtraAutoPlay, forceAutoPlay || snapshot.WasPlaying);
         StartPlayback(intent);
     }
 
@@ -340,11 +590,21 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     }
     private void SavePlaybackSnapshot()
     {
-        if (_player is null || string.IsNullOrWhiteSpace(_currentFilePath)) return;
+        if (_player is null) return;
         try
         {
-            PlaybackRecoveryStore.Save(this, new PlaybackRecoverySnapshot(
-                _currentFilePath, _title, ReadPosition(), ReadDuration(), _playbackSpeed, _player.IsPlaying, _coverImagePath));
+            if (_isWidevinePlayback && !string.IsNullOrWhiteSpace(_widevineAsin))
+            {
+                WidevinePlaybackRecoveryStore.Save(this, new WidevinePlaybackRecoverySnapshot(
+                    _widevineAsin, _title, ReadPosition(), _player.IsPlaying));
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(_currentFilePath))
+            {
+                PlaybackRecoveryStore.Save(this, new PlaybackRecoverySnapshot(
+                    _currentFilePath, _title, ReadPosition(), ReadDuration(), _playbackSpeed, _player.IsPlaying, _coverImagePath));
+            }
         }
         catch (Exception) { /* A checkpoint must never interrupt audio playback. */ }
     }
@@ -417,8 +677,18 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             ? global::Android.Resource.Drawable.IcMediaPause
             : global::Android.Resource.Drawable.IcMediaPlay;
         var controlIntent = new Intent(this, typeof(AndroidLocalAudioPlaybackService)).SetAction(action);
-        var controlPendingIntent = PendingIntent.GetService(
-            this, 4103, controlIntent,
+        var controlPendingIntent = !isPlaying && Build.VERSION.SdkInt >= BuildVersionCodes.O
+            ? PendingIntent.GetForegroundService(
+                this, 4103, controlIntent,
+                PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)
+            : PendingIntent.GetService(
+                this, 4103, controlIntent,
+                PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
+
+        var dismissIntent = new Intent(this, typeof(AndroidLocalAudioPlaybackService))
+            .SetAction(ActionDismissNotification);
+        var dismissPendingIntent = PendingIntent.GetService(
+            this, 4108, dismissIntent,
             PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
 
         var previousIntent = new Intent(this, typeof(AndroidLocalAudioPlaybackService)).SetAction(ActionPreviousChapter);
@@ -444,6 +714,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             .SetSubText("VØRATH")
             .SetContentText(FormatChapterProgressText())
             .SetContentIntent(contentPendingIntent)
+            .SetDeleteIntent(dismissPendingIntent)
             .SetOngoing(_player?.IsPlaying == true)
             .SetOnlyAlertOnce(true)
             .AddAction(global::Android.Resource.Drawable.IcMediaPrevious, "Previous chapter", previousPendingIntent)
@@ -489,10 +760,80 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         return $"{FormatTime(Math.Max(0, position - start))} / {FormatTime(Math.Max(0, end - start))}";
     }
 
+    private void PublishPlaybackState()
+    {
+        try { PlaybackStateChanged?.Invoke(); }
+        catch (Exception) { /* UI observers must never interrupt playback or notification updates. */ }
+    }
+
+    private static void PublishLocalAudioPlaybackCompleted(string filePath, long durationMilliseconds)
+    {
+        try { LocalAudioPlaybackCompleted?.Invoke(filePath, Math.Max(0, durationMilliseconds)); }
+        catch (Exception) { /* Catalogue observers must never interrupt player teardown. */ }
+    }
+
+    private static void PublishWidevinePlaybackReady(string asin)
+    {
+        try { WidevinePlaybackReady?.Invoke(asin); }
+        catch (Exception) { /* Playback observers must never interrupt the Android player. */ }
+    }
+
+    private static void PublishWidevinePlaybackFailed(string asin, string safeMessage)
+    {
+        try { WidevinePlaybackFailed?.Invoke(asin, safeMessage); }
+        catch (Exception) { /* Playback observers must never interrupt the Android player. */ }
+    }
+
+    private static bool IsValidAsin(string? asin) =>
+        !string.IsNullOrWhiteSpace(asin) &&
+        asin.Length == 10 &&
+        asin.All(char.IsAsciiLetterOrDigit);
+
     private void UpdateNotification()
     {
+        // The periodic ticker must not recreate a notification after the user
+        // dismisses it or after the player has already been released.
+        if (_notificationDismissed || _player is null)
+            return;
+
+        var notification = BuildNotification();
         var manager = (NotificationManager?)GetSystemService(NotificationService);
-        manager?.Notify(NotificationId, BuildNotification());
+        if (_player.IsPlaying)
+        {
+            if (!_isForeground)
+                PromoteToForeground(notification);
+            else
+                manager?.Notify(NotificationId, notification);
+            return;
+        }
+
+        // A paused session no longer needs foreground-service priority. Detach
+        // the notification so Android allows the user to swipe it away; the
+        // DeleteIntent below records that dismissal to stop the ticker restoring it.
+        if (_isForeground)
+        {
+            StopForeground(StopForegroundFlags.Detach);
+            _isForeground = false;
+        }
+        manager?.Notify(NotificationId, notification);
+    }
+
+    private void PromoteToForeground(Notification notification)
+    {
+        StartForeground(NotificationId, notification);
+        _isForeground = true;
+    }
+
+    private void DismissPlaybackNotification()
+    {
+        _notificationDismissed = true;
+
+        // Remove the notification without touching ExoPlayer. This is used both
+        // for normal teardown and for the user-initiated DeleteIntent while paused.
+        StopForeground(StopForegroundFlags.Remove);
+        _isForeground = false;
+        var manager = (NotificationManager?)GetSystemService(NotificationService);
+        manager?.Cancel(NotificationId);
     }
 
     private long ReadPosition()
@@ -519,9 +860,15 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     private void StopPlayback(bool clearRecovery = true)
     {
+        DismissPlaybackNotification();
         StopPlayer();
-        if (clearRecovery) PlaybackRecoveryStore.Clear(this);
-        StopForeground(StopForegroundFlags.Remove);
+        if (clearRecovery)
+        {
+            if (_isWidevinePlayback) WidevinePlaybackRecoveryStore.Clear(this);
+            else PlaybackRecoveryStore.Clear(this);
+        }
+        _isWidevinePlayback = false;
+        _widevineAsin = null;
     }
 
     public override IBinder? OnBind(Intent? intent) => null;
@@ -553,6 +900,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _coverBitmap?.Dispose();
         _coverBitmap = null;
         if (Current == this) Current = null;
+        PublishPlaybackState();
         base.OnDestroy();
     }
 }

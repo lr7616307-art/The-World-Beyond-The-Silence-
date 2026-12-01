@@ -29,6 +29,90 @@ public sealed class DownloadQueueWorkerTests
     }
 
     [Fact]
+    public async Task ProcessNextAsync_PersistsFinalByteCheckpoint()
+    {
+        using var directory = new TemporaryDirectory();
+        var queue = new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json"));
+        await queue.EnqueueAsync("book-progress");
+        var payload = new byte[300_000];
+        using var client = new HttpClient(new StubHandler(() => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(payload)
+        }));
+        var worker = new DownloadQueueWorker(
+            queue, new AudioFileDownloader(client),
+            new StubSource(new Uri("https://provider.example/book-progress"),
+                Path.Combine(directory.Path, "book-progress.m4b")));
+
+        Assert.True(await worker.ProcessNextAsync());
+
+        var item = Assert.Single(await queue.GetItemsAsync());
+        Assert.Equal(DownloadStatus.Completed, item.Status);
+        Assert.Equal(payload.Length, item.BytesReceived);
+        Assert.Equal(payload.Length, item.TotalBytes);
+    }
+
+    [Fact]
+    public async Task ProcessNextAsync_PublishesDownloadedFileBeforeMarkingCompletedAndCleansStagingCopy()
+    {
+        using var directory = new TemporaryDirectory();
+        var queue = new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json"));
+        await queue.EnqueueAsync("book-publish");
+        var staging = Path.Combine(directory.Path, "book-publish.m4b");
+        var payload = new byte[] { 4, 5, 6, 7 };
+        using var client = new HttpClient(new StubHandler(() => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(payload)
+        }));
+        var publisher = new RecordingCompletionHandler();
+        var worker = new DownloadQueueWorker(
+            queue,
+            new AudioFileDownloader(client),
+            new StubSource(new Uri("https://provider.example/book-publish"), staging),
+            publisher);
+
+        Assert.True(await worker.ProcessNextAsync());
+
+        Assert.Equal(payload, publisher.PublishedBytes);
+        Assert.False(File.Exists(staging));
+        Assert.Equal(DownloadStatus.Completed, Assert.Single(await queue.GetItemsAsync()).Status);
+    }
+
+    [Fact]
+    public async Task ProcessNextAsync_ProtectedMediaIsSavedWithoutMarkingItPlayable()
+    {
+        using var directory = new TemporaryDirectory();
+        var queue = new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json"));
+        await queue.EnqueueAsync("book-protected-media");
+        var staging = Path.Combine(directory.Path, "protected.aaxc");
+        var payload = new byte[] { 9, 8, 7, 6 };
+        using var client = new HttpClient(new StubHandler(() => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(payload)
+        }));
+        var protection = new AudioProtectionDescriptor(AudioProtectionKind.AudibleAdrm, "AAXC");
+        var source = new ProtectedStubSource(
+            new Uri("https://audible.example/offline-media"),
+            staging,
+            protection);
+        var publisher = new RecordingProtectedCompletionHandler();
+        var worker = new DownloadQueueWorker(
+            queue,
+            new AudioFileDownloader(client),
+            source,
+            publisher);
+
+        Assert.True(await worker.ProcessNextAsync());
+
+        var item = Assert.Single(await queue.GetItemsAsync());
+        Assert.Equal(DownloadStatus.Protected, item.Status);
+        Assert.Equal(payload, publisher.PublishedProtectedBytes);
+        Assert.Equal(protection, publisher.PublishedProtection);
+        Assert.False(publisher.NormalPublishCalled);
+        Assert.False(File.Exists(staging));
+    }
+
+    [Fact]
     public async Task ProcessNextAsync_EmptyResponseFailsAndDoesNotPublishFile()
     {
         using var directory = new TemporaryDirectory();
@@ -119,7 +203,7 @@ public sealed class DownloadQueueWorkerTests
     }
 
     [Fact]
-    public async Task ProcessNextAsync_CancellationReturnsItemToQueued()
+    public async Task ProcessNextAsync_CancellationMarksItemPausedForFastResume()
     {
         using var directory = new TemporaryDirectory();
         var queue = new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json"));
@@ -133,8 +217,35 @@ public sealed class DownloadQueueWorkerTests
             () => worker.ProcessNextAsync(cancellationToken: cancellation.Token));
 
         var item = Assert.Single(await queue.GetItemsAsync());
-        Assert.Equal(DownloadStatus.Queued, item.Status);
+        Assert.Equal(DownloadStatus.Paused, item.Status);
         Assert.Null(item.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task ProcessNextAsync_PauseDoesNotWaitForUncancellableProviderResolution()
+    {
+        using var directory = new TemporaryDirectory();
+        var queue = new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json"));
+        await queue.EnqueueAsync("book-slow-license");
+        using var client = new HttpClient(new StubHandler(() => new HttpResponseMessage(HttpStatusCode.OK)));
+        using var cancellation = new CancellationTokenSource();
+        var source = new BlockingUncancellableSource();
+        var worker = new DownloadQueueWorker(queue, new AudioFileDownloader(client), source);
+
+        var processing = worker.ProcessNextAsync(cancellationToken: cancellation.Token);
+        await source.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => processing.WaitAsync(TimeSpan.FromSeconds(2)));
+
+        var item = Assert.Single(await queue.GetItemsAsync());
+        Assert.Equal(DownloadStatus.Paused, item.Status);
+
+        // Release the provider request after the worker has stopped waiting for it.
+        source.Complete(new AuthorizedAudioDownload(
+            new Uri("https://provider.example/book-slow-license"),
+            Path.Combine(directory.Path, "unused.aaxc")));
     }
 
     [Fact]
@@ -159,6 +270,101 @@ public sealed class DownloadQueueWorkerTests
         Assert.Equal(2, source.CallCount);
         Assert.Equal(1, source.MaximumConcurrentCalls);
         Assert.All(await queue.GetItemsAsync(), item => Assert.Equal(DownloadStatus.Completed, item.Status));
+    }
+
+
+    [Fact]
+    public async Task RecoverInterruptedDownloadsAsync_RequeuesAudibleAdrmProviderJobs()
+    {
+        using var directory = new TemporaryDirectory();
+        var queue = new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json"));
+        await queue.EnqueueProviderAsync("provider:B012345678", "Test title");
+        await queue.UpdateStatusAsync("provider:B012345678", DownloadStatus.Downloading);
+        using var client = new HttpClient(new StubHandler(() => new HttpResponseMessage(HttpStatusCode.OK)));
+        var worker = new DownloadQueueWorker(queue, new AudioFileDownloader(client),
+            new StubSource(new Uri("https://provider.example/book"), Path.Combine(directory.Path, "book.aaxc")));
+
+        var recovered = await worker.RecoverInterruptedDownloadsAsync();
+
+        Assert.Equal(1, recovered);
+        Assert.Equal(DownloadStatus.Queued, Assert.Single(await queue.GetItemsAsync()).Status);
+    }
+
+    [Fact]
+    public async Task ProcessNextAsync_DownloadsAudibleAdrmProviderJobAndKeepsItProtected()
+    {
+        using var directory = new TemporaryDirectory();
+        var queue = new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json"));
+        await queue.EnqueueProviderAsync("provider:B012345678", "Test title");
+        var staging = Path.Combine(directory.Path, "book.aaxc");
+        var payload = new byte[] { 8, 6, 7, 5 };
+        using var client = new HttpClient(new StubHandler(() => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(payload)
+        }));
+        var protection = new AudioProtectionDescriptor(AudioProtectionKind.AudibleAdrm, "AAXC");
+        var source = new ProtectedStubSource(
+            new Uri("https://audible.example/offline-media"), staging, protection);
+        var publisher = new RecordingProtectedCompletionHandler();
+        var worker = new DownloadQueueWorker(queue, new AudioFileDownloader(client), source, publisher);
+
+        Assert.True(await worker.ProcessNextAsync());
+
+        var item = Assert.Single(await queue.GetItemsAsync());
+        Assert.Equal(DownloadStatus.Protected, item.Status);
+        Assert.Equal(payload, publisher.PublishedProtectedBytes);
+        Assert.Equal(protection, publisher.PublishedProtection);
+        Assert.False(publisher.NormalPublishCalled);
+    }
+
+    private sealed class ProtectedStubSource(
+        Uri uri,
+        string path,
+        AudioProtectionDescriptor protection) : IAuthorizedAudioDownloadSource
+    {
+        public Task<AuthorizedAudioDownload> ResolveAsync(
+            string audiobookId, CancellationToken cancellationToken = default)
+            => Task.FromResult(new AuthorizedAudioDownload(uri, path) { Protection = protection });
+    }
+
+    private sealed class RecordingProtectedCompletionHandler :
+        IAudioDownloadCompletionHandler, IProtectedAudioDownloadCompletionHandler
+    {
+        public byte[] PublishedProtectedBytes { get; private set; } = [];
+        public AudioProtectionDescriptor? PublishedProtection { get; private set; }
+        public bool NormalPublishCalled { get; private set; }
+
+        public Task PublishAsync(
+            DownloadQueueItem item,
+            string stagingFilePath,
+            CancellationToken cancellationToken = default)
+        {
+            NormalPublishCalled = true;
+            return Task.CompletedTask;
+        }
+
+        public async Task PublishProtectedAsync(
+            DownloadQueueItem item,
+            string stagingFilePath,
+            AudioProtectionDescriptor protection,
+            CancellationToken cancellationToken = default)
+        {
+            PublishedProtectedBytes = await File.ReadAllBytesAsync(stagingFilePath, cancellationToken);
+            PublishedProtection = protection;
+        }
+    }
+
+    private sealed class RecordingCompletionHandler : IAudioDownloadCompletionHandler
+    {
+        public byte[] PublishedBytes { get; private set; } = [];
+
+        public async Task PublishAsync(
+            DownloadQueueItem item,
+            string stagingFilePath,
+            CancellationToken cancellationToken = default)
+        {
+            PublishedBytes = await File.ReadAllBytesAsync(stagingFilePath, cancellationToken);
+        }
     }
 
     private sealed class ConcurrencyTrackingSource : IAuthorizedAudioDownloadSource
@@ -199,6 +405,24 @@ public sealed class DownloadQueueWorkerTests
             }
             while (Interlocked.CompareExchange(ref _maximumConcurrentCalls, active, observed) != observed);
         }
+    }
+
+    private sealed class BlockingUncancellableSource : IAuthorizedAudioDownloadSource
+    {
+        private readonly TaskCompletionSource<AuthorizedAudioDownload> _completion =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<bool> Started { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<AuthorizedAudioDownload> ResolveAsync(
+            string audiobookId, CancellationToken cancellationToken = default)
+        {
+            Started.TrySetResult(true);
+            return _completion.Task; // Deliberately ignores cancellation.
+        }
+
+        public void Complete(AuthorizedAudioDownload result) => _completion.TrySetResult(result);
     }
 
     private sealed class CancellingSource(CancellationTokenSource cancellation) : IAuthorizedAudioDownloadSource

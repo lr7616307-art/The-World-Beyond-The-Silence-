@@ -11,24 +11,29 @@ public sealed class MainViewModel : INotifyPropertyChanged
 {
     private readonly ILibraryRepository _repository;
     private readonly IDownloadQueue _downloadQueue;
-    private readonly ProviderDownloadRunner? _providerDownloads;
-    private readonly IDownloadKeepAlive? _downloadKeepAlive;
-    private CancellationTokenSource? _providerDownloadCancellation;
-    private int _providerDownloadsRunning;
-    private string _downloadStatusMessage = string.Empty;
     private readonly LocalAudioImportService? _audioImportService;
     private readonly CoverArtImportService? _coverArtImportService;
     private readonly AudiobookFileImportService? _audiobookFileImportService;
+    private readonly IAudiobookDetailsProvider? _audiobookDetailsProvider;
+    private readonly SemaphoreSlim _providerDetailsGate = new(1, 1);
+    private string _detailMetadataStatus = string.Empty;
     private readonly SemaphoreSlim _loadGate = new(1, 1);
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private readonly LibrarySyncService? _syncService;
     private readonly ISyncStateStore? _syncStateStore;
+    private readonly IDownloadSettingsStore? _downloadSettingsStore;
+    private DownloadSettings _downloadSettings = new();
+    private string _downloadSettingsStatus = string.Empty;
+    private DownloadQueueProgress? _activeDownloadProgress;
+    private bool _isDownloadQueueRunning;
+    private bool _isProtectedAudibleOperationInProgress;
     private readonly Func<string>? _widevineDiagnosticFactory;
     private string _widevineDiagnostic = "Widevine check is available only in the Android app.";
     private bool _isSyncing;
     private string _syncStatus = "Provider not connected. Audible library sync is not available yet.";
     private DateTimeOffset? _lastSuccessfulSync;
     private string _searchText = string.Empty;
+    private bool _isHomeSearchVisible;
     private string _newTitle = string.Empty;
     private string _newAuthor = string.Empty;
     private string _newNarrator = string.Empty;
@@ -50,16 +55,24 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private Audiobook? _nowPlayingBook;
     private string _audibleSearchText = string.Empty;
     private int _selectedTabIndex;
+    private bool _isDownloadsPageVisible;
+    private string? _pendingQueueRemovalId;
+    private string _queueRemovalConfirmationMessage = string.Empty;
+    private bool _isQueueRemovalConfirmationVisible;
     private bool _isFullPlayerVisible;
     private bool _isChaptersVisible;
     private Audiobook? _menuBook;
     private Audiobook? _detailBook;
     private bool _isBookDetailsVisible;
-    private string _listeningStatusFilter = "Not started";
+    private string _listeningStatusFilter = "All";
     private bool _isBookMenuVisible;
     private bool _isInfoVisible;
     private bool _isSelectionMode;
     private bool _isStatusPickerVisible;
+    private string[] _pendingRemovalIds = [];
+    private string _removalConfirmationMessage = string.Empty;
+    private bool _isRemovalConfirmationVisible;
+    private bool _isAddAccountSheetVisible;
     private readonly HashSet<string> _selectedAudiobookIds = new(StringComparer.Ordinal);
 
     private static readonly Audiobook[] InitialSamples = [];
@@ -79,6 +92,102 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool HasNoLocalAudioBooks => !HasLocalAudioBooks;
     public string LocalAudioEmptyMessage => HasLocalAudioBooks ? string.Empty : "Your library is empty. Import an audiobook file to get started.";
     public ObservableCollection<DownloadQueueItem> QueueItems { get; } = [];
+
+    public bool IsProtectedAudibleOperationInProgress => _isProtectedAudibleOperationInProgress;
+    public void SetProtectedAudibleOperationInProgress(bool isRunning)
+    {
+        if (_isProtectedAudibleOperationInProgress == isRunning) return;
+        _isProtectedAudibleOperationInProgress = isRunning;
+        OnPropertyChanged(nameof(IsProtectedAudibleOperationInProgress));
+    }
+
+    public DownloadSettings CurrentDownloadSettings => _downloadSettings;
+    public string DownloadDirectoryLabel => _downloadSettings.DirectoryLabel;
+    public string DownloadFolderOrganizationLabel => _downloadSettings.FolderOrganizationLabel;
+    public string AudibleDownloadQualityLabel => _downloadSettings.AudibleQuality == AudibleDownloadQuality.High
+        ? "High quality"
+        : "Normal quality";
+    public string DownloadFolderOrganizationExample => _downloadSettings.FolderOrganizationExample;
+    public bool HasSelectedDownloadDirectory => _downloadSettings.HasSelectedDirectory;
+    public string DownloadSettingsStatus
+    {
+        get => _downloadSettingsStatus;
+        private set
+        {
+            if (_downloadSettingsStatus == value) return;
+            _downloadSettingsStatus = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public async Task SetDownloadDirectoryAsync(string bookmark, string directoryName, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(bookmark);
+        _downloadSettings = (_downloadSettings with
+        {
+            DirectoryBookmark = bookmark,
+            DirectoryName = directoryName
+        }).Normalize();
+        if (_downloadSettingsStore is not null)
+            await _downloadSettingsStore.SaveAsync(_downloadSettings, cancellationToken);
+        RaiseDownloadSettingsChanged();
+        DownloadSettingsStatus = "Download folder saved. Android storage access will be reused for future downloads.";
+    }
+
+    public async Task CycleDownloadFolderOrganizationAsync(CancellationToken cancellationToken = default)
+    {
+        var next = _downloadSettings.FolderOrganization switch
+        {
+            DownloadFolderOrganization.Flat => DownloadFolderOrganization.AuthorBook,
+            DownloadFolderOrganization.AuthorBook => DownloadFolderOrganization.AuthorSeriesBook,
+            _ => DownloadFolderOrganization.Flat
+        };
+        _downloadSettings = (_downloadSettings with { FolderOrganization = next }).Normalize();
+        if (_downloadSettingsStore is not null)
+            await _downloadSettingsStore.SaveAsync(_downloadSettings, cancellationToken);
+        RaiseDownloadSettingsChanged();
+        DownloadSettingsStatus = "File organization preference saved.";
+    }
+
+    public async Task CycleAudibleDownloadQualityAsync(CancellationToken cancellationToken = default)
+    {
+        var next = _downloadSettings.AudibleQuality == AudibleDownloadQuality.High
+            ? AudibleDownloadQuality.Normal
+            : AudibleDownloadQuality.High;
+        _downloadSettings = (_downloadSettings with { AudibleQuality = next }).Normalize();
+        if (_downloadSettingsStore is not null)
+            await _downloadSettingsStore.SaveAsync(_downloadSettings, cancellationToken);
+        RaiseDownloadSettingsChanged();
+        DownloadSettingsStatus = $"Audible download quality set to {AudibleDownloadQualityLabel.ToLowerInvariant()}. Applies to all new Audible downloads.";
+    }
+
+    public void ReportDownloadSettingsStatus(string message) => DownloadSettingsStatus = message;
+
+    private async Task LoadDownloadSettingsAsync(CancellationToken cancellationToken)
+    {
+        if (_downloadSettingsStore is null) return;
+        try
+        {
+            _downloadSettings = (await _downloadSettingsStore.GetAsync(cancellationToken)).Normalize();
+            RaiseDownloadSettingsChanged();
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception)
+        {
+            DownloadSettingsStatus = "Download settings could not be loaded. The library is still available.";
+        }
+    }
+
+    private void RaiseDownloadSettingsChanged()
+    {
+        OnPropertyChanged(nameof(CurrentDownloadSettings));
+        OnPropertyChanged(nameof(DownloadDirectoryLabel));
+        OnPropertyChanged(nameof(DownloadFolderOrganizationLabel));
+        OnPropertyChanged(nameof(AudibleDownloadQualityLabel));
+        OnPropertyChanged(nameof(DownloadFolderOrganizationExample));
+        OnPropertyChanged(nameof(HasSelectedDownloadDirectory));
+    }
+
     public Audiobook? SelectedBook
     {
         get => _selectedBook;
@@ -102,17 +211,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
             _nowPlayingBook = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasNowPlayingBook));
+            OnPropertyChanged(nameof(HasMiniPlayer));
             OnPropertyChanged(nameof(NowPlayingChapterCountLabel));
             OnPropertyChanged(nameof(HasNowPlayingChapters));
             OnPropertyChanged(nameof(HasNoNowPlayingChapters));
-            OnPropertyChanged(nameof(NowPlayingChaptersUnavailableMessage));
         }
     }
     public bool HasNowPlayingChapters => NowPlayingBook?.Chapters.Count > 0;
     public bool HasNoNowPlayingChapters => !HasNowPlayingChapters;
-    public string NowPlayingChaptersUnavailableMessage => NowPlayingBook is null
-        ? "No audiobook is selected."
-        : "No embedded chapter markers were found. Import an audiobook with chapter metadata or add markers in audiobook details.";
     public string NowPlayingChapterCountLabel => NowPlayingBook is null
         ? "Import an audiobook to begin listening"
         : $"{NowPlayingBook.Chapters.Count} chapters";
@@ -120,6 +226,78 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         NowPlayingBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
         RefreshRecentlyPlayedBooks();
+    }
+
+    /// <summary>
+    /// Clears the mini-player and any expanded player page when the matching
+    /// audiobook session has naturally completed. A different active title is
+    /// never cleared by a delayed completion event from an earlier session.
+    /// </summary>
+    public bool ClearNowPlayingBook(string audiobookId)
+    {
+        if (string.IsNullOrWhiteSpace(audiobookId) ||
+            !string.Equals(NowPlayingBook?.Id, audiobookId, StringComparison.Ordinal))
+            return false;
+
+        NowPlayingBook = null;
+        _isFullPlayerVisible = false;
+        _isChaptersVisible = false;
+        RaiseNavigationState();
+        return true;
+    }
+
+    public async Task<bool> LoadChapterMetadataAsync(string audiobookId, CancellationToken cancellationToken = default)
+    {
+        var book = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
+        if (book is null || string.IsNullOrWhiteSpace(book.AudioFilePath))
+            return false;
+        if (AudiobookChapterService.Normalize(book.Chapters).Count > 0)
+            return true;
+        if (_audiobookFileImportService is null)
+        {
+            AudioImportStatus = "Chapter metadata reading is unavailable on this platform.";
+            return false;
+        }
+
+        try
+        {
+            AudioImportStatus = "Checking the imported audio file for embedded chapter markers…";
+            var metadata = await _audiobookFileImportService.ReadExistingAsync(
+                book.Id, book.AudioFilePath, book.Title, cancellationToken);
+            var chapters = AudiobookChapterService.Normalize(metadata.Chapters);
+            if (chapters.Count == 0)
+            {
+                AudioImportStatus = "No embedded chapter markers were found. You can add chapter markers manually in audiobook details.";
+                return false;
+            }
+
+            await _repository.UpsertAsync(book with { Chapters = chapters }, cancellationToken);
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            ApplyFilter(_allBooks);
+            if (SelectedBook?.Id == audiobookId)
+                SelectedBook = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
+            if (_detailBook?.Id == audiobookId)
+            {
+                _detailBook = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
+                OnPropertyChanged(nameof(DetailBook));
+                OnPropertyChanged(nameof(DetailChapterLabel));
+                OnPropertyChanged(nameof(HasDetailBookChapters));
+                OnPropertyChanged(nameof(HasNoDetailBookChapters));
+            }
+            SetNowPlayingBook(audiobookId);
+            AudioImportStatus = $"Loaded {chapters.Count} embedded chapter markers for {book.Title}.";
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Chapter metadata read failed: {ex}");
+            AudioImportStatus = "Could not read embedded chapter markers. Playback can continue; add markers manually if needed.";
+            return false;
+        }
     }
 
     public string AudibleSearchText
@@ -133,19 +311,63 @@ public sealed class MainViewModel : INotifyPropertyChanged
             RefreshAudibleBooks(_allBooks);
         }
     }
-    public bool IsHomeExperienceVisible => _selectedTabIndex == 0;
-    public bool IsHomeTab => _selectedTabIndex == 0 && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
-    public bool IsAudibleLibraryTab => _selectedTabIndex == 1 && !IsFullPlayerVisible && !IsChaptersVisible;
-    public bool IsAudibleAccountTab => _selectedTabIndex == 2 && !IsFullPlayerVisible && !IsChaptersVisible;
-    public bool IsSettingsTab => _selectedTabIndex == 3 && !IsFullPlayerVisible && !IsChaptersVisible;
+    public bool IsHomeNavigationSelected => _selectedTabIndex == 0;
+    public bool IsHomeBrandingVisible => _selectedTabIndex == 0 && !IsChaptersVisible;
+    public bool IsHomeTab => _selectedTabIndex == 0 && !_isHomeSearchVisible && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
+    public bool IsHomeSearchVisible => _selectedTabIndex == 0 && _isHomeSearchVisible && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
+    public bool IsAudibleLibraryTab => _selectedTabIndex == 1 && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
+    public bool IsAudibleAccountTab => _selectedTabIndex == 2 && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
+    public bool IsSettingsTab => _selectedTabIndex == 3 && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
+    public bool IsSettingsHomeVisible => IsSettingsTab && !_isDownloadsPageVisible;
+    public bool IsDownloadsPageVisible => IsSettingsTab && _isDownloadsPageVisible && !IsFullPlayerVisible && !IsChaptersVisible;
+    public bool IsQueueRemovalConfirmationVisible => _isQueueRemovalConfirmationVisible;
+    public string? PendingQueueRemovalId => _pendingQueueRemovalId;
+    public string QueueRemovalConfirmationMessage => _queueRemovalConfirmationMessage;
     public bool IsFullPlayerVisible => _isFullPlayerVisible;
     public bool IsChaptersVisible => _isChaptersVisible;
     public bool IsBookDetailsVisible => _isBookDetailsVisible;
     public Audiobook? DetailBook => _detailBook;
+    public bool IsDetailProviderBook => _detailBook?.IsProviderCatalogueEntry == true;
+    public bool IsDetailLocalBook => _detailBook is not null && !_detailBook.IsProviderCatalogueEntry;
+    public bool CanEditDetailBook => IsDetailLocalBook;
+    public bool CanExportDetailM4b =>
+        _detailBook is not null &&
+        !string.IsNullOrWhiteSpace(_detailBook.AudioFilePath) &&
+        File.Exists(_detailBook.AudioFilePath) &&
+        LocalAudioConversionPolicy.IsSupportedUnprotectedInput(_detailBook.AudioFilePath);
+    public string DetailMetadataStatus
+    {
+        get => _detailMetadataStatus;
+        private set
+        {
+            if (_detailMetadataStatus == value) return;
+            _detailMetadataStatus = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DetailChapterEmptyMessage));
+        }
+    }
+    public string DetailChapterEmptyMessage => HasDetailBookChapters
+        ? string.Empty
+        : IsDetailProviderBook
+            ? (string.IsNullOrWhiteSpace(DetailMetadataStatus) ? "Chapter details have not been loaded yet." : DetailMetadataStatus)
+            : "No chapter markers were found in this audiobook file.";
+    public string DetailAudibleAvailabilityLabel => IsDetailProviderBook
+        ? _detailBook!.AudibleAvailabilityLabel
+        : string.Empty;
+    public string DetailProtectedDownloadLabel => _detailBook?.IsWidevineOfflineAvailable == true
+        ? "An Audible-protected offline copy is cached. Protected Audible playback is currently disabled in VØRATH; no unprotected MP3/M4B export has been created."
+        : !string.IsNullOrWhiteSpace(_detailBook?.ProtectedAudioFileName)
+            ? $"Protected backup saved as {_detailBook.ProtectedAudioFileName} in {(_detailBook.ProtectedAudioFolderName ?? "the selected folder")}. This encrypted file is not an ordinary MP3/M4B and cannot be opened by a normal audio player. VØRATH has not created a playable M4B from it."
+            : string.Empty;
+    public bool HasPlayableDetailAudio => IsDetailProviderBook && !string.IsNullOrWhiteSpace(_detailBook?.AudioFilePath);
+    public bool HasProtectedDetailDownload => IsDetailProviderBook &&
+        (_detailBook?.IsWidevineOfflineAvailable == true || !string.IsNullOrWhiteSpace(_detailBook?.ProtectedAudioFileName));
     public string DetailBookDescription
     {
         get
         {
+            if (IsDetailProviderBook && string.IsNullOrWhiteSpace(_detailBook?.Description))
+                return "Audible did not include a description in the library response.";
             if (string.IsNullOrWhiteSpace(_detailBook?.Description))
                 return "No summary was embedded in this audiobook file.";
             var decoded = System.Net.WebUtility.HtmlDecode(_detailBook.Description);
@@ -153,36 +375,49 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return System.Text.RegularExpressions.Regex.Replace(plainText.Replace('\u00A0', ' '), @"\s+", " ").Trim();
         }
     }
-    public string DetailFileSizeLabel => _detailBook?.FileSizeBytes > 0 ? $"{_detailBook.FileSizeBytes / 1048576d:0.0} MB" : "File size unavailable";
+    public string DetailFileSizeLabel => _detailBook?.FileSizeBytes > 0
+        ? FormatFileSize(_detailBook.FileSizeBytes)
+        : IsDetailProviderBook ? "Not supplied by Audible" : "File size unavailable";
     public string DetailDurationLabel => string.IsNullOrWhiteSpace(_detailBook?.Length) ? "Duration unavailable" : _detailBook.Length;
-    public string DetailChapterLabel => $"{_detailBook?.Chapters.Count ?? 0} chapters";
+    public string DetailChapterLabel => HasDetailBookChapters
+        ? $"{_detailBook!.Chapters.Count} chapters"
+        : "Not available";
     public bool HasDetailBookChapters => (_detailBook?.Chapters.Count ?? 0) > 0;
     public bool HasNoDetailBookChapters => !HasDetailBookChapters;
+    public int AllCount => LocalAudioBooks.Count;
     public int NotStartedCount => LocalAudioBooks.Count(book => book.ListeningStatus == "Not started");
     public int InProgressCount => LocalAudioBooks.Count(book => book.ListeningStatus == "In progress");
     public int FinishedCount => LocalAudioBooks.Count(book => book.ListeningStatus == "Finished");
+    public string AllTabLabel => $"All ({AllCount})";
     public string NotStartedTabLabel => $"Not started ({NotStartedCount})";
     public string InProgressTabLabel => $"In progress ({InProgressCount})";
     public string FinishedTabLabel => $"Finished ({FinishedCount})";
+    public bool IsAllFilter => _listeningStatusFilter == "All";
     public bool IsNotStartedFilter => _listeningStatusFilter == "Not started";
     public bool IsInProgressFilter => _listeningStatusFilter == "In progress";
     public bool IsFinishedFilter => _listeningStatusFilter == "Finished";
     public string ListeningStatusFilter => _listeningStatusFilter;
     public void SetListeningStatusFilter(string status)
     {
-        if (status is not ("Not started" or "In progress" or "Finished")) return;
+        if (status is not ("All" or "Not started" or "In progress" or "Finished")) return;
         if (_listeningStatusFilter == status) return;
         _listeningStatusFilter = status;
         RefreshFilteredLocalAudioBooks();
         OnPropertyChanged(nameof(ListeningStatusFilter));
+        OnPropertyChanged(nameof(IsAllFilter));
         OnPropertyChanged(nameof(IsNotStartedFilter));
         OnPropertyChanged(nameof(IsInProgressFilter));
         OnPropertyChanged(nameof(IsFinishedFilter));
     }
     public void OpenBookDetails(string audiobookId)
     {
-        _detailBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId && (!book.Id.StartsWith("provider:", StringComparison.Ordinal) || book.HasLocalAudio));
+        _detailBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
         if (_detailBook is null) return;
+        // AudioImportStatus is also used for one-off download errors. Clear it
+        // when opening a different detail page so an old failed request cannot
+        // appear beside a successfully saved protected backup.
+        AudioImportStatus = string.Empty;
+        DetailMetadataStatus = string.Empty;
         _isBookDetailsVisible = true;
         _isBookMenuVisible = false;
         _isInfoVisible = false;
@@ -190,7 +425,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsBookMenuVisible));
         OnPropertyChanged(nameof(IsInfoVisible));
         OnPropertyChanged(nameof(DetailBook));
+        OnPropertyChanged(nameof(DetailMetadataStatus));
+        OnPropertyChanged(nameof(DetailChapterEmptyMessage));
         OnPropertyChanged(nameof(IsBookDetailsVisible));
+        OnPropertyChanged(nameof(IsDetailProviderBook));
+        OnPropertyChanged(nameof(IsDetailLocalBook));
+        OnPropertyChanged(nameof(CanEditDetailBook));
+        OnPropertyChanged(nameof(CanExportDetailM4b));
+        OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
+        OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
+        OnPropertyChanged(nameof(HasPlayableDetailAudio));
+        OnPropertyChanged(nameof(HasProtectedDetailDownload));
         OnPropertyChanged(nameof(DetailBookDescription));
         OnPropertyChanged(nameof(DetailFileSizeLabel));
         OnPropertyChanged(nameof(DetailDurationLabel));
@@ -198,6 +443,122 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasDetailBookChapters));
         OnPropertyChanged(nameof(HasNoDetailBookChapters));
     }
+    public async Task<Audiobook?> RefreshAudiobookStateAsync(
+        string audiobookId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
+        _allBooks = await _repository.GetBooksAsync(cancellationToken).ConfigureAwait(false);
+        ApplyFilter(_allBooks);
+        RefreshAudibleBooks(_allBooks);
+
+        if (SelectedBook?.Id == audiobookId)
+            SelectedBook = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
+
+        if (_detailBook?.Id == audiobookId)
+        {
+            _detailBook = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
+            OnPropertyChanged(nameof(DetailBook));
+            OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
+            OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
+            OnPropertyChanged(nameof(HasPlayableDetailAudio));
+            OnPropertyChanged(nameof(HasProtectedDetailDownload));
+            OnPropertyChanged(nameof(CanExportDetailM4b));
+            OnPropertyChanged(nameof(DetailFileSizeLabel));
+            OnPropertyChanged(nameof(DetailDurationLabel));
+        }
+
+        return _allBooks.FirstOrDefault(item => item.Id == audiobookId);
+    }
+
+    public async Task LoadProviderBookDetailsAsync(string audiobookId, CancellationToken cancellationToken = default)
+    {
+        if (!audiobookId.StartsWith("provider:", StringComparison.Ordinal))
+            return;
+
+        await _providerDetailsGate.WaitAsync(cancellationToken);
+        try
+        {
+            var current = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
+            if (current is null)
+                return;
+            if (current.FileSizeBytes > 0 && current.Chapters.Count > 0)
+            {
+                DetailMetadataStatus = $"Loaded {current.Chapters.Count} chapters and {FormatFileSize(current.FileSizeBytes)}.";
+                return;
+            }
+            if (_audiobookDetailsProvider is null)
+            {
+                DetailMetadataStatus = "Audible chapter and file-size lookup is unavailable in this build.";
+                return;
+            }
+
+            DetailMetadataStatus = "Loading chapter and file-size details from Audible…";
+            var providerId = audiobookId["provider:".Length..];
+            var metadata = await _audiobookDetailsProvider.GetDetailsAsync(providerId, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (metadata is null)
+            {
+                DetailMetadataStatus = "Audible did not return chapter or file-size metadata for this title.";
+                return;
+            }
+
+            var chapters = AudiobookChapterService.Normalize(metadata.Chapters);
+            var updated = current with
+            {
+                Chapters = chapters.Count > 0 ? chapters : current.Chapters,
+                FileSizeBytes = metadata.FileSizeBytes > 0 ? metadata.FileSizeBytes : current.FileSizeBytes
+            };
+            if (updated != current)
+            {
+                await _repository.UpsertAsync(updated, cancellationToken);
+                _allBooks = await _repository.GetBooksAsync(cancellationToken);
+                ApplyFilter(_allBooks);
+                RefreshAudibleBooks(_allBooks);
+            }
+
+            if (_detailBook?.Id == audiobookId)
+            {
+                _detailBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
+                OnPropertyChanged(nameof(DetailBook));
+                OnPropertyChanged(nameof(DetailFileSizeLabel));
+                OnPropertyChanged(nameof(DetailChapterLabel));
+                OnPropertyChanged(nameof(HasDetailBookChapters));
+                OnPropertyChanged(nameof(HasNoDetailBookChapters));
+            }
+
+            var statusParts = new List<string>();
+            statusParts.Add(chapters.Count > 0
+                ? $"Loaded {chapters.Count} chapters."
+                : "Audible did not provide chapter markers.");
+            statusParts.Add(updated.FileSizeBytes > 0
+                ? $"Audio size: {FormatFileSize(updated.FileSizeBytes)}."
+                : "Audio size was not supplied.");
+            DetailMetadataStatus = string.Join(" ", statusParts);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Audible detail metadata request failed: {ex}");
+            DetailMetadataStatus = "Could not load Audible chapter and file-size details. Try opening this title again.";
+        }
+        finally
+        {
+            _providerDetailsGate.Release();
+        }
+    }
+
+    private static string FormatFileSize(long bytes)
+    {
+        const double bytesPerMegabyte = 1024d * 1024d;
+        return bytes >= bytesPerMegabyte
+            ? $"{bytes / bytesPerMegabyte:0.0} MB"
+            : $"{bytes / 1024d:0} KB";
+    }
+
     public void CloseBookDetails()
     {
         _isBookDetailsVisible = false;
@@ -206,7 +567,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
     public void BeginDetailBookEdit()
     {
-        if (_detailBook is null) return;
+        if (_detailBook is null || _detailBook.IsProviderCatalogueEntry) return;
         BeginEdit(_detailBook.Id);
         if (IsEditing) { _isBookDetailsVisible = false; _isEditVisible = true; RaiseNavigationState(); OnPropertyChanged(nameof(IsEditVisible)); }
     }
@@ -244,6 +605,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool IsInfoVisible => _isInfoVisible;
     public bool IsSelectionMode => _isSelectionMode;
     public bool IsStatusPickerVisible => _isStatusPickerVisible;
+    public bool IsRemovalConfirmationVisible => _isRemovalConfirmationVisible;
+    public bool IsAddAccountSheetVisible => _isAddAccountSheetVisible;
+    public string RemovalConfirmationMessage => _removalConfirmationMessage;
     public bool HasSelectedAudiobooks => _selectedAudiobookIds.Count > 0;
     public string SelectedAudiobookCountLabel => $"{_selectedAudiobookIds.Count} selected";
     public bool IsMenuBookSelected => _menuBook is not null && _selectedAudiobookIds.Contains(_menuBook.Id);
@@ -253,9 +617,23 @@ public sealed class MainViewModel : INotifyPropertyChanged
         $"{_menuBook.Author}\n{(string.IsNullOrWhiteSpace(_menuBook.Narrator) ? "Narrator not provided" : _menuBook.Narrator)}\n{(string.IsNullOrWhiteSpace(_menuBook.Length) ? "Duration not provided" : _menuBook.Length)}\n{_menuBook.Chapters.Count} chapters";
     public string MenuBookStatus => _menuBook?.ListeningStatus ?? "Not started";
     public string MenuBookStatusColor => MenuBookStatus switch { "Finished" => "#2EAD65", "In progress" => "#E34B4B", _ => "#E69A21" };
+    public void OpenAddAccountSheet()
+    {
+        if (_isAddAccountSheetVisible) return;
+        _isAddAccountSheetVisible = true;
+        OnPropertyChanged(nameof(IsAddAccountSheetVisible));
+    }
+
+    public void CloseAddAccountSheet()
+    {
+        if (!_isAddAccountSheetVisible) return;
+        _isAddAccountSheetVisible = false;
+        OnPropertyChanged(nameof(IsAddAccountSheetVisible));
+    }
+
     public void OpenBookMenu(string audiobookId)
     {
-        _menuBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId && (!book.Id.StartsWith("provider:", StringComparison.Ordinal) || book.HasLocalAudio));
+        _menuBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId && !book.Id.StartsWith("provider:", StringComparison.Ordinal));
         _isBookMenuVisible = _menuBook is not null;
         OnPropertyChanged(nameof(MenuBook));
         OnPropertyChanged(nameof(IsBookMenuVisible));
@@ -305,6 +683,48 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
     public void OpenStatusPicker() { if (!_selectedAudiobookIds.Any()) return; _isStatusPickerVisible = true; OnPropertyChanged(nameof(IsStatusPickerVisible)); }
     public void CloseStatusPicker() { _isStatusPickerVisible = false; OnPropertyChanged(nameof(IsStatusPickerVisible)); }
+    public void RequestRemoveBook(string audiobookId)
+    {
+        var book = _allBooks.FirstOrDefault(item => item.Id == audiobookId && item.CanDelete);
+        if (book is null) return;
+        _pendingRemovalIds = [book.Id];
+        _removalConfirmationMessage = $"Remove \"{book.Title}\" from your library?";
+        _isRemovalConfirmationVisible = true;
+        OnPropertyChanged(nameof(RemovalConfirmationMessage));
+        OnPropertyChanged(nameof(IsRemovalConfirmationVisible));
+    }
+
+    public void RequestRemoveSelectedAudiobooks()
+    {
+        var selected = _allBooks.Where(book => book.CanDelete && _selectedAudiobookIds.Contains(book.Id)).ToArray();
+        if (selected.Length == 0) return;
+        _pendingRemovalIds = selected.Select(book => book.Id).ToArray();
+        _removalConfirmationMessage = $"Remove {selected.Length} selected audiobook(s) from your library?";
+        _isRemovalConfirmationVisible = true;
+        OnPropertyChanged(nameof(RemovalConfirmationMessage));
+        OnPropertyChanged(nameof(IsRemovalConfirmationVisible));
+    }
+
+    public void CancelPendingRemoval()
+    {
+        _pendingRemovalIds = [];
+        _removalConfirmationMessage = string.Empty;
+        _isRemovalConfirmationVisible = false;
+        OnPropertyChanged(nameof(RemovalConfirmationMessage));
+        OnPropertyChanged(nameof(IsRemovalConfirmationVisible));
+    }
+
+    public async Task ConfirmPendingRemovalAsync(CancellationToken cancellationToken = default)
+    {
+        if (!_isRemovalConfirmationVisible || _pendingRemovalIds.Length == 0) return;
+        var ids = _pendingRemovalIds.ToArray();
+        CancelPendingRemoval();
+        foreach (var id in ids)
+            await RemoveBookAsync(id, cancellationToken);
+        if (_isSelectionMode) ExitSelectionMode();
+        AudioImportStatus = $"Removed {ids.Length} audiobook(s).";
+    }
+
     public async Task ApplyListeningStatusAsync(string status, CancellationToken cancellationToken = default)
     {
         if (status is not ("Finished" or "In progress" or "Not started")) return;
@@ -344,13 +764,101 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     public bool HasNowPlayingBook => NowPlayingBook is not null;
+    public bool HasMiniPlayer => HasNowPlayingBook && !IsFullPlayerVisible && !IsChaptersVisible;
+
+    /// <summary>Handles one Android system Back press without tearing down the activity or player.</summary>
+    public bool TryNavigateBack()
+    {
+        if (_isAddAccountSheetVisible) { CloseAddAccountSheet(); return true; }
+        if (IsQueueRemovalConfirmationVisible) { CancelQueueRemoval(); return true; }
+        if (IsDownloadsPageVisible) { CloseDownloadsPage(); return true; }
+        if (IsRemovalConfirmationVisible) { CancelPendingRemoval(); return true; }
+        if (_isStatusPickerVisible) { CloseStatusPicker(); return true; }
+        if (_isBookMenuVisible) { CloseBookMenu(); return true; }
+        if (_isSelectionMode) { ExitSelectionMode(); return true; }
+        if (_isChaptersVisible) { CloseChapters(); return true; }
+        if (_isFullPlayerVisible) { CloseFullPlayer(); return true; }
+        if (_isEditVisible) { CancelDetailBookEdit(); return true; }
+        if (_isBookDetailsVisible) { CloseBookDetails(); return true; }
+        if (_isInfoVisible) { CloseBookInfo(); return true; }
+        if (_isHomeSearchVisible) { CloseHomeSearch(); return true; }
+        if (_selectedTabIndex == 1 && !string.IsNullOrWhiteSpace(AudibleSearchText))
+        {
+            AudibleSearchText = string.Empty;
+            return true;
+        }
+        if (_selectedTabIndex != 0) { SelectTab(0); return true; }
+        return false;
+    }
+
+    public void OpenHomeSearch()
+    {
+        if (_selectedTabIndex != 0 || _isHomeSearchVisible) return;
+        _isHomeSearchVisible = true;
+        RaiseNavigationState();
+    }
+
+    public void CloseHomeSearch()
+    {
+        if (!_isHomeSearchVisible) return;
+        _isHomeSearchVisible = false;
+        RaiseNavigationState();
+    }
+
     public void SelectTab(int index)
     {
         _selectedTabIndex = Math.Clamp(index, 0, 3);
+        _isDownloadsPageVisible = false;
+        _isHomeSearchVisible = false;
         _isFullPlayerVisible = false;
         _isChaptersVisible = false;
         RaiseNavigationState();
     }
+    public void OpenDownloadsPage()
+    {
+        if (_selectedTabIndex != 3 || _isDownloadsPageVisible) return;
+        _isDownloadsPageVisible = true;
+        RaiseNavigationState();
+    }
+
+    public void CloseDownloadsPage()
+    {
+        if (!_isDownloadsPageVisible) return;
+        _isDownloadsPageVisible = false;
+        RaiseNavigationState();
+    }
+
+    public void RequestQueueRemoval(string audiobookId, string displayTitle)
+    {
+        if (string.IsNullOrWhiteSpace(audiobookId) ||
+            QueueItems.FirstOrDefault(item => item.AudiobookId == audiobookId)?.CanRemove != true)
+            return;
+
+        _pendingQueueRemovalId = audiobookId;
+        _queueRemovalConfirmationMessage =
+            $"Remove “{displayTitle}” from this list? This only removes the queue entry. It does not delete the audiobook file or any partial download data.";
+        _isQueueRemovalConfirmationVisible = true;
+        OnPropertyChanged(nameof(QueueRemovalConfirmationMessage));
+        OnPropertyChanged(nameof(IsQueueRemovalConfirmationVisible));
+    }
+
+    public void CancelQueueRemoval()
+    {
+        _pendingQueueRemovalId = null;
+        _isQueueRemovalConfirmationVisible = false;
+        OnPropertyChanged(nameof(IsQueueRemovalConfirmationVisible));
+    }
+
+    public async Task ConfirmQueueRemovalAsync(CancellationToken cancellationToken = default)
+    {
+        var audiobookId = _pendingQueueRemovalId;
+        if (string.IsNullOrWhiteSpace(audiobookId)) return;
+        await RemoveFromQueueAsync(audiobookId, cancellationToken);
+        _pendingQueueRemovalId = null;
+        _isQueueRemovalConfirmationVisible = false;
+        OnPropertyChanged(nameof(IsQueueRemovalConfirmationVisible));
+    }
+
     public void OpenFullPlayer()
     {
         if (NowPlayingBook is null) return;
@@ -378,13 +886,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
     private void RaiseNavigationState()
     {
-        OnPropertyChanged(nameof(IsHomeExperienceVisible));
         OnPropertyChanged(nameof(IsHomeTab));
+        OnPropertyChanged(nameof(IsHomeNavigationSelected));
+        OnPropertyChanged(nameof(IsHomeBrandingVisible));
+        OnPropertyChanged(nameof(IsHomeSearchVisible));
         OnPropertyChanged(nameof(IsAudibleLibraryTab));
         OnPropertyChanged(nameof(IsAudibleAccountTab));
         OnPropertyChanged(nameof(IsSettingsTab));
+        OnPropertyChanged(nameof(IsSettingsHomeVisible));
+        OnPropertyChanged(nameof(IsDownloadsPageVisible));
         OnPropertyChanged(nameof(IsFullPlayerVisible));
         OnPropertyChanged(nameof(IsChaptersVisible));
+        OnPropertyChanged(nameof(HasMiniPlayer));
         OnPropertyChanged(nameof(IsBookDetailsVisible));
         OnPropertyChanged(nameof(IsEditVisible));
     }
@@ -401,17 +914,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
         SelectedBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
     }
 
-    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, ProviderDownloadRunner? providerDownloads = null, IDownloadKeepAlive? downloadKeepAlive = null)
+    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, IAudiobookDetailsProvider? audiobookDetailsProvider = null, IDownloadSettingsStore? downloadSettingsStore = null)
     {
-        _providerDownloads = providerDownloads;
-        _downloadKeepAlive = downloadKeepAlive;
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _downloadQueue = downloadQueue ?? throw new ArgumentNullException(nameof(downloadQueue));
         _syncService = syncService;
         _audioImportService = audioImportService;
         _coverArtImportService = coverArtImportService;
         _audiobookFileImportService = audiobookFileImportService;
+        _audiobookDetailsProvider = audiobookDetailsProvider;
         _syncStateStore = syncStateStore;
+        _downloadSettingsStore = downloadSettingsStore;
         _widevineDiagnosticFactory = widevineDiagnosticFactory;
     }
 
@@ -514,7 +1027,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool IsEditing => _editingBookId is not null;
     public string EditorTitle => IsEditing ? "Edit audiobook" : "Add an audiobook";
     public string SaveButtonLabel => IsEditing ? "Save changes" : "Save to local catalogue";
-    public string CatalogueSummaryLabel => $"{Books.Count} of {_allBooks.Count} audiobooks";
+    public string CatalogueSummaryLabel => $"{FilteredLocalAudioBooks.Count} of {LocalAudioBooks.Count} audiobooks";
 
     private IReadOnlyList<Audiobook> _allBooks = [];
     public bool IsLoading { get => _isLoading; private set { if (_isLoading == value) return; _isLoading = value; OnPropertyChanged(); } }
@@ -528,6 +1041,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string AudioImportStatus { get => _audioImportStatus; private set { if (_audioImportStatus == value) return; _audioImportStatus = value; OnPropertyChanged(); } }
     public bool CanImportAudio => _audioImportService is not null;
     public void ReportAudioStatus(string message) => AudioImportStatus = message;
+    public void ReportSyncStatus(string message) => SyncStatus = message;
     public string SortLabel => _sortAscending ? "Sort: A-Z" : "Sort: Z-A";
     public string FilterLabel => _catalogueFilterIndex switch { 1 => "Filter: Manual", 2 => "Filter: Demo", _ => "Filter: All" };
     public void ToggleSort() { _sortAscending = !_sortAscending; OnPropertyChanged(nameof(SortLabel)); ApplyFilter(_allBooks); }
@@ -537,8 +1051,41 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string PendingImportLabel => _pendingImport is null ? string.Empty : "Backup contains " + _pendingImport.Count + " entries. Confirm to replace the current catalogue.";
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
     public bool IsQueueEmpty => QueueItems.Count == 0;
+    public bool HasPendingDownloadItems => QueueItems.Any(x => x.Status == DownloadStatus.Queued && !x.AudiobookId.StartsWith("provider:", StringComparison.Ordinal));
     public string QueueCountLabel => $"Download queue ({QueueItems.Count})";
-    public string QueueSummaryLabel => $"{QueueItems.Count(x => x.Status == DownloadStatus.Queued)} queued · {QueueItems.Count(x => x.Status == DownloadStatus.Downloading)} downloading · {QueueItems.Count(x => x.Status == DownloadStatus.Completed)} completed · {QueueItems.Count(x => x.Status == DownloadStatus.Failed)} failed";
+    public string QueueSummaryLabel
+    {
+        get
+        {
+            var queued = QueueItems.Count(x => x.Status == DownloadStatus.Queued);
+            var downloading = QueueItems.Count(x => x.Status == DownloadStatus.Downloading);
+            var completed = QueueItems.Count(x => x.Status == DownloadStatus.Completed);
+            var protectedCount = QueueItems.Count(x => x.Status == DownloadStatus.Protected);
+            var paused = QueueItems.Count(x => x.Status == DownloadStatus.Paused);
+            var failed = QueueItems.Count(x => x.Status == DownloadStatus.Failed);
+            var completedLabel = $"{completed} completed" +
+                (protectedCount > 0 ? $" · {protectedCount} protected" : string.Empty);
+            return $"{queued} queued · {downloading} downloading · {paused} paused · {completedLabel} · {failed} failed";
+        }
+    }
+    public bool IsDownloadQueueRunning => _isDownloadQueueRunning;
+    public string DownloadQueueActionLabel => IsDownloadQueueRunning
+        ? "Pause downloads"
+        : QueueItems.Any(item => item.Status == DownloadStatus.Paused ||
+            (item.Status == DownloadStatus.Queued && item.BytesReceived > 0))
+            ? "Resume downloads"
+            : "Start pending downloads";
+    public bool HasActiveDownloadProgress => _activeDownloadProgress is not null;
+    public string ActiveDownloadProgressTitle => _activeDownloadProgress is null
+        ? string.Empty
+        : QueueItems.FirstOrDefault(item => item.AudiobookId == _activeDownloadProgress.AudiobookId)?.DisplayTitle
+            ?? "Downloading audiobook";
+    public string ActiveDownloadProgressLabel => _activeDownloadProgress is null
+        ? string.Empty
+        : _activeDownloadProgress.Percentage is { } percentage
+            ? $"{percentage:0}% · {FormatDownloadBytes(_activeDownloadProgress.BytesReceived)} of {FormatDownloadBytes(_activeDownloadProgress.TotalBytes ?? 0)}"
+            : $"{FormatDownloadBytes(_activeDownloadProgress.BytesReceived)} downloaded";
+    public double ActiveDownloadProgressPercent => _activeDownloadProgress?.Percentage ?? 0d;
     public string EmptyMessage => Books.Count > 0 ? string.Empty :
         _allBooks.Count == 0 ? "Your local catalogue is empty." : "No matching audiobooks. Try another title, author or narrator.";
 
@@ -550,18 +1097,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
             IsLoading = true;
             ErrorMessage = string.Empty;
             await _repository.EnsureInitializedAsync(InitialSamples, cancellationToken);
+            await LoadDownloadSettingsAsync(cancellationToken);
             if (_syncStateStore is not null)
                 LastSuccessfulSync = await _syncStateStore.GetLastSuccessfulSyncAsync(cancellationToken);
             var stored = await _repository.GetBooksAsync(cancellationToken);
             // Remove only the three seeded demo rows from older installations.
-            var demoRows = stored.Where(book => book.Status == "Demo" || book.Id.StartsWith("demo-", StringComparison.Ordinal)).ToArray();
-            foreach (var demo in demoRows)
+            foreach (var demo in stored.Where(book => book.Status == "Demo" || book.Id.StartsWith("demo-", StringComparison.Ordinal)).ToArray())
                 await _repository.RemoveAsync(demo.Id, cancellationToken);
-            // Re-read only when rows were actually removed. Most launches have none,
-            // and re-parsing the whole catalogue JSON on the startup path is wasted work.
-            _allBooks = demoRows.Length == 0
-                ? stored
-                : await _repository.GetBooksAsync(cancellationToken);
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
             RefreshAudibleBooks(_allBooks);
             await ReloadQueueAsync(cancellationToken);
@@ -576,7 +1119,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public void BeginEdit(string audiobookId)
     {
         var book = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
-        if (book is null || !book.CanDelete) return;
+        if (book is null || !book.CanDelete || book.IsProviderCatalogueEntry) return;
         _editingBookId = book.Id;
         NewTitle = book.Title;
         NewAuthor = book.Author;
@@ -691,11 +1234,41 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             var book = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
             if (book is null || !book.CanDelete) { ErrorMessage = "Demo entries are protected; only manually added entries can be deleted."; return; }
-            if (_editingBookId == audiobookId) CancelEdit();
+            if (_editingBookId == audiobookId)
+            {
+                _editingBookId = null;
+                ClearEditor();
+                OnPropertyChanged(nameof(IsEditing));
+                OnPropertyChanged(nameof(EditorTitle));
+                OnPropertyChanged(nameof(SaveButtonLabel));
+                OnPropertyChanged(nameof(IsEditVisible));
+            }
             if (SelectedBook?.Id == audiobookId) SelectedBook = null;
+            if (_detailBook?.Id == audiobookId)
+            {
+                _detailBook = null;
+                _isBookDetailsVisible = false;
+                _isEditVisible = false;
+                OnPropertyChanged(nameof(DetailBook));
+                OnPropertyChanged(nameof(IsBookDetailsVisible));
+                OnPropertyChanged(nameof(DetailBookDescription));
+            }
+            if (_menuBook?.Id == audiobookId)
+            {
+                _menuBook = null;
+                _isBookMenuVisible = false;
+                _isInfoVisible = false;
+                OnPropertyChanged(nameof(MenuBook));
+                OnPropertyChanged(nameof(IsBookMenuVisible));
+                OnPropertyChanged(nameof(IsInfoVisible));
+            }
+            _selectedAudiobookIds.Remove(audiobookId);
+            RaiseSelectionState();
+            RaiseNavigationState();
             await _repository.RemoveAsync(audiobookId, cancellationToken);
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
+            RefreshFilteredLocalAudioBooks();
             ErrorMessage = string.Empty;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -853,143 +1426,316 @@ public sealed class MainViewModel : INotifyPropertyChanged
         catch (Exception) { AudioImportStatus = "Could not save playback position."; }
     }
 
+    /// <summary>Automatically move a locally playable audiobook into the In progress state when playback begins.</summary>
+    public async Task MarkPlaybackStartedAsync(string audiobookId, CancellationToken cancellationToken = default)
+    {
+        var book = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
+        if (book is null || string.IsNullOrWhiteSpace(book.AudioFilePath) || book.ListeningStatus == "In progress")
+            return;
+
+        try
+        {
+            await _repository.UpsertAsync(book with { ListeningStatus = "In progress" }, cancellationToken);
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            ApplyFilter(_allBooks);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception)
+        {
+            AudioImportStatus = "Playback started, but listening progress could not be saved.";
+        }
+    }
+
+    /// <summary>
+    /// Mark a locally imported audiobook Finished after the player reports natural
+    /// end-of-file. Reset the resume point so replay starts from the beginning.
+    /// </summary>
+    public async Task MarkPlaybackCompletedAsync(string audiobookId, CancellationToken cancellationToken = default)
+    {
+        var book = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
+        if (book is null || string.IsNullOrWhiteSpace(book.AudioFilePath))
+            return;
+
+        if (book.ListeningStatus == "Finished" && book.PlaybackPositionMilliseconds == 0)
+            return;
+
+        try
+        {
+            var updated = book with
+            {
+                ListeningStatus = "Finished",
+                PlaybackPositionMilliseconds = 0
+            };
+            await _repository.UpsertAsync(updated, cancellationToken);
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            ApplyFilter(_allBooks);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception)
+        {
+            AudioImportStatus = "Playback finished, but listening progress could not be saved.";
+        }
+    }
+
     public long GetResumePositionMilliseconds(string audiobookId)
         => _allBooks.FirstOrDefault(x => x.Id == audiobookId)?.PlaybackPositionMilliseconds ?? 0;
 
     public async Task EnqueueAsync(string audiobookId, CancellationToken cancellationToken = default)
     {
-        if (audiobookId.StartsWith("provider:", StringComparison.Ordinal))
-        {
-            await EnqueueProviderDownloadAsync(audiobookId, cancellationToken);
+        if (string.IsNullOrWhiteSpace(audiobookId))
             return;
-        }
 
-        try { await _downloadQueue.EnqueueAsync(audiobookId, cancellationToken); await ReloadQueueAsync(cancellationToken); ErrorMessage = string.Empty; }
+        try
+        {
+            if (audiobookId.StartsWith("provider:", StringComparison.Ordinal))
+            {
+                var providerTitle = _allBooks.FirstOrDefault(book => book.Id == audiobookId)?.Title
+                    ?? "Audible audiobook";
+                await _downloadQueue.EnqueueProviderAsync(audiobookId, providerTitle, cancellationToken);
+            }
+            else
+            {
+                await _downloadQueue.EnqueueAsync(audiobookId, cancellationToken);
+            }
+            await ReloadQueueAsync(cancellationToken);
+            ErrorMessage = string.Empty;
+            DownloadSettingsStatus = audiobookId.StartsWith("provider:", StringComparison.Ordinal)
+                ? "Added to the Audible download queue. VØRATH will request an Audible-issued offline licence and save the granted file to your selected folder."
+                : "Added to the download queue.";
+        }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception) { ErrorMessage = "Could not update the local download queue."; }
     }
 
-    /// <summary>Progress line for the Audible download currently running, or empty.</summary>
-    public string DownloadStatusMessage
+    public async Task EnqueueAudibleDownloadAsync(
+        string audiobookId,
+        string displayTitle,
+        CancellationToken cancellationToken = default)
     {
-        get => _downloadStatusMessage;
-        private set
+        if (string.IsNullOrWhiteSpace(audiobookId) ||
+            !audiobookId.StartsWith("provider:", StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(displayTitle))
+            return;
+
+        try
         {
-            if (_downloadStatusMessage == value) return;
-            _downloadStatusMessage = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(HasDownloadStatus));
+            await _downloadQueue.EnqueueProviderAsync(audiobookId, displayTitle, cancellationToken);
+            await ReloadQueueAsync(cancellationToken);
+            ErrorMessage = string.Empty;
+            DownloadSettingsStatus = "Added to the Audible download queue. Downloads will run one at a time.";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception)
+        {
+            ErrorMessage = "Could not add this Audible title to the persistent download queue.";
+            DownloadSettingsStatus = ErrorMessage;
         }
     }
-    public bool HasDownloadStatus => !string.IsNullOrWhiteSpace(_downloadStatusMessage);
-    public bool IsDownloadingFromAudible => _providerDownloadCancellation is not null;
 
-    private async Task EnqueueProviderDownloadAsync(string audiobookId, CancellationToken cancellationToken)
+    public async Task EnqueueAuthorizedDownloadAsync(
+        string audiobookId,
+        string sourceUrl,
+        CancellationToken cancellationToken = default)
     {
-        if (_providerDownloads is null)
+        var book = _allBooks.FirstOrDefault(item => string.Equals(item.Id, audiobookId, StringComparison.Ordinal));
+        if (book is null || !book.CanQueueDownload)
         {
-            ErrorMessage = "Direct Audible downloads are not available in this build.";
-            DownloadStatusMessage = ErrorMessage;
+            DownloadSettingsStatus = "Only local audiobook entries can use a direct audio URL. Audible titles stay in the official Audible app.";
             return;
         }
 
-        var book = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
-        if (book is null) { DownloadStatusMessage = "This title is not in your library. Sync and try again."; return; }
-        if (book.HasLocalAudio) { DownloadStatusMessage = $"{book.Title} is already downloaded."; return; }
+        if (!_downloadSettings.HasSelectedDirectory)
+        {
+            DownloadSettingsStatus = "Choose a download folder in Settings before starting a download.";
+            return;
+        }
 
         try
         {
-            // A finished item stays "Completed" in the queue even if its audio was deleted since.
-            var existing = (await _downloadQueue.GetItemsAsync(cancellationToken)).FirstOrDefault(x => x.AudiobookId == audiobookId);
+            var uri = AuthorizedAudioDownloadUrl.Parse(sourceUrl);
+            var existing = QueueItems.FirstOrDefault(item => item.AudiobookId == audiobookId);
             if (existing?.Status == DownloadStatus.Completed)
-                await _downloadQueue.RemoveAsync(audiobookId, cancellationToken);
-            await _downloadQueue.EnqueueAsync(audiobookId, cancellationToken);
+            {
+                DownloadSettingsStatus = "This audiobook is already downloaded. Remove its completed queue entry before downloading it again.";
+                return;
+            }
+
+            await _downloadQueue.EnqueueAuthorizedAsync(
+                audiobookId, uri.AbsoluteUri, book.Title, cancellationToken);
             await ReloadQueueAsync(cancellationToken);
+            DownloadSettingsStatus = "Added to the download queue. The direct URL is kept only in the app-private queue and is not included in backups.";
             ErrorMessage = string.Empty;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception) { ErrorMessage = "Could not update the local download queue."; return; }
-
-        DownloadStatusMessage = $"Queued: {book.Title}";
-        _ = RunProviderDownloadsAsync();
-    }
-
-    /// <summary>Stops the running Audible download and takes that title off the queue.</summary>
-    public void CancelProviderDownload() => _providerDownloadCancellation?.Cancel();
-
-    /// <summary>
-    /// Works through queued Audible titles one at a time. Only one loop runs at once; callers that
-    /// arrive while it is running simply add to the queue it is already draining.
-    /// </summary>
-    public async Task RunProviderDownloadsAsync()
-    {
-        if (_providerDownloads is null) return;
-        if (Interlocked.Exchange(ref _providerDownloadsRunning, 1) == 1) return;
-
-        using var keepAlive = _downloadKeepAlive?.Begin();
-        try
+        catch (ArgumentException exception)
         {
-            await _providerDownloads.RecoverInterruptedAsync();
-            while (true)
-            {
-                using var cancellation = new CancellationTokenSource();
-                _providerDownloadCancellation = cancellation;
-                OnPropertyChanged(nameof(IsDownloadingFromAudible));
-                string? currentId = null;
-                var progress = new Progress<ProviderDownloadReport>(report =>
-                {
-                    currentId = report.AudiobookId;
-                    var percent = report.Percentage is { } p ? $" {Math.Round(p):0}%" : string.Empty;
-                    DownloadStatusMessage = $"{report.Title}: {report.Message}{percent}";
-                    _downloadKeepAlive?.Update(report.Title, report.Message, report.Percentage);
-                });
-
-                bool ranOne;
-                try { ranOne = await _providerDownloads.ProcessNextAsync(progress, cancellation.Token); }
-                catch (OperationCanceledException)
-                {
-                    // The user cancelled: drop the title rather than leave it waiting in the queue.
-                    if (currentId is not null)
-                        try { await _downloadQueue.RemoveAsync(currentId); } catch (Exception) { }
-                    DownloadStatusMessage = "Download cancelled.";
-                    await ReloadQueueAsync(CancellationToken.None);
-                    continue;
-                }
-                finally
-                {
-                    _providerDownloadCancellation = null;
-                    OnPropertyChanged(nameof(IsDownloadingFromAudible));
-                }
-
-                if (!ranOne) break;
-                await RefreshAfterProviderDownloadAsync();
-            }
+            DownloadSettingsStatus = exception.Message;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception)
         {
-            DownloadStatusMessage = "Downloads stopped unexpectedly. Tap Download to try again.";
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _providerDownloadsRunning, 0);
-            await ReloadQueueAsync(CancellationToken.None);
+            DownloadSettingsStatus = "Could not add this audio URL to the download queue.";
         }
     }
 
-    private async Task RefreshAfterProviderDownloadAsync()
+    public void SetDownloadQueueRunning(bool isRunning)
     {
-        _allBooks = await _repository.GetBooksAsync();
+        if (_isDownloadQueueRunning == isRunning) return;
+        _isDownloadQueueRunning = isRunning;
+        OnPropertyChanged(nameof(IsDownloadQueueRunning));
+        OnPropertyChanged(nameof(DownloadQueueActionLabel));
+    }
+
+    public void ReportDownloadProgress(DownloadQueueProgress? progress)
+    {
+        _activeDownloadProgress = progress;
+        if (progress is not null && _isDownloadQueueRunning)
+        {
+            for (var index = 0; index < QueueItems.Count; index++)
+            {
+                var current = QueueItems[index];
+                if (!string.Equals(current.AudiobookId, progress.AudiobookId, StringComparison.Ordinal))
+                    continue;
+                if (current.Status is DownloadStatus.Queued or DownloadStatus.Downloading)
+                {
+                    QueueItems[index] = current with
+                    {
+                        Status = DownloadStatus.Downloading,
+                        BytesReceived = Math.Max(current.BytesReceived, progress.BytesReceived),
+                        TotalBytes = progress.TotalBytes is > 0 ? progress.TotalBytes : current.TotalBytes
+                    };
+                    OnPropertyChanged(nameof(QueueSummaryLabel));
+                }
+                break;
+            }
+        }
+        OnPropertyChanged(nameof(HasActiveDownloadProgress));
+        OnPropertyChanged(nameof(ActiveDownloadProgressTitle));
+        OnPropertyChanged(nameof(ActiveDownloadProgressLabel));
+        OnPropertyChanged(nameof(ActiveDownloadProgressPercent));
+    }
+
+    public async Task RefreshDownloadQueueAsync(CancellationToken cancellationToken = default)
+        => await ReloadQueueAsync(cancellationToken);
+
+    public async Task MarkWidevineOfflineAvailableAsync(
+        string audiobookId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(audiobookId))
+            return;
+
+        var book = _allBooks.FirstOrDefault(item =>
+            string.Equals(item.Id, audiobookId, StringComparison.Ordinal));
+        if (book is null || !book.IsProviderCatalogueEntry || book.IsWidevineOfflineAvailable)
+            return;
+
+        await _repository.UpsertAsync(
+            book with { IsWidevineOfflineAvailable = true }, cancellationToken).ConfigureAwait(false);
+        _allBooks = await _repository.GetBooksAsync(cancellationToken).ConfigureAwait(false);
         ApplyFilter(_allBooks);
         RefreshAudibleBooks(_allBooks);
-        await ReloadQueueAsync(CancellationToken.None);
-        var last = QueueItems.Where(x => ProviderDownloadRunner.IsProvider(x.AudiobookId)).OrderByDescending(x => x.UpdatedAtUtc).FirstOrDefault();
-        var title = last is null ? null : _allBooks.FirstOrDefault(x => x.Id == last.AudiobookId)?.Title;
-        DownloadStatusMessage = last?.Status switch
+
+        if (_detailBook is not null &&
+            string.Equals(_detailBook.Id, audiobookId, StringComparison.Ordinal))
         {
-            DownloadStatus.Completed => $"Downloaded: {title}",
-            DownloadStatus.Failed => $"{title}: {last.ErrorMessage}",
-            _ => string.Empty
-        };
+            _detailBook = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
+            OnPropertyChanged(nameof(DetailBook));
+            OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
+            OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
+            OnPropertyChanged(nameof(HasProtectedDetailDownload));
+        }
+    }
+
+    public async Task MarkWidevineOfflineRemovedAsync(
+        string audiobookId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(audiobookId))
+            return;
+
+        var book = _allBooks.FirstOrDefault(item =>
+            string.Equals(item.Id, audiobookId, StringComparison.Ordinal));
+        if (book is null || !book.IsProviderCatalogueEntry || !book.IsWidevineOfflineAvailable)
+            return;
+
+        await _repository.UpsertAsync(
+            book with { IsWidevineOfflineAvailable = false }, cancellationToken).ConfigureAwait(false);
+        _allBooks = await _repository.GetBooksAsync(cancellationToken).ConfigureAwait(false);
+        ApplyFilter(_allBooks);
+        RefreshAudibleBooks(_allBooks);
+
+        if (_detailBook is not null &&
+            string.Equals(_detailBook.Id, audiobookId, StringComparison.Ordinal))
+        {
+            _detailBook = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
+            OnPropertyChanged(nameof(DetailBook));
+            OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
+            OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
+            OnPropertyChanged(nameof(HasProtectedDetailDownload));
+        }
+    }
+
+    /// <summary>
+    /// Clears catalogue "offline available" labels only after account-wide
+    /// device cleanup has succeeded during Audible disconnect.
+    /// </summary>
+    public async Task ClearAllWidevineOfflineFlagsAsync(CancellationToken cancellationToken = default)
+    {
+        var changed = _allBooks
+            .Where(book => book.IsProviderCatalogueEntry && book.IsWidevineOfflineAvailable)
+            .ToArray();
+        if (changed.Length == 0)
+            return;
+
+        var changedIds = changed.Select(book => book.Id).ToHashSet(StringComparer.Ordinal);
+        var updated = _allBooks
+            .Select(book => changedIds.Contains(book.Id)
+                ? book with { IsWidevineOfflineAvailable = false }
+                : book)
+            .ToArray();
+        await _repository.ReplaceAllAsync(updated, cancellationToken).ConfigureAwait(false);
+
+        _allBooks = await _repository.GetBooksAsync(cancellationToken).ConfigureAwait(false);
+        ApplyFilter(_allBooks);
+        RefreshAudibleBooks(_allBooks);
+        if (_detailBook is not null && changedIds.Contains(_detailBook.Id))
+        {
+            _detailBook = _allBooks.FirstOrDefault(book => book.Id == _detailBook.Id);
+            OnPropertyChanged(nameof(DetailBook));
+            OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
+            OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
+            OnPropertyChanged(nameof(HasProtectedDetailDownload));
+        }
+    }
+
+    public async Task RefreshLibraryAfterDownloadAsync(CancellationToken cancellationToken = default)
+    {
+        _allBooks = await _repository.GetBooksAsync(cancellationToken);
+        ApplyFilter(_allBooks);
+        RefreshAudibleBooks(_allBooks);
+        if (_detailBook is not null)
+        {
+            _detailBook = _allBooks.FirstOrDefault(book => book.Id == _detailBook.Id);
+            OnPropertyChanged(nameof(DetailBook));
+            OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
+            OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
+            OnPropertyChanged(nameof(HasPlayableDetailAudio));
+            OnPropertyChanged(nameof(HasProtectedDetailDownload));
+        }
+    }
+
+    private static string FormatDownloadBytes(long bytes)
+    {
+        if (bytes <= 0) return "0 B";
+        string[] units = ["B", "KB", "MB", "GB"];
+        var value = (double)bytes;
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+        return $"{value:0.0} {units[unit]}";
     }
 
     public Task RetryFailedAsync(string audiobookId, CancellationToken cancellationToken = default) => EnqueueAsync(audiobookId, cancellationToken);
@@ -1006,11 +1752,22 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private async Task ReloadQueueAsync(CancellationToken cancellationToken)
     {
         var items = await _downloadQueue.GetItemsAsync(cancellationToken);
+        var booksById = _allBooks.ToDictionary(book => book.Id, StringComparer.Ordinal);
         QueueItems.Clear();
-        foreach (var item in items) QueueItems.Add(item);
+        foreach (var item in items)
+        {
+            if (string.IsNullOrWhiteSpace(item.DisplayTitle) &&
+                booksById.TryGetValue(item.AudiobookId, out var book))
+                QueueItems.Add(item with { DisplayTitle = $"{book.Title} — {book.Author}" });
+            else
+                QueueItems.Add(item);
+        }
         OnPropertyChanged(nameof(IsQueueEmpty));
+        OnPropertyChanged(nameof(HasPendingDownloadItems));
         OnPropertyChanged(nameof(QueueCountLabel));
         OnPropertyChanged(nameof(QueueSummaryLabel));
+        OnPropertyChanged(nameof(DownloadQueueActionLabel));
+        OnPropertyChanged(nameof(ActiveDownloadProgressTitle));
     }
 
     private void RefreshAudibleBooks(IReadOnlyList<Audiobook> source)
@@ -1053,6 +1810,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         foreach (var book in localBooks)
             LocalAudioBooks.Add(book with { IsSelectedForBulkAction = _selectedAudiobookIds.Contains(book.Id) });
         RefreshFilteredLocalAudioBooks();
+        OnPropertyChanged(nameof(AllCount));
+        OnPropertyChanged(nameof(AllTabLabel));
         OnPropertyChanged(nameof(NotStartedCount));
         OnPropertyChanged(nameof(InProgressCount));
         OnPropertyChanged(nameof(FinishedCount));
@@ -1068,8 +1827,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private void RefreshFilteredLocalAudioBooks()
     {
         FilteredLocalAudioBooks.Clear();
-        foreach (var book in LocalAudioBooks.Where(book => book.ListeningStatus == _listeningStatusFilter))
+        foreach (var book in LocalAudioBooks.Where(book =>
+            _listeningStatusFilter == "All" || book.ListeningStatus == _listeningStatusFilter))
             FilteredLocalAudioBooks.Add(book);
+        OnPropertyChanged(nameof(CatalogueSummaryLabel));
     }
 
     private void ApplyFilter(IReadOnlyList<Audiobook> source)
