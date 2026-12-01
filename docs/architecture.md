@@ -23,7 +23,7 @@ Audiobook details and the chapter-aware player are shared flows reached from Hom
 1. Audit upstream project references before adding dependencies; avoid importing the complete desktop application or its database stack into Android.
 2. Keep Android storage, foreground work, media playback and secure key handling behind narrow platform interfaces.
 3. Treat Audible identity snapshots, tokens, cookies, private keys and device metadata as secrets. Never log them or include them in catalogue backups.
-4. Use provider-issued download URLs and the official Widevine licensing flow for protected Audible media. Do not implement AAX decryption or DRM circumvention.
+4. Use provider-issued download URLs and the official Widevine licensing flow for protected Audible media. Do not implement AAX decryption or DRM circumvention. *(Superseded in this fork: see `librisync-engine.md`; the app unlocks titles the signed-in account owns, using the licence Audible issues.)*
 5. Verify the requested and returned DRM type; do not silently treat protected downloads as ordinary playable audio.
 6. Preserve applicable GPL-3.0 and dependency licensing notices and publish corresponding source when distributing derived binaries.
 

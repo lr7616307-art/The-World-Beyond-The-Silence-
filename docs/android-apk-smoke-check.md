@@ -38,7 +38,7 @@ Record each item as **Pass**, **Fail**, or **Not available**.
 - [ ] Force-close and relaunch; confirm the local catalogue remains available.
 - [ ] Open Audible sign-in and verify that it launches the external browser. Do not enter credentials into an unofficial page; verify the domain before signing in.
 - [ ] If already signed in, attempt a library sync and record whether it succeeds. Do not share account identifiers or authentication data.
-- [ ] For a synced Audible catalogue title, confirm its queue action is disabled and reads **Audible download unavailable**. Attempting to enqueue it through the UI must not add a job or imply that media was downloaded.
+- [ ] For a synced Audible catalogue title, confirm its button reads **Download**; after a successful download it reads **Downloaded** and is disabled (see `librisync-engine.md`).
 - [ ] Confirm generic provider-neutral queue entries still expose **Add to queue** when such entries are available; do not mistake this for Audible media support.
 - [ ] Import a user-owned DRM-free audio file, play it, pause/resume, seek, change speed, and confirm playback position is restored after relaunch.
 - [ ] Test notification controls and background playback while switching away from the app.
