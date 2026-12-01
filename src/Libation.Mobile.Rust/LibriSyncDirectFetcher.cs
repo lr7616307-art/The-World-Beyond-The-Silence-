@@ -25,15 +25,22 @@ public sealed class LibriSyncDirectFetcher(RustAudiobookDownloader downloader) :
             quality == AudibleDownloadQuality.Normal ? "Normal" : "High");
 
         var stage = DownloadStage.Licensing;
+        long lastReceived = 0;
+        long? lastTotal = null;
         var relay = new SyncProgress<AudiobookDownloadProgress>(p =>
         {
             stage = p.Stage;
             // Unlocking and checking have no byte counts; show them as nearly done.
+            if (p.Stage == DownloadStage.Downloading)
+            {
+                lastReceived = p.BytesReceived;
+                lastTotal = p.TotalBytes;
+            }
             var (received, total) = p.Stage switch
             {
                 DownloadStage.Downloading => (p.BytesReceived, p.TotalBytes),
                 DownloadStage.Licensing => (0L, (long?)null),
-                _ => (100L, (long?)100L)
+                _ => (lastTotal ?? lastReceived, lastTotal ?? lastReceived)
             };
             progress?.Report(new DownloadQueueProgress(item.AudiobookId, received, total, p.Percentage));
         });

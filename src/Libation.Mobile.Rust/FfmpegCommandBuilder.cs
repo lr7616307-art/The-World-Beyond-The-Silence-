@@ -77,7 +77,9 @@ public static partial class FfmpegCommandBuilder
     public static IReadOnlyList<string> BuildValidate(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return ["-v", "error", "-nostdin", "-i", path, "-map", "0:a", "-f", "null", "-"];
+        // Decoding the first minute is enough to catch a wrong key; a full decode of a long book on a
+        // phone takes minutes and shows no progress.
+        return ["-v", "error", "-nostdin", "-i", path, "-map", "0:a", "-t", "60", "-f", "null", "-"];
     }
 
     private static void AddTag(List<string> args, string key, string? value)

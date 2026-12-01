@@ -81,7 +81,7 @@ public sealed class AudiobookDownloaderTests : IDisposable
     public void BuildValidate_DecodesToNullMuxer()
     {
         var args = FfmpegCommandBuilder.BuildValidate("book.m4b");
-        Assert.Equal(["-v", "error", "-nostdin", "-i", "book.m4b", "-map", "0:a", "-f", "null", "-"], args);
+        Assert.Equal(["-v", "error", "-nostdin", "-i", "book.m4b", "-map", "0:a", "-t", "60", "-f", "null", "-"], args);
     }
 
     // ---- progress reader ----
