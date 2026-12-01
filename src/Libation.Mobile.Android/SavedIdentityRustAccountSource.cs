@@ -40,7 +40,8 @@ internal sealed class SavedIdentityRustAccountSource(
                 break;
             }
         }
-        locale ??= throw new InvalidOperationException("The Audible marketplace is not known to the download engine.");
+        if (locale is null)
+            throw new InvalidOperationException("The Audible marketplace is not known to the download engine.");
 
         return SavedIdentityRustAccount.Build(new SavedIdentityFields(
             snapshot.LocaleName,
