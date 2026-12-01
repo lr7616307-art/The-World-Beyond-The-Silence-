@@ -6,3 +6,7 @@ obj/
 *.suo
 *.apk
 *.aab
+
+# Rust libraries and ffmpeg-kit copied in by CI
+src/Libation.Mobile.Android/native-libs/
+native/rust-core/target/

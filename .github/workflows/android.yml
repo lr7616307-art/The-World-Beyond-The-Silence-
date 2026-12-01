@@ -16,8 +16,11 @@ jobs:
       - name: Run core tests
         run: dotnet test tests/Libation.Mobile.Core.Tests/Libation.Mobile.Core.Tests.csproj -c Release
 
+  rust:
+    uses: ./.github/workflows/rust-core.yml
+
   build:
-    needs: test
+    needs: [test, rust]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -33,6 +36,24 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Fetch LibriSync Rust core for this ABI
+        uses: actions/download-artifact@v4
+        with:
+          name: rust-core-${{ matrix.abi }}
+          path: src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}
+      - name: Fetch ffmpeg-kit (LibriSync build) and its Java dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR=src/Libation.Mobile.Android/native-libs
+          mkdir -p "$DIR"
+          # Pinned to LibriSync commit 5772515; the hash makes a changed file fail the build.
+          curl -fsSL --retry 3 -o "$DIR/ffmpeg-kit.aar" \
+            "https://github.com/Promises/LibriSync/raw/577251537db6a38c45846f8051e864ae233ad103/build-assets/ffmpeg-kit.aar"
+          echo "a2b7dc670fe50cc8770d2e4b197e86bd13c3242ee46e285b87b16974d0baed75  $DIR/ffmpeg-kit.aar" | sha256sum -c -
+          BASE=https://repo1.maven.org/maven2/com/arthenica/smart-exception-java/0.1.1
+          curl -fsSL --retry 3 -o "$DIR/smart-exception-java.jar" "$BASE/smart-exception-java-0.1.1.jar"
+          echo "$(curl -fsSL "$BASE/smart-exception-java-0.1.1.jar.sha1" | cut -d' ' -f1)  $DIR/smart-exception-java.jar" | sha1sum -c -
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -76,6 +97,9 @@ jobs:
           apk=$(ls $out/*-Signed.apk)
           echo "APK: $apk"; stat -c '%s bytes' "$apk"
           unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u
+          unzip -l "$apk" | grep -q "lib/${{ matrix.abi }}/librust_core.so"
+          unzip -l "$apk" | grep -q "lib/${{ matrix.abi }}/libffmpegkit.so"
+          [ "$(unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u | wc -l)" = 1 ]
       - uses: actions/upload-artifact@v4
         with:
           name: lab-${{ matrix.name }}-signed-apk
