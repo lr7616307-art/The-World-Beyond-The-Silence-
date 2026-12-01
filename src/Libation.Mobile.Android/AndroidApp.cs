@@ -23,6 +23,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
     {
         StartupTrace.Mark("Application.OnCreate begin");
         base.OnCreate();
+        CrashLog.Install(FilesDir?.AbsolutePath ?? System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData));
 
         // Keep Android-only dependencies in the Android host. Sign-in and library sync run
         // on LibriSync's Rust core; the account lives in Android Keystore-encrypted storage.
@@ -46,6 +47,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         // If the user has not signed in, sync reports that sign-in is required.
         MainView.PlatformLibraryCatalogProviderFactory =
             () => new RustLibraryCatalogProvider(rustBridge, rustAccounts, rustDatabase, TimeProvider.System);
+        MainView.PlatformErrorReporter = CrashLog.Write;
         MainView.PlatformLocalAudioPlayerFactory = () => new AndroidLocalAudioPlayer();
 
         // Purchased titles: licence, download and unlock the way LibriSync does, with the

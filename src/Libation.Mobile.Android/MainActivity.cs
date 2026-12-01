@@ -17,7 +17,12 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         StartupTrace.Mark("MainActivity.OnCreate begin");
-        base.OnCreate(savedInstanceState);
+        try { base.OnCreate(savedInstanceState); }
+        catch (Exception exception)
+        {
+            CrashLog.Write("MainActivity.OnCreate", exception);
+            throw;
+        }
         StartupTrace.Mark("MainActivity.OnCreate end");
     }
 

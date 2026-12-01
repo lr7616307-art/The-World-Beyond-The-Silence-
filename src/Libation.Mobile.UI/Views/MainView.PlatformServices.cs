@@ -27,6 +27,9 @@ public partial class MainView
     /// <summary>Keeps the process alive while a download runs in the background.</summary>
     public static Func<IDownloadKeepAlive>? PlatformDownloadKeepAliveFactory { get; set; }
 
+    /// <summary>Receives errors the UI recovered from, so the platform can record them.</summary>
+    public static Action<string, Exception>? PlatformErrorReporter { get; set; }
+
     public static MainView CreatePlatformView()
     {
         var view = new MainView();

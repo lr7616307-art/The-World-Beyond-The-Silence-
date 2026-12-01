@@ -31,26 +31,41 @@ public partial class MainView : UserControl
         var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var repository = new JsonLibraryRepository(Path.Combine(dataDirectory, "library.json"));
         var queue = new JsonDownloadQueue(Path.Combine(dataDirectory, "download-queue.json"));
-        var provider = PlatformLibraryCatalogProviderFactory?.Invoke();
+        var provider = TryCreate(PlatformLibraryCatalogProviderFactory);
         var syncService = provider is null ? null : new LibrarySyncService(provider, repository);
         var syncStateStore = new JsonSyncStateStore(Path.Combine(dataDirectory, "library-sync-state.json"));
         var audioDirectory = Path.Combine(dataDirectory, "audiobooks");
         var coverDirectory = Path.Combine(dataDirectory, "covers");
         var audioImport = new LocalAudioImportService(audioDirectory);
         var fileImport = new AudiobookFileImportService(audioImport, coverDirectory);
-        var providerDownloader = PlatformProviderDownloaderFactory?.Invoke();
+
+        // Audible downloads are optional: if their platform pieces fail to start, the rest of the app still opens.
+        var providerDownloader = TryCreate(PlatformProviderDownloaderFactory);
         var providerDownloads = providerDownloader is null
             ? null
             : new ProviderDownloadRunner(queue, repository, providerDownloader, fileImport);
         _viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
             syncStateStore, PlatformWidevineDiagnosticFactory, fileImport,
-            providerDownloads, PlatformDownloadKeepAliveFactory?.Invoke());
-        _localAudioPlayer = PlatformLocalAudioPlayerFactory?.Invoke();
+            providerDownloads, TryCreate(PlatformDownloadKeepAliveFactory));
+        _localAudioPlayer = TryCreate(PlatformLocalAudioPlayerFactory);
         InitializeComponent();
         DataContext = _viewModel;
-        PlaybackSeekSlider.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, PlaybackSeekSliderPointerReleased);
+        // Look the slider up by name as well, in case the generated reference was not filled in.
+        (PlaybackSeekSlider ?? this.FindControl<Slider>("PlaybackSeekSlider"))
+            ?.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, PlaybackSeekSliderPointerReleased);
         Loaded += MainViewLoaded;
         Unloaded += MainViewUnloaded;
+    }
+
+    private static T? TryCreate<T>(Func<T>? factory) where T : class
+    {
+        if (factory is null) return null;
+        try { return factory(); }
+        catch (Exception exception)
+        {
+            PlatformErrorReporter?.Invoke("Creating " + typeof(T).Name, exception);
+            return null;
+        }
     }
 
     public MainView(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null)
@@ -404,7 +419,7 @@ public partial class MainView : UserControl
         _playbackProgressTimer.Stop();
         _playbackCheckpointTimer.Stop();
         _sleepTimer.Stop();
-        PlaybackSeekSlider.RemoveHandler(Avalonia.Input.InputElement.PointerReleasedEvent, PlaybackSeekSliderPointerReleased);
+        (PlaybackSeekSlider ?? this.FindControl<Slider>("PlaybackSeekSlider"))?.RemoveHandler(Avalonia.Input.InputElement.PointerReleasedEvent, PlaybackSeekSliderPointerReleased);
         _sleepTimer.Tick -= SleepTimerTick;
         _playbackProgressTimer.Tick -= PlaybackProgressTimerTick;
         _playbackCheckpointTimer.Tick -= PlaybackCheckpointTimerTick;
