@@ -16,23 +16,20 @@ internal sealed class AndroidRustNativeBridge : IRustNativeBridge
     private const string LibraryName = "librust_core.so";
     private const string ExportPrefix = "Java_expo_modules_rustbridge_ExpoRustBridgeModule_native";
 
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate IntPtr JniCall(IntPtr env, IntPtr javaClass, IntPtr parametersJson);
-
     private readonly Lazy<IntPtr> _library = new(
         () => NativeLibrary.Load(LibraryName), LazyThreadSafetyMode.ExecutionAndPublication);
-    private readonly ConcurrentDictionary<string, JniCall> _calls = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, IntPtr> _exports = new(StringComparer.Ordinal);
 
-    public string Invoke(string function, string parametersJson)
+    public unsafe string Invoke(string function, string parametersJson)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(function);
         ArgumentNullException.ThrowIfNull(parametersJson);
 
-        var call = _calls.GetOrAdd(function, name =>
-        {
-            var export = NativeLibrary.GetExport(_library.Value, ExportPrefix + name);
-            return Marshal.GetDelegateForFunctionPointer<JniCall>(export);
-        });
+        // Plain function pointers, with no delegate marshalling stubs that ahead-of-time
+        // compilation could strip. The exported signature is (JNIEnv*, jclass, jstring) -> jstring.
+        var export = _exports.GetOrAdd(function,
+            name => NativeLibrary.GetExport(_library.Value, ExportPrefix + name));
+        var call = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, IntPtr, IntPtr>)export;
 
         // The JNIEnv pointer belongs to the calling thread, so it is read here, on that thread.
         var env = global::Android.Runtime.JNIEnv.Handle;

@@ -12,6 +12,7 @@
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <!-- Precompile hot startup methods instead of JIT-compiling them on every cold start. -->
@@ -33,5 +34,15 @@
                           Condition="Exists('native-libs/arm64-v8a/librust_core.so')" />
     <AndroidNativeLibrary Include="native-libs/armeabi-v7a/librust_core.so" Abi="armeabi-v7a"
                           Condition="Exists('native-libs/armeabi-v7a/librust_core.so')" />
+  </ItemGroup>
+  <!-- ffmpeg-kit (the build LibriSync ships, LGPL-3) and the one Java library it needs. CI downloads
+       both into native-libs/ and checks their hashes; see .github/workflows/android.yml. Bind="false"
+       packs the Java classes and native libraries without generating C# bindings, because the app
+       calls them through JNI. -->
+  <ItemGroup>
+    <AndroidLibrary Include="native-libs/ffmpeg-kit.aar" Bind="false"
+                    Condition="Exists('native-libs/ffmpeg-kit.aar')" />
+    <AndroidLibrary Include="native-libs/smart-exception-java.jar" Bind="false"
+                    Condition="Exists('native-libs/smart-exception-java.jar')" />
   </ItemGroup>
 </Project>

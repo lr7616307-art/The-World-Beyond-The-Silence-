@@ -16,7 +16,11 @@ public interface IRustNativeBridge
     string Invoke(string function, string parametersJson);
 }
 
-public sealed class RustBridgeException(string message) : Exception(message);
+public sealed class RustBridgeException(string message, string? errorCode = null) : Exception(message)
+{
+    /// <summary>Stable machine-readable code from the Rust core, for example "license_throttled".</summary>
+    public string? ErrorCode { get; } = errorCode;
+}
 
 public static class RustBridgeExtensions
 {
@@ -58,8 +62,13 @@ public static class RustResponse
                       && error.ValueKind == JsonValueKind.String
             ? error.GetString()
             : null;
+        var code = root.ValueKind == JsonValueKind.Object
+                   && root.TryGetProperty("error_code", out var errorCode)
+                   && errorCode.ValueKind == JsonValueKind.String
+            ? errorCode.GetString()
+            : null;
         throw new RustBridgeException(string.IsNullOrWhiteSpace(message)
             ? "The Rust core returned an error without a message."
-            : message);
+            : message, code);
     }
 }
