@@ -186,8 +186,8 @@ public sealed class AudiobookDownloaderTests : IDisposable
         Assert.Equal(Path.Combine(_folder, "B0ABCDEF12.m4b"), result.FilePath);
         Assert.True(File.Exists(result.FilePath));
         Assert.False(File.Exists(Path.Combine(_folder, "B0ABCDEF12.aaxc")));
-        Assert.Equal(["GetDownloadLicense", "InitDatabase", "ListDownloadTasks", "EnqueueDownload", "StartPendingDownloads",
-                "GetDownloadTask", "CancelDownload"],
+        Assert.Equal(["GetDownloadLicense", "InitDatabase", "ListDownloadTasks", "CancelDownload", "EnqueueDownload",
+                "StartPendingDownloads", "GetDownloadTask"],
             bridge.Calls.Distinct().ToArray());
         // The earlier attempt's task and this one are both removed from Rust's download table.
         Assert.Contains("old-task", bridge.CancelledTaskIds);
