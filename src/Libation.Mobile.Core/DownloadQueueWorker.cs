@@ -61,14 +61,20 @@ public sealed class DownloadQueueWorker
     private readonly AudioFileDownloader _downloader;
     private readonly IAuthorizedAudioDownloadSource _source;
     private readonly IAudioDownloadCompletionHandler? _completionHandler;
+    private readonly IDirectAudiobookFetcher? _directFetcher;
+    private readonly Func<AudibleDownloadQuality>? _quality;
     private readonly SemaphoreSlim _runGate = new(1, 1);
 
     public DownloadQueueWorker(
         IDownloadQueue queue,
         AudioFileDownloader downloader,
         IAuthorizedAudioDownloadSource source,
-        IAudioDownloadCompletionHandler? completionHandler = null)
+        IAudioDownloadCompletionHandler? completionHandler = null,
+        IDirectAudiobookFetcher? directFetcher = null,
+        Func<AudibleDownloadQuality>? quality = null)
     {
+        _directFetcher = directFetcher;
+        _quality = quality;
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _downloader = downloader ?? throw new ArgumentNullException(nameof(downloader));
         _source = source ?? throw new ArgumentNullException(nameof(source));
@@ -120,8 +126,24 @@ public sealed class DownloadQueueWorker
 
             AuthorizedAudioDownload? target = null;
             QueueProgressReporter? transferProgress = null;
+            string? directPath = null;
             try
             {
+                if (_directFetcher is not null && _directFetcher.CanHandle(item))
+                {
+                    var directProgress = new DirectProgress(_queue, item.AudiobookId, progress);
+                    directPath = await _directFetcher.FetchAsync(
+                        item, _quality?.Invoke() ?? AudibleDownloadQuality.High,
+                        directProgress, cancellationToken);
+                    await directProgress.FlushAsync();
+                    if (_completionHandler is not null)
+                        await _completionHandler.PublishAsync(item, directPath, cancellationToken);
+                    await _queue.UpdateStatusAsync(
+                        item.AudiobookId, DownloadStatus.Completed,
+                        cancellationToken: cancellationToken);
+                    return true;
+                }
+
                 // Some Audible API adapters cannot pass a CancellationToken to the
                 // underlying licence request. Race the await against cancellation so
                 // Pause responds immediately even when provider resolution is pending.
@@ -189,6 +211,8 @@ public sealed class DownloadQueueWorker
                 // Do not retain staging copies after publication or a failed attempt.
                 if (_completionHandler is not null && target is not null)
                     TryDeleteStagingFile(target.DestinationPath);
+                if (_completionHandler is not null && directPath is not null)
+                    TryDeleteStagingFile(directPath);
             }
         }
         finally
@@ -206,6 +230,33 @@ public sealed class DownloadQueueWorker
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+    }
+
+    private sealed class DirectProgress(
+        IDownloadQueue queue,
+        string audiobookId,
+        IProgress<DownloadQueueProgress>? progress) : IProgress<DownloadQueueProgress>
+    {
+        private DownloadQueueProgress? _last;
+        private DateTimeOffset _lastPersisted = DateTimeOffset.MinValue;
+
+        public void Report(DownloadQueueProgress value)
+        {
+            _last = value;
+            progress?.Report(value);
+            var now = DateTimeOffset.UtcNow;
+            if (now - _lastPersisted < TimeSpan.FromSeconds(1)) return;
+            _lastPersisted = now;
+            _ = Persist(value);
+        }
+
+        public Task FlushAsync() => _last is { } v ? Persist(v) : Task.CompletedTask;
+
+        private async Task Persist(DownloadQueueProgress v)
+        {
+            try { await queue.UpdateProgressAsync(audiobookId, v.BytesReceived, v.TotalBytes, CancellationToken.None); }
+            catch (Exception) { /* A progress checkpoint must never fail the download. */ }
+        }
     }
 
     private sealed class QueueProgressReporter(
@@ -298,6 +349,7 @@ public sealed class DownloadQueueWorker
 
     private static string GetSafeFailureMessage(Exception exception) => exception switch
     {
+        DownloadFailureException => exception.Message,
         HttpRequestException => "The download request failed. Check your connection and retry.",
         InvalidDataException => "The downloaded audio failed validation.",
         UnauthorizedAccessException => "The app cannot write to the selected download location.",

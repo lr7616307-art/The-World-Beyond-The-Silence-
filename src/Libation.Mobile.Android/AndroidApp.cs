@@ -5,6 +5,7 @@ using Avalonia.Android;
 using Dinah.Core;
 using Libation.Mobile.Audible;
 using Libation.Mobile.Core;
+using Libation.Mobile.Rust;
 using Libation.Mobile.UI;
 using Libation.Mobile.UI.Views;
 using Libation.Mobile.UI.ViewModels;
@@ -99,6 +100,22 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
                 snapshots, audibleDownloadDirectory, quality, cancellationToken);
             return (IAuthorizedAudioDownloadSource?)source;
         };
+        // Downloads use the LibriSync pipeline: licence, download, unlock with ffmpeg, validate.
+        // It reads the identity saved at sign-in; the queue, notifications and folder
+        // publishing stay exactly as they were.
+        var rustBridge = new AndroidRustNativeBridge();
+        var libriSyncDownloader = new RustAudiobookDownloader(
+            rustBridge,
+            new RustAccountStore(secrets),
+            new AndroidFfmpegRunner(),
+            Path.Combine(global::System.Environment.GetFolderPath(
+                global::System.Environment.SpecialFolder.LocalApplicationData), "librisync-downloads.db"),
+            Path.Combine(global::System.Environment.GetFolderPath(
+                global::System.Environment.SpecialFolder.LocalApplicationData), "librisync-staging"),
+            TimeProvider.System,
+            accountSource: new SavedIdentityRustAccountSource(snapshots, tokenRefresher, rustBridge));
+        var libriSyncFetcher = new LibriSyncDirectFetcher(libriSyncDownloader);
+        MainView.PlatformDirectAudiobookFetcherFactory = () => libriSyncFetcher;
         MainView.PlatformWidevinePlaybackCoordinatorFactory = async cancellationToken =>
         {
             var savedIdentity = await snapshots.LoadAsync(cancellationToken);

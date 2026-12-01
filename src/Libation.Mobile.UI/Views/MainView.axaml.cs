@@ -80,7 +80,9 @@ public partial class MainView : UserControl
             queue,
             new AudioFileDownloader(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }),
             routedDownloadSource,
-            downloadPublisher);
+            downloadPublisher,
+            PlatformDirectAudiobookFetcherFactory?.Invoke(),
+            () => _viewModel.CurrentDownloadSettings.AudibleQuality);
         _localAudioPlayer = PlatformLocalAudioPlayerFactory?.Invoke();
         InitializeComponent();
         DataContext = _viewModel;
@@ -1417,9 +1419,9 @@ public partial class MainView : UserControl
 
             case DownloadStatus.Completed:
                 _viewModel.ReportAudioStatus(
-                    "Audible granted an unprotected audio file rather than a protected backup. It was saved as an ordinary local audio file.");
+                    "Download finished: the audiobook was unlocked and saved as an ordinary M4B file you can play in VØRATH.");
                 _viewModel.ReportDownloadSettingsStatus(
-                    "Audible supplied unprotected audio. No protected backup was created.");
+                    "Audiobook downloaded and ready to play.");
                 break;
 
             case DownloadStatus.Failed:

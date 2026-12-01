@@ -18,7 +18,8 @@ public sealed partial class RustAudiobookDownloader(
     string workDirectory,
     TimeProvider clock,
     HttpClient? coverClient = null,
-    TimeSpan? pollInterval = null)
+    TimeSpan? pollInterval = null,
+    IRustAccountSource? accountSource = null)
 {
     // Audiobooks are far larger than this; a smaller file is an empty or error response.
     private const long MinimumEncryptedBytes = 64 * 1024;
@@ -126,6 +127,9 @@ public sealed partial class RustAudiobookDownloader(
 
     private async Task<JsonObject> LoadFreshAccountAsync(CancellationToken cancellationToken)
     {
+        if (accountSource is not null)
+            return await accountSource.LoadFreshAsync(cancellationToken).ConfigureAwait(false);
+
         var account = await accounts.LoadAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException("No saved Audible identity was found. Sign in to Audible first.");
         return RustTokenRefresher.NeedsRefresh(account, clock)

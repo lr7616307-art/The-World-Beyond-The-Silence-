@@ -65,6 +65,9 @@ public partial class MainView
     /// <summary>Creates an on-demand provider metadata reader for book details.</summary>
     public static Func<IAudiobookDetailsProvider>? PlatformAudiobookDetailsProviderFactory { get; set; }
 
+    /// <summary>Optional pipeline that fetches a finished, unlocked file for Audible titles.</summary>
+    public static Func<IDirectAudiobookFetcher?>? PlatformDirectAudiobookFetcherFactory { get; set; }
+
     /// <summary>Creates an authorized Audible media source from the saved account identity.</summary>
     public static Func<AudibleDownloadQuality, CancellationToken, Task<IAuthorizedAudioDownloadSource?>>? PlatformAudibleDownloadSourceFactory { get; set; }
 
