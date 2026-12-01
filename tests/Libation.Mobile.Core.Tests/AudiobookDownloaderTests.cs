@@ -121,9 +121,9 @@ public sealed class AudiobookDownloaderTests : IDisposable
     [Fact]
     public void ParseLicense_ReadsAaxcLicense()
     {
-        var license = RustAudiobookDownloader.ParseLicense(Json($$"""
+        var license = RustAudiobookDownloader.ParseLicense(Json($$$"""
             {"download_url":"https://cdn.audible.com/x","total_bytes":123,"file_type":"AAXC","file_extension":"aaxc",
-             "aaxc_key":"{{Key}}","aaxc_iv":"{{Iv}}","request_headers":{"User-Agent":"Audible"}}
+             "aaxc_key":"{{{Key}}}","aaxc_iv":"{{{Iv}}}","request_headers":{"User-Agent":"Audible"}}
             """));
         Assert.Equal("aaxc", license.FileType);
         Assert.Equal(123, license.TotalBytes);
@@ -334,9 +334,9 @@ public sealed class AudiobookDownloaderTests : IDisposable
                 case "GetDownloadLicense":
                     if (LicenseErrorCode is not null)
                         return $$"""{"success":false,"error":"nope","error_code":"{{LicenseErrorCode}}"}""";
-                    return $$"""
-                        {"success":true,"data":{"download_url":"https://cdn.audible.com/book","total_bytes":{{FileBytes}},
-                        "file_type":"{{FileType}}","file_extension":"{{Extension}}","aaxc_key":"{{Key}}","aaxc_iv":"{{Iv}}"}}
+                    return $$$"""
+                        {"success":true,"data":{"download_url":"https://cdn.audible.com/book","total_bytes":{{{FileBytes}}},
+                        "file_type":"{{{FileType}}}","file_extension":"{{{Extension}}}","aaxc_key":"{{{Key}}}","aaxc_iv":"{{{Iv}}}"}}
                         """;
                 case "InitDatabase":
                 case "StartPendingDownloads":
@@ -347,7 +347,7 @@ public sealed class AudiobookDownloaderTests : IDisposable
                     return """{"success":true,"data":{"task_id":"task-1"}}""";
                 case "GetDownloadTask":
                     if (FinalStatus == "completed") File.WriteAllBytes(_downloadPath, new byte[FileBytes]);
-                    return $$"""{"success":true,"data":{"status":"{{FinalStatus}}","bytes_downloaded":{{FileBytes / 2}},"total_bytes":{{FileBytes}}}}""";
+                    return $$$"""{"success":true,"data":{"status":"{{{FinalStatus}}}","bytes_downloaded":{{{FileBytes / 2}}},"total_bytes":{{{FileBytes}}} }}""";
                 default:
                     return """{"success":false,"error":"unexpected call"}""";
             }
