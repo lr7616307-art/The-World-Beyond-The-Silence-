@@ -309,7 +309,7 @@ public sealed partial class RustAudiobookDownloader(
         }
 
         if (!result.Succeeded || !File.Exists(outputPath))
-            throw new InvalidDataException("The audiobook could not be unlocked. The download may be corrupt.");
+            throw new InvalidDataException($"The audiobook could not be unlocked (ffmpeg code {result.ExitCode}). The download may be corrupt.");
         progress?.Report(new AudiobookDownloadProgress(DownloadStage.Decrypting, 100));
     }
 

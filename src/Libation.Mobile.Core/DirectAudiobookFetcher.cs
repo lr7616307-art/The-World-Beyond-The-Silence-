@@ -19,3 +19,24 @@ public interface IDirectAudiobookFetcher
 /// <summary>A failure whose message is already safe to store and show to the user.</summary>
 public class DownloadFailureException(string message, Exception? inner = null)
     : Exception(message, inner);
+
+/// <summary>Builds short failure text that names the stage and error type but never secrets.</summary>
+public static partial class DownloadDiagnostics
+{
+    public static string Describe(string stage, Exception exception)
+    {
+        var detail = exception.Message ?? string.Empty;
+        detail = UrlPattern().Replace(detail, "<url>");
+        detail = HexPattern().Replace(detail, "<hex>");
+        detail = detail.Replace('\n', ' ').Replace('\r', ' ').Trim();
+        if (detail.Length > 140) detail = detail[..140];
+        var text = $"{stage} failed ({exception.GetType().Name}";
+        return detail.Length == 0 ? text + ")." : $"{text}: {detail}).";
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"https?://\S+")]
+    private static partial System.Text.RegularExpressions.Regex UrlPattern();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"[0-9a-fA-F]{16,}")]
+    private static partial System.Text.RegularExpressions.Regex HexPattern();
+}

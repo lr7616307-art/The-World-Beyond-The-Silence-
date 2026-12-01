@@ -24,8 +24,10 @@ public sealed class LibriSyncDirectFetcher(RustAudiobookDownloader downloader) :
             new AudiobookMetadata(asin, string.IsNullOrWhiteSpace(item.DisplayTitle) ? asin : item.DisplayTitle),
             quality == AudibleDownloadQuality.Normal ? "Normal" : "High");
 
-        var relay = new Progress<AudiobookDownloadProgress>(p =>
+        var stage = DownloadStage.Licensing;
+        var relay = new SyncProgress<AudiobookDownloadProgress>(p =>
         {
+            stage = p.Stage;
             // Unlocking and checking have no byte counts; show them as nearly done.
             var (received, total) = p.Stage switch
             {
@@ -45,9 +47,23 @@ public sealed class LibriSyncDirectFetcher(RustAudiobookDownloader downloader) :
         {
             throw new DownloadFailureException(exception.Message, exception);
         }
-        catch (RustBridgeException exception)
+        catch (DownloadFailureException) { throw; }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception exception)
         {
-            throw new DownloadFailureException("The download engine reported an error. Please retry.", exception);
+            var name = stage switch
+            {
+                DownloadStage.Licensing => "Getting the licence",
+                DownloadStage.Downloading => "Downloading",
+                DownloadStage.Decrypting => "Unlocking the audiobook",
+                _ => "Checking the audiobook"
+            };
+            throw new DownloadFailureException(DownloadDiagnostics.Describe(name, exception), exception);
         }
+    }
+
+    private sealed class SyncProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
     }
 }

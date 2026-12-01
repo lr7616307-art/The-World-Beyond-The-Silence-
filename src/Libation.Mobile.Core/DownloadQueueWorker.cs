@@ -137,7 +137,14 @@ public sealed class DownloadQueueWorker
                         directProgress, cancellationToken);
                     await directProgress.FlushAsync();
                     if (_completionHandler is not null)
-                        await _completionHandler.PublishAsync(item, directPath, cancellationToken);
+                    {
+                        try { await _completionHandler.PublishAsync(item, directPath, cancellationToken); }
+                        catch (Exception publishException) when (publishException is not OperationCanceledException)
+                        {
+                            throw new DownloadFailureException(
+                                DownloadDiagnostics.Describe("Saving to your folder", publishException), publishException);
+                        }
+                    }
                     await _queue.UpdateStatusAsync(
                         item.AudiobookId, DownloadStatus.Completed,
                         cancellationToken: cancellationToken);
