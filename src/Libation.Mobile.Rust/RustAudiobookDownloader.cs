@@ -54,7 +54,9 @@ public sealed partial class RustAudiobookDownloader(
             if (license.IsPlainAudio)
             {
                 // Podcast-style MP3 downloads carry no DRM, so there is nothing to unlock.
-                File.Move(encryptedPath, outputPath, overwrite: true);
+                // The download already has the final name, so there is nothing to move.
+                if (!string.Equals(encryptedPath, outputPath, StringComparison.Ordinal))
+                    File.Move(encryptedPath, outputPath, overwrite: true);
             }
             else
             {
