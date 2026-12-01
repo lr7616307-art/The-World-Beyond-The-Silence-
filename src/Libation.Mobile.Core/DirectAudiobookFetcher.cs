@@ -17,5 +17,5 @@ public interface IDirectAudiobookFetcher
 }
 
 /// <summary>A failure whose message is already safe to store and show to the user.</summary>
-public sealed class DownloadFailureException(string message, Exception? inner = null)
+public class DownloadFailureException(string message, Exception? inner = null)
     : Exception(message, inner);
