@@ -76,6 +76,30 @@ public sealed class LocalAudioImportService
         }
     }
 
+    /// <summary>
+    /// Moves a finished audio file made by the app itself (for example a downloaded and unlocked
+    /// audiobook) into managed storage under the same name an import would use.
+    /// </summary>
+    public string AdoptFile(string audiobookId, string sourcePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+
+        var extension = Path.GetExtension(sourcePath);
+        if (!SupportedExtensions.Contains(extension))
+            throw new NotSupportedException("The audio format is not supported.");
+        var info = new FileInfo(sourcePath);
+        if (!info.Exists || info.Length == 0) throw new InvalidDataException("The audio file is empty.");
+        if (info.Length > _maximumFileBytes)
+            throw new InvalidDataException($"Audio file exceeds the {_maximumFileBytes} byte import limit.");
+
+        Directory.CreateDirectory(_storageDirectory);
+        var idHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(audiobookId))).ToLowerInvariant();
+        var destination = Path.Combine(_storageDirectory, idHash + extension.ToLowerInvariant());
+        File.Move(sourcePath, destination, overwrite: true);
+        return destination;
+    }
+
     public static bool IsSupportedFileName(string? fileName)
         => !string.IsNullOrWhiteSpace(fileName)
            && SupportedExtensions.Contains(Path.GetExtension(fileName));

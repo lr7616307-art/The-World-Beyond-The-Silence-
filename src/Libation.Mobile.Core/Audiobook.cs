@@ -46,17 +46,20 @@ public sealed record Audiobook(
     [JsonIgnore]
     public bool IsSelectedForBulkAction { get; init; }
 
-    /// <summary>Provider catalogue entries currently have no verified full-audiobook download source.</summary>
+    /// <summary>Entries synced from the Audible account; they can be downloaded once, then play locally.</summary>
     [JsonIgnore]
     public bool IsProviderCatalogueEntry => Id.StartsWith("provider:", StringComparison.Ordinal);
 
     [JsonIgnore]
-    public bool CanQueueDownload => !IsProviderCatalogueEntry;
+    public bool CanQueueDownload => !HasLocalAudio;
 
     [JsonIgnore]
-    public string DownloadActionLabel => IsProviderCatalogueEntry
-        ? "Audible download unavailable"
-        : "Add to queue";
+    public bool HasLocalAudio => !string.IsNullOrWhiteSpace(AudioFilePath);
+
+    [JsonIgnore]
+    public string DownloadActionLabel => !IsProviderCatalogueEntry
+        ? "Add to queue"
+        : HasLocalAudio ? "Downloaded" : "Download";
 
     [JsonIgnore]
     public bool CanDelete => !string.Equals(Status, "Demo", StringComparison.Ordinal);

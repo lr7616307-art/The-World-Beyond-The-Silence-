@@ -11,6 +11,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
 {
     private readonly ILibraryRepository _repository;
     private readonly IDownloadQueue _downloadQueue;
+    private readonly ProviderDownloadRunner? _providerDownloads;
+    private readonly IDownloadKeepAlive? _downloadKeepAlive;
+    private CancellationTokenSource? _providerDownloadCancellation;
+    private int _providerDownloadsRunning;
+    private string _downloadStatusMessage = string.Empty;
     private readonly LocalAudioImportService? _audioImportService;
     private readonly CoverArtImportService? _coverArtImportService;
     private readonly AudiobookFileImportService? _audiobookFileImportService;
@@ -176,7 +181,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
     public void OpenBookDetails(string audiobookId)
     {
-        _detailBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId && !book.Id.StartsWith("provider:", StringComparison.Ordinal));
+        _detailBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId && (!book.Id.StartsWith("provider:", StringComparison.Ordinal) || book.HasLocalAudio));
         if (_detailBook is null) return;
         _isBookDetailsVisible = true;
         _isBookMenuVisible = false;
@@ -250,7 +255,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string MenuBookStatusColor => MenuBookStatus switch { "Finished" => "#2EAD65", "In progress" => "#E34B4B", _ => "#E69A21" };
     public void OpenBookMenu(string audiobookId)
     {
-        _menuBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId && !book.Id.StartsWith("provider:", StringComparison.Ordinal));
+        _menuBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId && (!book.Id.StartsWith("provider:", StringComparison.Ordinal) || book.HasLocalAudio));
         _isBookMenuVisible = _menuBook is not null;
         OnPropertyChanged(nameof(MenuBook));
         OnPropertyChanged(nameof(IsBookMenuVisible));
@@ -396,8 +401,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
         SelectedBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
     }
 
-    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null)
+    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, ProviderDownloadRunner? providerDownloads = null, IDownloadKeepAlive? downloadKeepAlive = null)
     {
+        _providerDownloads = providerDownloads;
+        _downloadKeepAlive = downloadKeepAlive;
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _downloadQueue = downloadQueue ?? throw new ArgumentNullException(nameof(downloadQueue));
         _syncService = syncService;
@@ -853,13 +860,136 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         if (audiobookId.StartsWith("provider:", StringComparison.Ordinal))
         {
-            ErrorMessage = "Direct Audible downloads are not supported yet. Use the official Audible app for protected titles.";
+            await EnqueueProviderDownloadAsync(audiobookId, cancellationToken);
             return;
         }
 
         try { await _downloadQueue.EnqueueAsync(audiobookId, cancellationToken); await ReloadQueueAsync(cancellationToken); ErrorMessage = string.Empty; }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception) { ErrorMessage = "Could not update the local download queue."; }
+    }
+
+    /// <summary>Progress line for the Audible download currently running, or empty.</summary>
+    public string DownloadStatusMessage
+    {
+        get => _downloadStatusMessage;
+        private set
+        {
+            if (_downloadStatusMessage == value) return;
+            _downloadStatusMessage = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasDownloadStatus));
+        }
+    }
+    public bool HasDownloadStatus => !string.IsNullOrWhiteSpace(_downloadStatusMessage);
+    public bool IsDownloadingFromAudible => _providerDownloadCancellation is not null;
+
+    private async Task EnqueueProviderDownloadAsync(string audiobookId, CancellationToken cancellationToken)
+    {
+        if (_providerDownloads is null)
+        {
+            ErrorMessage = "Direct Audible downloads are not available in this build.";
+            DownloadStatusMessage = ErrorMessage;
+            return;
+        }
+
+        var book = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
+        if (book is null) { DownloadStatusMessage = "This title is not in your library. Sync and try again."; return; }
+        if (book.HasLocalAudio) { DownloadStatusMessage = $"{book.Title} is already downloaded."; return; }
+
+        try
+        {
+            // A finished item stays "Completed" in the queue even if its audio was deleted since.
+            var existing = (await _downloadQueue.GetItemsAsync(cancellationToken)).FirstOrDefault(x => x.AudiobookId == audiobookId);
+            if (existing?.Status == DownloadStatus.Completed)
+                await _downloadQueue.RemoveAsync(audiobookId, cancellationToken);
+            await _downloadQueue.EnqueueAsync(audiobookId, cancellationToken);
+            await ReloadQueueAsync(cancellationToken);
+            ErrorMessage = string.Empty;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception) { ErrorMessage = "Could not update the local download queue."; return; }
+
+        DownloadStatusMessage = $"Queued: {book.Title}";
+        _ = RunProviderDownloadsAsync();
+    }
+
+    /// <summary>Stops the running Audible download and takes that title off the queue.</summary>
+    public void CancelProviderDownload() => _providerDownloadCancellation?.Cancel();
+
+    /// <summary>
+    /// Works through queued Audible titles one at a time. Only one loop runs at once; callers that
+    /// arrive while it is running simply add to the queue it is already draining.
+    /// </summary>
+    public async Task RunProviderDownloadsAsync()
+    {
+        if (_providerDownloads is null) return;
+        if (Interlocked.Exchange(ref _providerDownloadsRunning, 1) == 1) return;
+
+        using var keepAlive = _downloadKeepAlive?.Begin();
+        try
+        {
+            await _providerDownloads.RecoverInterruptedAsync();
+            while (true)
+            {
+                using var cancellation = new CancellationTokenSource();
+                _providerDownloadCancellation = cancellation;
+                OnPropertyChanged(nameof(IsDownloadingFromAudible));
+                string? currentId = null;
+                var progress = new Progress<ProviderDownloadReport>(report =>
+                {
+                    currentId = report.AudiobookId;
+                    var percent = report.Percentage is { } p ? $" {Math.Round(p):0}%" : string.Empty;
+                    DownloadStatusMessage = $"{report.Title}: {report.Message}{percent}";
+                    _downloadKeepAlive?.Update(report.Title, report.Message, report.Percentage);
+                });
+
+                bool ranOne;
+                try { ranOne = await _providerDownloads.ProcessNextAsync(progress, cancellation.Token); }
+                catch (OperationCanceledException)
+                {
+                    // The user cancelled: drop the title rather than leave it waiting in the queue.
+                    if (currentId is not null)
+                        try { await _downloadQueue.RemoveAsync(currentId); } catch (Exception) { }
+                    DownloadStatusMessage = "Download cancelled.";
+                    await ReloadQueueAsync(CancellationToken.None);
+                    continue;
+                }
+                finally
+                {
+                    _providerDownloadCancellation = null;
+                    OnPropertyChanged(nameof(IsDownloadingFromAudible));
+                }
+
+                if (!ranOne) break;
+                await RefreshAfterProviderDownloadAsync();
+            }
+        }
+        catch (Exception)
+        {
+            DownloadStatusMessage = "Downloads stopped unexpectedly. Tap Download to try again.";
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _providerDownloadsRunning, 0);
+            await ReloadQueueAsync(CancellationToken.None);
+        }
+    }
+
+    private async Task RefreshAfterProviderDownloadAsync()
+    {
+        _allBooks = await _repository.GetBooksAsync();
+        ApplyFilter(_allBooks);
+        RefreshAudibleBooks(_allBooks);
+        await ReloadQueueAsync(CancellationToken.None);
+        var last = QueueItems.Where(x => ProviderDownloadRunner.IsProvider(x.AudiobookId)).OrderByDescending(x => x.UpdatedAtUtc).FirstOrDefault();
+        var title = last is null ? null : _allBooks.FirstOrDefault(x => x.Id == last.AudiobookId)?.Title;
+        DownloadStatusMessage = last?.Status switch
+        {
+            DownloadStatus.Completed => $"Downloaded: {title}",
+            DownloadStatus.Failed => $"{title}: {last.ErrorMessage}",
+            _ => string.Empty
+        };
     }
 
     public Task RetryFailedAsync(string audiobookId, CancellationToken cancellationToken = default) => EnqueueAsync(audiobookId, cancellationToken);

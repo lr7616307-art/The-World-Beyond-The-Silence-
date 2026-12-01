@@ -186,8 +186,12 @@ public sealed class AudiobookDownloaderTests : IDisposable
         Assert.Equal(Path.Combine(_folder, "B0ABCDEF12.m4b"), result.FilePath);
         Assert.True(File.Exists(result.FilePath));
         Assert.False(File.Exists(Path.Combine(_folder, "B0ABCDEF12.aaxc")));
-        Assert.Equal(["GetDownloadLicense", "InitDatabase", "EnqueueDownload", "StartPendingDownloads", "GetDownloadTask"],
+        Assert.Equal(["GetDownloadLicense", "InitDatabase", "ListDownloadTasks", "EnqueueDownload", "StartPendingDownloads",
+                "GetDownloadTask", "CancelDownload"],
             bridge.Calls.Distinct().ToArray());
+        // The earlier attempt's task and this one are both removed from Rust's download table.
+        Assert.Contains("old-task", bridge.CancelledTaskIds);
+        Assert.Contains("task-1", bridge.CancelledTaskIds);
         Assert.Equal(2, ffmpeg.Runs.Count);
         Assert.Contains("-audible_key", ffmpeg.Runs[0]);
         Assert.Equal("null", ffmpeg.Runs[1][ffmpeg.Runs[1].ToList().IndexOf("-f") + 1]);
@@ -319,6 +323,7 @@ public sealed class AudiobookDownloaderTests : IDisposable
         private readonly List<string> _calls = [];
         private string _downloadPath = "";
         public string[] Calls { get { lock (_gate) return _calls.ToArray(); } }
+        public List<string> CancelledTaskIds { get; } = [];
         public string? LicenseErrorCode { get; init; }
         public string FinalStatus { get; init; } = "completed";
         public int FileBytes { get; init; } = 200 * 1024;
@@ -338,9 +343,13 @@ public sealed class AudiobookDownloaderTests : IDisposable
                         {"success":true,"data":{"download_url":"https://cdn.audible.com/book","total_bytes":{{{FileBytes}}},
                         "file_type":"{{{FileType}}}","file_extension":"{{{Extension}}}","aaxc_key":"{{{Key}}}","aaxc_iv":"{{{Iv}}}"}}
                         """;
+                case "ListDownloadTasks":
+                    // One stale task for the same book from an earlier attempt.
+                    return """{"success":true,"data":{"tasks":[{"task_id":"old-task","asin":"B0ABCDEF12","status":"queued"}]}}""";
                 case "InitDatabase":
                 case "StartPendingDownloads":
                 case "CancelDownload":
+                    if (function == "CancelDownload") CancelledTaskIds.Add(p!["task_id"]!.GetValue<string>());
                     return """{"success":true,"data":{}}""";
                 case "EnqueueDownload":
                     _downloadPath = p!["download_path"]!.GetValue<string>();

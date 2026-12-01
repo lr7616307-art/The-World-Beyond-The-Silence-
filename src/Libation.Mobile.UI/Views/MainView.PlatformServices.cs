@@ -21,6 +21,12 @@ public partial class MainView
     /// <summary>Creates the platform audio player before the shared view is shown.</summary>
     public static Func<ILocalAudioPlayer>? PlatformLocalAudioPlayerFactory { get; set; }
 
+    /// <summary>Creates the downloader for purchased Audible titles (licence, download, unlock).</summary>
+    public static Func<IProviderAudiobookDownloader>? PlatformProviderDownloaderFactory { get; set; }
+
+    /// <summary>Keeps the process alive while a download runs in the background.</summary>
+    public static Func<IDownloadKeepAlive>? PlatformDownloadKeepAliveFactory { get; set; }
+
     public static MainView CreatePlatformView()
     {
         var view = new MainView();

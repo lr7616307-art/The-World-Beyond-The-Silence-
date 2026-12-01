@@ -47,6 +47,15 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         MainView.PlatformLibraryCatalogProviderFactory =
             () => new RustLibraryCatalogProvider(rustBridge, rustAccounts, rustDatabase, TimeProvider.System);
         MainView.PlatformLocalAudioPlayerFactory = () => new AndroidLocalAudioPlayer();
+
+        // Purchased titles: licence, download and unlock the way LibriSync does, with the
+        // downloads kept alive by a foreground service when the app is in the background.
+        MainView.PlatformProviderDownloaderFactory = () =>
+            new ProviderAudiobookDownloader(new RustAudiobookDownloader(
+                rustBridge, rustAccounts, new AndroidFfmpegRunner(), rustDatabase,
+                Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "downloads"),
+                TimeProvider.System));
+        MainView.PlatformDownloadKeepAliveFactory = () => new AndroidDownloadKeepAlive(this);
         MainView.PlatformWidevineDiagnosticFactory = () =>
         {
             var result = new AndroidWidevineCapabilityProbe().Probe();

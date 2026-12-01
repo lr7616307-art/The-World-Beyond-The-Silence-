@@ -384,13 +384,14 @@ public sealed class MainViewModelTests
         await vm.SyncLibraryAsync();
 
         var book = Assert.Single(vm.Books.Where(item => item.Id == "provider:audible-asin"));
-        Assert.False(book.CanQueueDownload);
-        Assert.Equal("Audible download unavailable", book.DownloadActionLabel);
+        Assert.True(book.CanQueueDownload);
+        Assert.Equal("Download", book.DownloadActionLabel);
 
+        // No download engine is attached in this test, so nothing may be queued.
         await vm.EnqueueAsync(book.Id);
 
         Assert.Empty(await queue.GetItemsAsync());
-        Assert.Contains("official Audible app", vm.ErrorMessage);
+        Assert.Contains("not available", vm.ErrorMessage);
     }
 
     [Fact]

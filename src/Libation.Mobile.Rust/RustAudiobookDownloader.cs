@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -46,9 +47,10 @@ public sealed partial class RustAudiobookDownloader(
         var coverPath = Path.Combine(workDirectory, $"{metadata.Asin}.cover.jpg");
         var progressPath = Path.Combine(workDirectory, $"{metadata.Asin}.progress");
 
+        var task = new StrongBox<string?>();
         try
         {
-            await DownloadEncryptedFileAsync(license, metadata, encryptedPath, progress, cancellationToken)
+            await DownloadEncryptedFileAsync(license, metadata, encryptedPath, task, progress, cancellationToken)
                 .ConfigureAwait(false);
 
             if (license.IsPlainAudio)
@@ -83,6 +85,42 @@ public sealed partial class RustAudiobookDownloader(
         {
             TryDelete(coverPath);
             TryDelete(progressPath);
+            // Rust keeps every task row (and its file) until told otherwise; cancelling removes both.
+            if (task.Value is { } taskId) await TryCancelTaskAsync(taskId).ConfigureAwait(false);
+        }
+    }
+
+    private async Task TryCancelTaskAsync(string taskId)
+    {
+        try
+        {
+            await bridge.CallAsync("CancelDownload", new JsonObject
+            {
+                ["db_path"] = databasePath,
+                ["task_id"] = taskId
+            }, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception) { /* Best effort: the row may already be gone. */ }
+    }
+
+    /// <summary>Removes leftovers from an earlier attempt so Rust cannot restart a stale transfer.</summary>
+    private async Task ClearStaleTasksAsync(string asin, CancellationToken cancellationToken)
+    {
+        JsonElement listing;
+        try
+        {
+            listing = await bridge.CallAsync("ListDownloadTasks", new JsonObject { ["db_path"] = databasePath },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (RustBridgeException) { return; }
+
+        if (!listing.TryGetProperty("tasks", out var tasks) || tasks.ValueKind != JsonValueKind.Array) return;
+        foreach (var task in tasks.EnumerateArray())
+        {
+            var sameBook = task.TryGetProperty("asin", out var a)
+                && string.Equals(a.GetString(), asin, StringComparison.OrdinalIgnoreCase);
+            if (sameBook && task.TryGetProperty("task_id", out var id) && id.GetString() is { } taskId)
+                await TryCancelTaskAsync(taskId).ConfigureAwait(false);
         }
     }
 
@@ -165,11 +203,13 @@ public sealed partial class RustAudiobookDownloader(
         AudiobookLicense license,
         AudiobookMetadata metadata,
         string encryptedPath,
+        StrongBox<string?> taskHolder,
         IProgress<AudiobookDownloadProgress>? progress,
         CancellationToken cancellationToken)
     {
         await bridge.CallAsync("InitDatabase", new JsonObject { ["db_path"] = databasePath }, cancellationToken)
             .ConfigureAwait(false);
+        await ClearStaleTasksAsync(metadata.Asin, cancellationToken).ConfigureAwait(false);
 
         var headers = new JsonObject();
         foreach (var (name, value) in license.RequestHeaders) headers[name] = value;
@@ -189,8 +229,8 @@ public sealed partial class RustAudiobookDownloader(
 
         var taskId = enqueued.GetProperty("task_id").GetString()
             ?? throw new InvalidOperationException("The download manager returned no task id.");
+        taskHolder.Value = taskId;
 
-        try
         {
             await bridge.CallAsync("StartPendingDownloads", new JsonObject { ["db_path"] = databasePath },
                 cancellationToken).ConfigureAwait(false);
@@ -232,20 +272,6 @@ public sealed partial class RustAudiobookDownloader(
                         break;
                 }
             }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // Stop Rust fetching in the background after the caller gave up.
-            try
-            {
-                await bridge.CallAsync("CancelDownload", new JsonObject
-                {
-                    ["db_path"] = databasePath,
-                    ["task_id"] = taskId
-                }, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception) { /* Best effort. */ }
-            throw;
         }
     }
 

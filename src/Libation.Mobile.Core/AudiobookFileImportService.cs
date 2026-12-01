@@ -32,9 +32,24 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
         CancellationToken cancellationToken = default)
     {
         var audioPath = await _audioImport.ImportAsync(audiobookId, fileName, source, cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
+        return await ReadImportedAsync(audiobookId, audioPath, Path.GetFileNameWithoutExtension(fileName), cancellationToken);
+    }
 
-        var fallbackTitle = Path.GetFileNameWithoutExtension(fileName);
+    /// <summary>Moves an app-made audio file into managed storage and reads its embedded metadata.</summary>
+    public async Task<AudiobookImportResult> ImportExistingFileAsync(
+        string audiobookId,
+        string sourcePath,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var audioPath = _audioImport.AdoptFile(audiobookId, sourcePath);
+        return await ReadImportedAsync(audiobookId, audioPath, Path.GetFileNameWithoutExtension(sourcePath), cancellationToken);
+    }
+
+    private async Task<AudiobookImportResult> ReadImportedAsync(
+        string audiobookId, string audioPath, string fallbackTitle, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         try
         {
             return await Task.Run(() => ReadMetadata(audiobookId, audioPath, fallbackTitle), cancellationToken);

@@ -37,8 +37,14 @@ public partial class MainView : UserControl
         var audioDirectory = Path.Combine(dataDirectory, "audiobooks");
         var coverDirectory = Path.Combine(dataDirectory, "covers");
         var audioImport = new LocalAudioImportService(audioDirectory);
+        var fileImport = new AudiobookFileImportService(audioImport, coverDirectory);
+        var providerDownloader = PlatformProviderDownloaderFactory?.Invoke();
+        var providerDownloads = providerDownloader is null
+            ? null
+            : new ProviderDownloadRunner(queue, repository, providerDownloader, fileImport);
         _viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
-            syncStateStore, PlatformWidevineDiagnosticFactory, new AudiobookFileImportService(audioImport, coverDirectory));
+            syncStateStore, PlatformWidevineDiagnosticFactory, fileImport,
+            providerDownloads, PlatformDownloadKeepAliveFactory?.Invoke());
         _localAudioPlayer = PlatformLocalAudioPlayerFactory?.Invoke();
         InitializeComponent();
         DataContext = _viewModel;
@@ -823,6 +829,15 @@ public partial class MainView : UserControl
         if (sender is Button { DataContext: Audiobook book })
             await _viewModel.EnqueueAsync(book.Id);
     }
+
+    private async void DownloadAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: Audiobook book })
+            await _viewModel.EnqueueAsync(book.Id);
+    }
+
+    private void CancelDownloadClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.CancelProviderDownload();
 
     private async void RetryQueueClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

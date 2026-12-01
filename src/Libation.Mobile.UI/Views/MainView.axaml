@@ -208,6 +208,8 @@
             <TextBox PlaceholderText="Search Audible titles or authors" Text="{Binding AudibleSearchText, UpdateSourceTrigger=PropertyChanged}"/>
             <TextBlock Text="{Binding SyncStatus}" FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
             <TextBlock Text="{Binding LastSuccessfulSyncLabel}" FontSize="11" Opacity="0.6"/>
+            <TextBlock Text="{Binding DownloadStatusMessage}" IsVisible="{Binding HasDownloadStatus}" FontSize="12" TextWrapping="Wrap" Foreground="#B9A5E8"/>
+            <Button Content="Cancel download" Click="CancelDownloadClicked" IsVisible="{Binding IsDownloadingFromAudible}" FontSize="12"/>
             <TextBlock Text="{Binding AudibleLibraryEmptyMessage}" FontSize="14" Opacity="0.7" IsVisible="{Binding HasNoAudibleBooks}"/>
             <ItemsControl ItemsSource="{Binding AudibleBooks}">
               <ItemsControl.ItemTemplate>
@@ -220,7 +222,10 @@
                         <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.7"/>
                         <TextBlock Text="{Binding Length}" FontSize="11" Opacity="0.6"/>
                       </StackPanel>
-                      <TextBlock Grid.Column="2" Text="AUDIBLE" FontSize="9" LetterSpacing="1" Foreground="#B9A5E8" VerticalAlignment="Center"/>
+                      <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Right">
+                        <TextBlock Text="AUDIBLE" FontSize="9" LetterSpacing="1" Foreground="#B9A5E8" HorizontalAlignment="Right"/>
+                        <Button Content="{Binding DownloadActionLabel}" IsEnabled="{Binding CanQueueDownload}" Click="DownloadAudibleClicked" FontSize="12" Padding="10,4"/>
+                      </StackPanel>
                     </Grid>
                   </Border>
                 </DataTemplate>
