@@ -104,4 +104,17 @@ public sealed class DirectFetchTests
         public Task<AuthorizedAudioDownload> ResolveAsync(string audiobookId, CancellationToken ct = default)
             => throw new InvalidOperationException("The generic source must not be used.");
     }
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        public string Path { get; } = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(), "direct-fetch-" + Guid.NewGuid().ToString("N"));
+
+        public TemporaryDirectory() => Directory.CreateDirectory(Path);
+
+        public void Dispose()
+        {
+            try { Directory.Delete(Path, recursive: true); } catch (IOException) { }
+        }
+    }
 }
