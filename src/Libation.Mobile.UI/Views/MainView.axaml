@@ -589,12 +589,7 @@
                 </ItemsControl>
               </StackPanel>
             </Border>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
-            </Border>
-                      </StackPanel>
+          </StackPanel>
 
           <StackPanel IsVisible="{Binding IsFullPlayerVisible}" Spacing="14">
             <Border CornerRadius="24" Padding="18" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
