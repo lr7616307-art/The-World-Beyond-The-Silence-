@@ -52,6 +52,7 @@ public sealed class QueueRuleTests
         using var directory = new TemporaryDirectory();
         var queue = new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json"));
         await queue.EnqueueAsync("paused-book");
+        await queue.UpdateStatusAsync("paused-book", DownloadStatus.Downloading);
         await queue.UpdateStatusAsync("paused-book", DownloadStatus.Paused);
         var worker = new DownloadQueueWorker(queue, new AudioFileDownloader(new HttpClient()), new NoSource());
 
