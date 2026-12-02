@@ -279,7 +279,7 @@ public sealed class AudiobookDownloaderTests : IDisposable
         Assert.DoesNotContain("CancelDownload", paused.Calls.Skip(paused.Calls.ToList().IndexOf("EnqueueDownload") + 1));
         Assert.True(File.Exists(Path.Combine(_folder, "B0ABCDEF12.aaxc")));
 
-        var resumed = new DownloadBridge { ExistingStatus = "paused" };
+        var resumed = new DownloadBridge { ExistingStatus = "paused", ExistingPath = Path.Combine(_folder, "B0ABCDEF12.aaxc") };
         var (second, _, _) = await Create(resumed);
         var result = await second.DownloadAsync(new AudiobookDownloadRequest(Metadata()));
 
@@ -344,12 +344,14 @@ public sealed class AudiobookDownloaderTests : IDisposable
         private readonly object _gate = new();
         private readonly List<string> _calls = [];
         private string _downloadPath = "";
+        private string DownloadPath => _downloadPath.Length > 0 ? _downloadPath : ExistingPath ?? "";
         public string[] Calls { get { lock (_gate) return _calls.ToArray(); } }
         public List<string> CancelledTaskIds { get; } = [];
         public string? LicenseErrorCode { get; init; }
         public string FinalStatus { get; init; } = "completed";
         public bool WritePartialFile { get; init; }
         public string? ExistingStatus { get; init; }
+        public string? ExistingPath { get; init; }
         public int FileBytes { get; init; } = 200 * 1024;
         public string FileType { get; init; } = "aaxc";
         public string Extension { get; init; } = "aaxc";
@@ -381,8 +383,8 @@ public sealed class AudiobookDownloaderTests : IDisposable
                     _downloadPath = p!["download_path"]!.GetValue<string>();
                     return """{"success":true,"data":{"task_id":"task-1"}}""";
                 case "GetDownloadTask":
-                    if (FinalStatus == "completed") File.WriteAllBytes(_downloadPath, new byte[FileBytes]);
-                    else if (WritePartialFile) File.WriteAllBytes(_downloadPath, new byte[1000]);
+                    if (FinalStatus == "completed") File.WriteAllBytes(DownloadPath, new byte[FileBytes]);
+                    else if (WritePartialFile) File.WriteAllBytes(DownloadPath, new byte[1000]);
                     return $$$"""{"success":true,"data":{"status":"{{{FinalStatus}}}","bytes_downloaded":{{{FileBytes / 2}}},"total_bytes":{{{FileBytes}}} }}""";
                 default:
                     return """{"success":false,"error":"unexpected call"}""";
