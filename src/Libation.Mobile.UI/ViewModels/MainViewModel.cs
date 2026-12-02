@@ -1112,7 +1112,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public double ActiveDownloadProgressPercent => IsActiveItemPaused
         ? ActiveQueueItem?.ProgressPercentage ?? 0d
         : _activeDownloadProgress?.Percentage
-            ?? (_activeDownloadProgress?.Stage is { } st && st != "Downloading" ? 100d : null)
+            ?? (_activeDownloadProgress?.Stage is { } st && st != "Downloading" ? (double?)100d : null)
             ?? ActiveQueueItem?.ProgressPercentage ?? 0d;
     public string EmptyMessage => Books.Count > 0 ? string.Empty :
         _allBooks.Count == 0 ? "Your local catalogue is empty." : "No matching audiobooks. Try another title, author or narrator.";
