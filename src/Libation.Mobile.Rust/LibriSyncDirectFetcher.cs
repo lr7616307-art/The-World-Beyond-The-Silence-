@@ -42,7 +42,14 @@ public sealed class LibriSyncDirectFetcher(RustAudiobookDownloader downloader) :
                 DownloadStage.Licensing => (0L, (long?)null),
                 _ => (lastTotal ?? lastReceived, lastTotal ?? lastReceived)
             };
-            progress?.Report(new DownloadQueueProgress(item.AudiobookId, received, total, p.Percentage));
+            var label = p.Stage switch
+            {
+                DownloadStage.Licensing => "Getting licence",
+                DownloadStage.Downloading => "Downloading",
+                DownloadStage.Decrypting => "Unlocking",
+                _ => "Checking file"
+            };
+            progress?.Report(new DownloadQueueProgress(item.AudiobookId, received, total, p.Percentage, label));
         });
 
         try

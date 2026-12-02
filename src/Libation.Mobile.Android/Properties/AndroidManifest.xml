@@ -14,9 +14,6 @@
     <service android:name="org.libationmobile.app.AndroidLocalAudioPlaybackService"
              android:exported="false"
              android:foregroundServiceType="mediaPlayback" />
-    <service android:name="org.libationmobile.app.AndroidWidevineOfflineDownloadService"
-             android:exported="false"
-             android:foregroundServiceType="dataSync" />
     <service android:name="org.libationmobile.app.AndroidDownloadNotificationService"
              android:exported="false"
              android:foregroundServiceType="dataSync" />

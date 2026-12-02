@@ -24,14 +24,12 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
     {
         base.OnCreate();
 
-        // The foreground Widevine service and the Avalonia UI must mutate the
-        // exact same queue instance and file, so status/progress cannot race.
+        // One shared queue instance and file, so status/progress cannot race.
         var queuePath = Path.Combine(
             global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.LocalApplicationData),
             "download-queue.json");
         var sharedDownloadQueue = new JsonDownloadQueue(queuePath);
         MainView.PlatformDownloadQueueFactory = () => sharedDownloadQueue;
-        AndroidWidevineOfflineDownloadService.DownloadQueueFactory = () => sharedDownloadQueue;
         MainView.PlatformDownloadNotificationStartAction =
             title => AndroidDownloadNotificationService.Start(this, title);
         MainView.PlatformDownloadNotificationUpdateAction =
@@ -116,62 +114,8 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             accountSource: new SavedIdentityRustAccountSource(snapshots, tokenRefresher, rustBridge));
         var libriSyncFetcher = new LibriSyncDirectFetcher(libriSyncDownloader);
         MainView.PlatformDirectAudiobookFetcherFactory = () => libriSyncFetcher;
-        MainView.PlatformWidevinePlaybackCoordinatorFactory = async cancellationToken =>
-        {
-            var savedIdentity = await snapshots.LoadAsync(cancellationToken);
-            if (savedIdentity is null)
-                return null;
-
-            // AudibleApi 14.1.2 silently downgrades a Widevine request to ADRM
-            // unless the saved identity uses its Android device type. Stop here
-            // with an actionable account-level fix instead of showing a vague
-            // per-title licence failure.
-            AudibleAndroidRegistrationValidator.EnsureCurrentAndroidRegistration(savedIdentity);
-
-            if (string.IsNullOrWhiteSpace(savedIdentity.AmazonAccountId))
-                throw new InvalidOperationException(
-                    "The saved Audible identity does not contain the account identifier required for offline licence storage.");
-
-            var session = await new AudibleApiSessionFactory(snapshots)
-                .CreateSessionFromSavedIdentityAsync(cancellationToken);
-            if (session is null)
-                return null;
-
-            var source = new AudibleAudioDownloadSource(
-                session.Value.Api,
-                session.Value.Locale,
-                audibleDownloadDirectory);
-            var manifestClient = new AudibleWidevineManifestClient(
-                new HttpClient { Timeout = Timeout.InfiniteTimeSpan });
-            var keySetStore = new AudibleOfflineLicenseKeySetStore(secrets);
-            return new AndroidWidevineOfflinePlaybackCoordinator(
-                source, manifestClient, keySetStore, savedIdentity.AmazonAccountId);
-        };
-        AndroidWidevineOfflineDownloadService.CoordinatorFactory =
-            MainView.PlatformWidevinePlaybackCoordinatorFactory;
-        MainView.PlatformAudibleOfflineDownloadStartAction =
-            (asin, title) => AndroidWidevineOfflineDownloadService.Start(this, asin, title);
-        MainView.PlatformAudibleOfflineDownloadPauseAction =
-            (asin, title) => AndroidWidevineOfflineDownloadService.Pause(this, asin, title);
-        signInViewModel.SetBeforeDisconnectCleanup(async cancellationToken =>
-        {
-            if (MainView.PlatformWidevinePlaybackCoordinatorFactory is null)
-                return;
-
-            var coordinator = await MainView.PlatformWidevinePlaybackCoordinatorFactory(cancellationToken);
-            if (coordinator is not null)
-                await coordinator.RemoveAllOfflineLicensesAsync(cancellationToken);
-        });
-
         MainView.PlatformLocalAudioPlayerFactory = () => new AndroidLocalAudioPlayer();
         MainView.PlatformUnprotectedAudioConverterFactory =
             () => new AndroidUnprotectedAudioConverter(this);
-        MainView.PlatformWidevineDiagnosticFactory = () =>
-        {
-            var result = new AndroidWidevineCapabilityProbe().Probe();
-            return result.IsSupported
-                ? $"Widevine supported. Security level: {result.SecurityLevel ?? "not reported"}. {result.Diagnostic}"
-                : $"Widevine not available. {result.Diagnostic}";
-        };
     }
 }

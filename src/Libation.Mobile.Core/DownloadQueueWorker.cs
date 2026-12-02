@@ -49,7 +49,8 @@ public sealed record DownloadQueueProgress(
     string AudiobookId,
     long BytesReceived,
     long? TotalBytes,
-    double? Percentage);
+    double? Percentage,
+    string? Stage = null);
 
 /// <summary>
 /// Executes one queued download using a provider-supplied authorized URL.

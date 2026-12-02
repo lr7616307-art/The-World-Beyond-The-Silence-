@@ -2025,6 +2025,7 @@ public partial class MainView : UserControl
             var lastNotificationBytes = 0L;
             var lastNotificationAt = DateTimeOffset.UtcNow;
             var lastNotificationPercent = -1;
+            string? lastStage = null;
             var progress = new Progress<DownloadQueueProgress>(value =>
             {
                 if (!_viewModel.IsDownloadQueueRunning)
@@ -2032,7 +2033,13 @@ public partial class MainView : UserControl
                 _viewModel.ReportDownloadProgress(value);
                 var now = DateTimeOffset.UtcNow;
                 var percent = value.Percentage is { } p ? (int)Math.Clamp(Math.Round(p), 0, 100) : (int?)null;
-                if (now - lastNotificationAt < TimeSpan.FromSeconds(1) &&
+                var stageChanged = value.Stage != lastStage;
+                if (stageChanged && value.Stage is not null)
+                {
+                    lastStage = value.Stage;
+                    _viewModel.ReportDownloadSettingsStatus(value.Stage + "…");
+                }
+                if (!stageChanged && now - lastNotificationAt < TimeSpan.FromSeconds(1) &&
                     percent == lastNotificationPercent)
                     return;
 
@@ -2050,6 +2057,11 @@ public partial class MainView : UserControl
                 {
                     var remaining = TimeSpan.FromSeconds((value.TotalBytes.Value - value.BytesReceived) / speed);
                     detail += $" · {FormatTransferEta(remaining)} left";
+                }
+                if (value.Stage is { } stage && stage != "Downloading")
+                {
+                    title = $"{stage}: {title}";
+                    detail = percent is { } pc ? $"{stage}… {pc}%" : $"{stage}…";
                 }
                 PlatformDownloadNotificationUpdateAction?.Invoke(title, detail, percent, percent is null);
             });
