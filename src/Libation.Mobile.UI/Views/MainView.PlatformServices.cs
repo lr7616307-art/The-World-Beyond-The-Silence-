@@ -25,6 +25,9 @@ public partial class MainView
     /// <summary>Stops the foreground download notification after the queue finishes.</summary>
     public static Action? PlatformDownloadNotificationFinishAction { get; set; }
 
+    /// <summary>Shows a dismissible "finished" notification (title, text) when a run ends.</summary>
+    public static Action<string, string>? PlatformDownloadNotificationCompletedAction { get; set; }
+
     /// <summary>Keeps a paused queue visible in notifications with a Resume action.</summary>
     public static Action? PlatformDownloadNotificationPausedAction { get; set; }
 

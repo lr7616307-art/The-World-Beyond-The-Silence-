@@ -432,7 +432,7 @@
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                   <StackPanel Grid.Column="0" Spacing="4">
                     <TextBlock Text="Downloads" FontSize="19" FontWeight="Bold"/>
-                    <TextBlock Text="Progress, active downloads, pause, resume and download settings"
+                    <TextBlock Text="Queue, progress and your downloaded audiobooks"
                                FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
                   </StackPanel>
                   <TextBlock Grid.Column="1" Text="›" FontSize="30" Foreground="#B9A5E8"
@@ -440,79 +440,7 @@
                 </Grid>
               </Button>
             </Border>
-            <Border CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
-              <StackPanel Spacing="10">
-                <TextBlock Text="Backup and restore" FontSize="19" FontWeight="Bold"/>
-                <TextBlock Text="Back up your catalogue metadata or restore it later. Audio files and account credentials are not included." FontSize="12" Opacity="0.7" TextWrapping="Wrap"/>
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                  <Button Grid.Column="0" Content="Export backup" Click="ExportBackupClicked"/>
-                  <Button Grid.Column="1" Content="Import backup" Click="ImportBackupClicked"/>
-                </Grid>
-                <TextBlock Text="{Binding BackupMessage}" TextWrapping="Wrap" FontSize="12"/>
-                <TextBlock Text="{Binding PendingImportLabel}" IsVisible="{Binding HasPendingImport}" TextWrapping="Wrap"/>
-                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasPendingImport}">
-                  <Button Grid.Column="0" Content="Confirm restore" Click="ConfirmImportClicked"/>
-                  <Button Grid.Column="1" Content="Cancel" Margin="8,0,0,0" Click="CancelImportClicked"/>
-                </Grid>
-              </StackPanel>
-            </Border>
-            <Border CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
-              <StackPanel Spacing="8">
-                <TextBlock Text="App information" FontSize="18" FontWeight="Bold"/>
-                <TextBlock Text="VØRATH · Beyond the Silence" FontSize="13" Opacity="0.7"/>
-              </StackPanel>
-            </Border>
-          </StackPanel>
-
-          <StackPanel IsVisible="{Binding IsDownloadsPageVisible}" Spacing="16">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-              <Button Grid.Column="0" Content="‹  Back" Padding="12,8" Click="CloseDownloadsPageClicked"/>
-              <TextBlock Grid.Column="1" Text="Downloads" FontSize="28" FontWeight="Bold"
-                         VerticalAlignment="Center"/>
-            </Grid>
-            <Border CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
-              <StackPanel Spacing="12">
-                <TextBlock Text="Download queue" FontSize="21" FontWeight="Bold"/>
-                <TextBlock Text="{Binding QueueSummaryLabel}" FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
-                <Button Content="{Binding DownloadQueueActionLabel}" HorizontalAlignment="Stretch"
-                        Padding="14,11" Click="DownloadQueueActionClicked"/>
-                <TextBlock Text="No downloads yet. Start a download from an audiobook’s details page."
-                           FontSize="12" Opacity="0.65" IsVisible="{Binding IsQueueEmpty}"/>
-                <ItemsControl ItemsSource="{Binding QueueItems}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <Border CornerRadius="12" Padding="12" Margin="0,4"
-                              Background="#211A2D" BorderBrush="#51416F" BorderThickness="1">
-                        <StackPanel Spacing="8">
-                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                            <TextBlock Grid.Column="0" Text="{Binding DisplayTitle}" FontSize="14"
-                                       FontWeight="SemiBold" TextWrapping="Wrap"/>
-                            <TextBlock Grid.Column="1" Text="{Binding StatusLabel}" FontSize="11"
-                                       Foreground="#C4B5FD" VerticalAlignment="Top"/>
-                          </Grid>
-                          <TextBlock Text="{Binding ErrorMessage}" FontSize="11" Foreground="#E89A9A"
-                                     TextWrapping="Wrap" IsVisible="{Binding HasErrorMessage}"/>
-                          <StackPanel Spacing="4" IsVisible="{Binding HasProgress}">
-                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercentage}" Height="6"/>
-                            <TextBlock Text="{Binding ProgressLabel}" FontSize="11" Opacity="0.72"/>
-                          </StackPanel>
-                          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                            <Button Grid.Column="0" Content="{Binding DownloadActionLabel}" Padding="8,8"
-                                    IsVisible="{Binding CanToggleAudibleDownload}"
-                                    Click="QueueAudibleDownloadActionClicked"/>
-                            <Button Grid.Column="1" Content="Retry" Padding="8,8"
-                                    IsVisible="{Binding CanRetry}" Click="RetryQueueClicked"/>
-                            <Button Grid.Column="2" Content="Remove" Padding="8,8"
-                                    IsVisible="{Binding CanRemove}" Click="RemoveQueueClicked"/>
-                          </Grid>
-                        </StackPanel>
-                      </Border>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
-            </Border>
-            <Border CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+<Border CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="11">
                 <TextBlock Text="Download settings" FontSize="19" FontWeight="Bold"/>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
@@ -544,12 +472,129 @@
                   <Button Grid.Column="1" Content="Change" Padding="16,9"
                           VerticalAlignment="Center" Click="CycleAudibleDownloadQualityClicked"/>
                 </Grid>
+                <Border Height="1" Background="#40324F" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Save cover picture" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding SaveCoverImageLabel}" FontSize="12" Foreground="#C4B5FD"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9"
+                          VerticalAlignment="Center" Click="ToggleSaveCoverImageClicked"/>
+                </Grid>
+                <TextBlock Text="Saves cover.jpg beside each audiobook so file managers and music apps show its cover. The cover is always embedded in the audio file too."
+                           FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding DownloadSettingsStatus}" FontSize="11" Foreground="#B9A5E8" TextWrapping="Wrap"/>
-                <TextBlock Text="Audible downloads remain encrypted and protected. Unprotected audio is saved to the selected folder."
+                <TextBlock Text="Audiobooks are unlocked for your personal use and saved to the selected folder as M4B files."
                            FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
               </StackPanel>
             </Border>
+            <Border CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+              <StackPanel Spacing="8">
+                <TextBlock Text="App information" FontSize="18" FontWeight="Bold"/>
+                <TextBlock Text="VØRATH · Beyond the Silence" FontSize="13" Opacity="0.85"/>
+                <TextBlock Text="{Binding AppVersionLabel}" FontSize="12" Opacity="0.6"/>
+                <TextBlock Text="Built on Libation, the open-source Audible library manager (github.com/rmcrackan/Libation)." FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
+                <TextBlock Text="Download engine from LibriSync (github.com/Promises/LibriSync): licence request, download, unlock and check, with FFmpeg (LGPL-3.0) for the audio." FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
+                <TextBlock Text="Your Audible sign-in is stored encrypted on this device only. Audiobooks are unlocked for your personal use of titles you own." FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
           </StackPanel>
+
+          <StackPanel IsVisible="{Binding IsDownloadsPageVisible}" Spacing="16">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <Button Grid.Column="0" Content="‹  Back" Padding="12,8" Click="CloseDownloadsPageClicked"/>
+              <TextBlock Grid.Column="1" Text="Downloads" FontSize="28" FontWeight="Bold"
+                         VerticalAlignment="Center"/>
+            </Grid>
+                        <Border CornerRadius="20" Padding="16" Background="#2A1F4A" BorderBrush="#7C5CD6" BorderThickness="1"
+                    IsVisible="{Binding HasActiveDownloadProgress}">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Grid.Column="0" Text="NOW" FontSize="11" FontWeight="Bold" Foreground="#C4B5FD"/>
+                  <TextBlock Grid.Column="1" Text="{Binding ActiveDownloadStage}" FontSize="12" FontWeight="SemiBold" Foreground="#FFFFFF"/>
+                </Grid>
+                <TextBlock Text="{Binding ActiveDownloadProgressTitle}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap"/>
+                <ProgressBar Minimum="0" Maximum="100" Value="{Binding ActiveDownloadProgressPercent}" Height="8"/>
+                <TextBlock Text="{Binding ActiveDownloadProgressLabel}" FontSize="12" Opacity="0.8"/>
+              </StackPanel>
+            </Border>
+            <Border CornerRadius="20" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+              <StackPanel Spacing="12">
+                <TextBlock Text="Queue" FontSize="21" FontWeight="Bold"/>
+                <TextBlock Text="{Binding QueueSummaryLabel}" FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
+                <Button Content="{Binding DownloadQueueActionLabel}" HorizontalAlignment="Stretch"
+                        Padding="14,11" Click="DownloadQueueActionClicked"/>
+                <TextBlock Text="Nothing waiting. Start a download from an audiobook’s details page."
+                           FontSize="12" Opacity="0.65" IsVisible="{Binding IsQueueEmpty}"/>
+                <ItemsControl ItemsSource="{Binding QueueItems}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border CornerRadius="14" Padding="14" Margin="0,4"
+                              Background="#1E1830" BorderBrush="#3D3157" BorderThickness="1">
+                        <StackPanel Spacing="8">
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding DisplayTitle}" FontSize="14"
+                                       FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <Border Grid.Column="1" CornerRadius="10" Padding="8,2" Background="#33285A" VerticalAlignment="Top">
+                              <TextBlock Text="{Binding StatusLabel}" FontSize="11" Foreground="#D8C7FF"/>
+                            </Border>
+                          </Grid>
+                          <TextBlock Text="{Binding ErrorMessage}" FontSize="11" Foreground="#E89A9A"
+                                     TextWrapping="Wrap" IsVisible="{Binding HasErrorMessage}"/>
+                          <StackPanel Spacing="4" IsVisible="{Binding HasProgress}">
+                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding ProgressPercentage}" Height="6"/>
+                            <TextBlock Text="{Binding ProgressLabel}" FontSize="11" Opacity="0.72"/>
+                          </StackPanel>
+                          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                            <Button Grid.Column="0" Content="{Binding DownloadActionLabel}" Padding="8,8"
+                                    IsVisible="{Binding CanToggleAudibleDownload}"
+                                    Click="QueueAudibleDownloadActionClicked"/>
+                            <Button Grid.Column="1" Content="Retry" Padding="8,8"
+                                    IsVisible="{Binding CanRetry}" Click="RetryQueueClicked"/>
+                            <Button Grid.Column="2" Content="Remove" Padding="8,8"
+                                    IsVisible="{Binding CanRemove}" Click="RemoveQueueClicked"/>
+                          </Grid>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+            <Border CornerRadius="20" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+              <StackPanel Spacing="12">
+                <TextBlock Text="{Binding DownloadedCountLabel}" FontSize="21" FontWeight="Bold"/>
+                <TextBlock Text="Finished audiobooks appear here, ready to play."
+                           FontSize="12" Opacity="0.65" IsVisible="{Binding HasNoDownloadedBooks}"/>
+                <ItemsControl ItemsSource="{Binding DownloadedBooks}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border CornerRadius="14" Padding="10" Margin="0,4"
+                              Background="#1E1830" BorderBrush="#3D3157" BorderThickness="1">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                          <Border Grid.Column="0" Width="56" Height="72" CornerRadius="8" ClipToBounds="True" Background="#2B2340">
+                            <Image Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
+                          </Border>
+                          <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2"/>
+                            <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.72" TextWrapping="Wrap" MaxLines="1"/>
+                            <TextBlock Text="{Binding FileSizeLabel}" FontSize="11" Foreground="#C4B5FD"/>
+                          </StackPanel>
+                          <Button Grid.Column="2" Content="▶  Play" Padding="12,9" VerticalAlignment="Center"
+                                  Click="PlayDownloadedBookClicked"/>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+                      </StackPanel>
 
           <StackPanel IsVisible="{Binding IsFullPlayerVisible}" Spacing="14">
             <Border CornerRadius="24" Padding="18" Background="#171321" BorderBrush="#51416F" BorderThickness="1">

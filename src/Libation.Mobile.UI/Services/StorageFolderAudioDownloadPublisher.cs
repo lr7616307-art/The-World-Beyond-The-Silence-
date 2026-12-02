@@ -101,6 +101,9 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
                 throw;
             }
 
+            if (settings.SaveCoverImage)
+                await TryWriteCoverFileAsync(destination, book, fileName, settings.FolderOrganization, cancellationToken);
+
             // VØRATH's current player uses app-private file paths. Keep the selected
             // folder copy as the user's export and add a private playable copy too.
             await using var localInput = new FileStream(
@@ -227,6 +230,49 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
 
         if (!published)
             throw new IOException("The protected Audible audiobook could not be published to the selected folder.");
+    }
+
+    private static readonly HttpClient CoverClient = new() { Timeout = TimeSpan.FromSeconds(30) };
+
+    /// <summary>
+    /// File managers and music apps show a folder picture (cover.jpg) beside the audio.
+    /// Failing to fetch it never fails the download.
+    /// </summary>
+    private static async Task TryWriteCoverFileAsync(
+        IStorageFolder destination,
+        Audiobook book,
+        string audioFileName,
+        DownloadFolderOrganization organization,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            byte[]? bytes = null;
+            var url = CoverUrls.Upgrade(book.CoverImageUrl);
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+            {
+                var data = await CoverClient.GetByteArrayAsync(uri, cancellationToken);
+                if (data.Length is > 0 and < 8 * 1024 * 1024) bytes = data;
+            }
+            if (bytes is null && !string.IsNullOrWhiteSpace(book.CoverImagePath) && File.Exists(book.CoverImagePath))
+                bytes = await File.ReadAllBytesAsync(book.CoverImagePath, cancellationToken);
+            if (bytes is null) return;
+
+            var name = organization == DownloadFolderOrganization.Flat
+                ? Path.GetFileNameWithoutExtension(audioFileName) + ".jpg"
+                : "cover.jpg";
+            var file = await destination.CreateFileAsync(name);
+            if (file is null) return;
+            try
+            {
+                await using var output = await file.OpenWriteAsync();
+                await output.WriteAsync(bytes, cancellationToken);
+                await output.FlushAsync(cancellationToken);
+            }
+            finally { file.Dispose(); }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception) { /* Optional extra. */ }
     }
 
     private static IEnumerable<string> GetOrganizationSegments(

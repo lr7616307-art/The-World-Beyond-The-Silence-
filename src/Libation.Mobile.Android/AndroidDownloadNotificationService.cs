@@ -17,6 +17,8 @@ public sealed class AndroidDownloadNotificationService : Service
 {
     private const string ChannelId = "vorath_downloads";
     private const int NotificationId = 2430;
+    private const int DoneNotificationId = 2434;
+    private const string DoneChannelId = "vorath_downloads_done";
     private const string ActionStart = "org.libationmobile.app.action.DOWNLOAD_NOTIFICATION_START";
     private const string ActionUpdate = "org.libationmobile.app.action.DOWNLOAD_NOTIFICATION_UPDATE";
     private const string ActionPause = "org.libationmobile.app.action.DOWNLOAD_NOTIFICATION_PAUSE";
@@ -95,6 +97,56 @@ public sealed class AndroidDownloadNotificationService : Service
         }
 
         StartServiceCompat(context, CreateIntent(context, ActionFinish));
+    }
+
+    /// <summary>
+    /// Ends the progress notification and leaves a normal, dismissible "finished" one that
+    /// opens the app when tapped.
+    /// </summary>
+    public static void Complete(Context context, string title, string text)
+    {
+        if (current is { } service)
+        {
+            service.ReleaseDownloadWakeLock();
+            service.StopForeground(StopForegroundFlags.Remove);
+            service.isForeground = false;
+            service.StopSelf();
+        }
+        else
+        {
+            // The service may already be gone; make sure no stale progress notification is left.
+            (context.GetSystemService(NotificationService) as NotificationManager)?.Cancel(NotificationId);
+        }
+
+        try
+        {
+            var manager = context.GetSystemService(NotificationService) as NotificationManager;
+            if (manager is null) return;
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.O)
+                manager.CreateNotificationChannel(new NotificationChannel(
+                    DoneChannelId, "Finished downloads", NotificationImportance.Default)
+                {
+                    Description = "Tells you when an audiobook is ready"
+                });
+
+            var launch = context.PackageManager?.GetLaunchIntentForPackage(context.PackageName ?? string.Empty);
+            PendingIntent? open = launch is null
+                ? null
+                : PendingIntent.GetActivity(context, 2433, launch, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
+            var builder = new Notification.Builder(context, DoneChannelId)
+                .SetSmallIcon(Resource.Drawable.vorath_notification)
+                .SetContentTitle(title)
+                .SetContentText(text.Length > 180 ? text[..180] : text)
+                .SetCategory(Notification.CategoryStatus)
+                .SetAutoCancel(true)
+                .SetOngoing(false);
+            if (open is not null) builder.SetContentIntent(open);
+            manager.Notify(DoneNotificationId, builder.Build());
+        }
+        catch (Exception)
+        {
+            // A missing "finished" notification must never affect the download itself.
+        }
     }
 
     private static Intent CreateIntent(Context context, string action)

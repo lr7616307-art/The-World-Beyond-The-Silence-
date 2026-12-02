@@ -47,8 +47,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private bool _isLoading;
     private string _errorMessage = string.Empty;
     private string _audioImportStatus = string.Empty;
-    private IReadOnlyList<Audiobook>? _pendingImport;
-    private string _backupMessage = string.Empty;
     private bool _sortAscending = true;
     private int _catalogueFilterIndex;
     private Audiobook? _selectedBook;
@@ -92,6 +90,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool HasNoLocalAudioBooks => !HasLocalAudioBooks;
     public string LocalAudioEmptyMessage => HasLocalAudioBooks ? string.Empty : "Your library is empty. Import an audiobook file to get started.";
     public ObservableCollection<DownloadQueueItem> QueueItems { get; } = [];
+    public ObservableCollection<Audiobook> DownloadedBooks { get; } = [];
+    public bool HasDownloadedBooks => DownloadedBooks.Count > 0;
+    public bool HasNoDownloadedBooks => DownloadedBooks.Count == 0;
+    public string DownloadedCountLabel => $"Downloaded audiobooks ({DownloadedBooks.Count})";
+    public string SaveCoverImageLabel => _downloadSettings.SaveCoverImage ? "On" : "Off";
+    public string AppVersionLabel => "Version " + (typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0.0");
+
 
     public bool IsProtectedAudibleOperationInProgress => _isProtectedAudibleOperationInProgress;
     public void SetProtectedAudibleOperationInProgress(bool isRunning)
@@ -161,6 +166,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
         DownloadSettingsStatus = $"Audible download quality set to {AudibleDownloadQualityLabel.ToLowerInvariant()}. Applies to all new Audible downloads.";
     }
 
+    public async Task ToggleSaveCoverImageAsync(CancellationToken cancellationToken = default)
+    {
+        _downloadSettings = (_downloadSettings with { SaveCoverImage = !_downloadSettings.SaveCoverImage }).Normalize();
+        if (_downloadSettingsStore is not null)
+            await _downloadSettingsStore.SaveAsync(_downloadSettings, cancellationToken);
+        RaiseDownloadSettingsChanged();
+        DownloadSettingsStatus = _downloadSettings.SaveCoverImage
+            ? "A cover.jpg will be saved beside each new audiobook so file managers show its cover."
+            : "Cover pictures will no longer be saved beside new audiobooks. The cover stays inside the audio file.";
+    }
+
     public void ReportDownloadSettingsStatus(string message) => DownloadSettingsStatus = message;
 
     private async Task LoadDownloadSettingsAsync(CancellationToken cancellationToken)
@@ -184,6 +200,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(DownloadDirectoryLabel));
         OnPropertyChanged(nameof(DownloadFolderOrganizationLabel));
         OnPropertyChanged(nameof(AudibleDownloadQualityLabel));
+        OnPropertyChanged(nameof(SaveCoverImageLabel));
         OnPropertyChanged(nameof(DownloadFolderOrganizationExample));
         OnPropertyChanged(nameof(HasSelectedDownloadDirectory));
     }
@@ -1046,9 +1063,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string FilterLabel => _catalogueFilterIndex switch { 1 => "Filter: Manual", 2 => "Filter: Demo", _ => "Filter: All" };
     public void ToggleSort() { _sortAscending = !_sortAscending; OnPropertyChanged(nameof(SortLabel)); ApplyFilter(_allBooks); }
     public void CycleCatalogueFilter() { _catalogueFilterIndex = (_catalogueFilterIndex + 1) % 3; OnPropertyChanged(nameof(FilterLabel)); ApplyFilter(_allBooks); }
-    public string BackupMessage { get => _backupMessage; private set { if (_backupMessage == value) return; _backupMessage = value; OnPropertyChanged(); } }
-    public bool HasPendingImport => _pendingImport is not null;
-    public string PendingImportLabel => _pendingImport is null ? string.Empty : "Backup contains " + _pendingImport.Count + " entries. Confirm to replace the current catalogue.";
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
     public bool IsQueueEmpty => QueueItems.Count == 0;
     public bool HasPendingDownloadItems => QueueItems.Any(x => x.Status == DownloadStatus.Queued && !x.AudiobookId.StartsWith("provider:", StringComparison.Ordinal));
@@ -1080,9 +1094,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ? string.Empty
         : QueueItems.FirstOrDefault(item => item.AudiobookId == _activeDownloadProgress.AudiobookId)?.DisplayTitle
             ?? "Downloading audiobook";
+    public string ActiveDownloadStage => _activeDownloadProgress?.Stage ?? "Downloading";
     public string ActiveDownloadProgressLabel => _activeDownloadProgress is null
         ? string.Empty
-        : _activeDownloadProgress.Percentage is { } percentage
+        : _activeDownloadProgress.Stage is { } stage && stage != "Downloading"
+            ? (_activeDownloadProgress.Percentage is { } stagePercent ? $"{stage}… {stagePercent:0}%" : $"{stage}…")
+            : _activeDownloadProgress.Percentage is { } percentage
             ? $"{percentage:0}% · {FormatDownloadBytes(_activeDownloadProgress.BytesReceived)} of {FormatDownloadBytes(_activeDownloadProgress.TotalBytes ?? 0)}"
             : $"{FormatDownloadBytes(_activeDownloadProgress.BytesReceived)} downloaded";
     public double ActiveDownloadProgressPercent => _activeDownloadProgress?.Percentage ?? 0d;
@@ -1275,58 +1292,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
         catch (Exception) { ErrorMessage = "Could not delete this audiobook from the local catalogue."; }
     }
 
-
-    public async Task ExportBackupAsync(Stream destination, CancellationToken cancellationToken = default)
-    {
-        try { await LibraryBackupService.ExportAsync(destination, _allBooks, cancellationToken); BackupMessage = "Catalogue backup exported successfully."; ErrorMessage = string.Empty; }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception) { ErrorMessage = "Could not export the catalogue backup."; }
-    }
-
-    public async Task PrepareImportAsync(Stream source, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            _pendingImport = await LibraryBackupService.ImportAsync(source, cancellationToken);
-            OnPropertyChanged(nameof(HasPendingImport));
-            OnPropertyChanged(nameof(PendingImportLabel));
-            BackupMessage = "Backup validated. Review the entry count before confirming replacement.";
-            ErrorMessage = string.Empty;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception ex)
-        {
-            _pendingImport = null;
-            OnPropertyChanged(nameof(HasPendingImport));
-            OnPropertyChanged(nameof(PendingImportLabel));
-            ErrorMessage = "Could not read this backup file. Check that it is a valid catalogue backup and try again.";
-        }
-    }
-
-    public async Task ConfirmImportAsync(CancellationToken cancellationToken = default)
-    {
-        if (_pendingImport is null) return;
-        try
-        {
-            await _repository.ReplaceAllAsync(_pendingImport, cancellationToken);
-            _pendingImport = null;
-            OnPropertyChanged(nameof(HasPendingImport));
-            OnPropertyChanged(nameof(PendingImportLabel));
-            await InitializeAsync(cancellationToken);
-            BackupMessage = "Catalogue restored from backup.";
-            ErrorMessage = string.Empty;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception) { ErrorMessage = "Could not restore the catalogue backup."; }
-    }
-
-    public void CancelImport()
-    {
-        _pendingImport = null;
-        OnPropertyChanged(nameof(HasPendingImport));
-        OnPropertyChanged(nameof(PendingImportLabel));
-        BackupMessage = "Backup import cancelled.";
-    }
 
     public async Task ImportAudiobookAsync(string fileName, Stream source, CancellationToken cancellationToken = default)
     {
@@ -1611,6 +1576,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasActiveDownloadProgress));
         OnPropertyChanged(nameof(ActiveDownloadProgressTitle));
         OnPropertyChanged(nameof(ActiveDownloadProgressLabel));
+        OnPropertyChanged(nameof(ActiveDownloadStage));
         OnPropertyChanged(nameof(ActiveDownloadProgressPercent));
     }
 
@@ -1756,6 +1722,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
         QueueItems.Clear();
         foreach (var item in items)
         {
+            // A finished download moves to the Downloaded audiobooks section.
+            if (item.Status == DownloadStatus.Completed &&
+                booksById.TryGetValue(item.AudiobookId, out var finishedBook) &&
+                !string.IsNullOrWhiteSpace(finishedBook.AudioFilePath))
+                continue;
             if (string.IsNullOrWhiteSpace(item.DisplayTitle) &&
                 booksById.TryGetValue(item.AudiobookId, out var book))
                 QueueItems.Add(item with { DisplayTitle = $"{book.Title} — {book.Author}" });
@@ -1782,6 +1753,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
             .ToArray();
         AudibleBooks.Clear();
         foreach (var book in books) AudibleBooks.Add(book);
+        var downloaded = source
+            .Where(book => book.Id.StartsWith("provider:", StringComparison.Ordinal)
+                && !string.IsNullOrWhiteSpace(book.AudioFilePath))
+            .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        DownloadedBooks.Clear();
+        foreach (var book in downloaded) DownloadedBooks.Add(book);
+        OnPropertyChanged(nameof(HasDownloadedBooks));
+        OnPropertyChanged(nameof(HasNoDownloadedBooks));
+        OnPropertyChanged(nameof(DownloadedCountLabel));
         OnPropertyChanged(nameof(HasAudibleBooks));
         OnPropertyChanged(nameof(HasNoAudibleBooks));
         OnPropertyChanged(nameof(AudibleLibraryEmptyMessage));

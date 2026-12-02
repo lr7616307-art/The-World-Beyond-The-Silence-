@@ -8,6 +8,8 @@ namespace Libation.Mobile.Rust;
 /// </summary>
 public sealed class LibriSyncDirectFetcher(RustAudiobookDownloader downloader) : IDirectAudiobookFetcher
 {
+    public Func<DownloadQueueItem, CancellationToken, Task<DirectBookInfo?>>? BookInfoLookup { get; set; }
+
     public const string ProviderPrefix = "provider:";
 
     public bool CanHandle(DownloadQueueItem item)
@@ -20,8 +22,22 @@ public sealed class LibriSyncDirectFetcher(RustAudiobookDownloader downloader) :
         CancellationToken cancellationToken = default)
     {
         var asin = item.AudiobookId[ProviderPrefix.Length..];
+        DirectBookInfo? info = null;
+        try
+        {
+            if (BookInfoLookup is { } lookup)
+                info = await lookup(item, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { /* Tags are a bonus; the download itself must still run. */ }
+
+        var title = !string.IsNullOrWhiteSpace(info?.Title) ? info!.Title
+            : string.IsNullOrWhiteSpace(item.DisplayTitle) ? asin : item.DisplayTitle;
         var request = new AudiobookDownloadRequest(
-            new AudiobookMetadata(asin, string.IsNullOrWhiteSpace(item.DisplayTitle) ? asin : item.DisplayTitle),
+            new AudiobookMetadata(asin, title,
+                info?.Author ?? string.Empty, info?.Narrator ?? string.Empty,
+                info?.Series ?? string.Empty, info?.Description ?? string.Empty,
+                CoverUrls.Upgrade(info?.CoverUrl)),
             quality == AudibleDownloadQuality.Normal ? "Normal" : "High");
 
         var stage = DownloadStage.Licensing;

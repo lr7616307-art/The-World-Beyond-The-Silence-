@@ -37,6 +37,8 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
                 AndroidDownloadNotificationService.Update(this, title, detail, percent, indeterminate);
         MainView.PlatformDownloadNotificationFinishAction =
             () => AndroidDownloadNotificationService.Finish(this);
+        MainView.PlatformDownloadNotificationCompletedAction =
+            (title, text) => AndroidDownloadNotificationService.Complete(this, title, text);
         MainView.PlatformDownloadNotificationPausedAction =
             () => AndroidDownloadNotificationService.SetPaused(this);
 

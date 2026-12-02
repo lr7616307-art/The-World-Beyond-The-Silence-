@@ -19,7 +19,8 @@ public sealed record DownloadSettings(
     string? DirectoryBookmark = null,
     string? DirectoryName = null,
     DownloadFolderOrganization FolderOrganization = DownloadFolderOrganization.AuthorBook,
-    AudibleDownloadQuality AudibleQuality = AudibleDownloadQuality.High)
+    AudibleDownloadQuality AudibleQuality = AudibleDownloadQuality.High,
+    bool SaveCoverImage = true)
 {
     public bool HasSelectedDirectory => !string.IsNullOrWhiteSpace(DirectoryBookmark);
 

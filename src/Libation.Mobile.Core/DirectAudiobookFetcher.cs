@@ -8,6 +8,9 @@ public interface IDirectAudiobookFetcher
 {
     bool CanHandle(DownloadQueueItem item);
 
+    /// <summary>Supplies title, author and cover details for tags and the cover file.</summary>
+    Func<DownloadQueueItem, CancellationToken, Task<DirectBookInfo?>>? BookInfoLookup { get; set; }
+
     /// <summary>Returns the path of a finished local audio file in app-private staging.</summary>
     Task<string> FetchAsync(
         DownloadQueueItem item,
@@ -39,4 +42,26 @@ public static partial class DownloadDiagnostics
 
     [System.Text.RegularExpressions.GeneratedRegex(@"[0-9a-fA-F]{16,}")]
     private static partial System.Text.RegularExpressions.Regex HexPattern();
+}
+
+/// <summary>Catalogue details used to tag a downloaded audiobook.</summary>
+public sealed record DirectBookInfo(
+    string Title,
+    string Author,
+    string Narrator,
+    string Series,
+    string Description,
+    string CoverUrl);
+
+public static partial class CoverUrls
+{
+    /// <summary>Audible cover URLs carry a size such as _SL250_. Ask for 500 pixels.</summary>
+    public static string Upgrade(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return string.Empty;
+        return SizePattern().Replace(url, "_SL500_");
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"_SL\d+_")]
+    private static partial System.Text.RegularExpressions.Regex SizePattern();
 }

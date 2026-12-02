@@ -90,6 +90,12 @@ public sealed record Audiobook(
     /// <summary>Original imported or downloaded file size in bytes, when available.</summary>
     public long FileSizeBytes { get; init; }
 
+    [JsonIgnore]
+    public string FileSizeLabel => FileSizeBytes <= 0 ? string.Empty
+        : FileSizeBytes < 1024L * 1024 * 1024
+            ? $"{FileSizeBytes / (1024d * 1024):0.0} MB"
+            : $"{FileSizeBytes / (1024d * 1024 * 1024):0.00} GB";
+
     /// <summary>
     /// Name and destination folder of an Audible file saved with provider DRM.
     /// These fields describe an encrypted backup only; they are never used as

@@ -46,7 +46,6 @@ public partial class MainView : UserControl
     private string? _chapterInfoStatusTitle;
     private string? _chapterInfoStatusMessage;
     private static readonly FilePickerFileType AudioFileType = new("Audiobook audio") { Patterns = ["*.mp3", "*.m4a", "*.m4b", "*.aac", "*.flac", "*.ogg", "*.opus", "*.wav"] };
-    private static readonly FilePickerFileType BackupFileType = new("Libation Mobile backup") { Patterns = ["*.json"] };
     private static readonly FilePickerFileType CoverImageFileType = new("Audiobook cover image") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp"] };
 
     public MainView()
@@ -76,12 +75,23 @@ public partial class MainView : UserControl
             cancellationToken => PlatformAudibleDownloadSourceFactory is null
                 ? Task.FromResult<IAuthorizedAudioDownloadSource?>(null)
                 : PlatformAudibleDownloadSourceFactory(_viewModel.CurrentDownloadSettings.AudibleQuality, cancellationToken));
+        var directFetcher = PlatformDirectAudiobookFetcherFactory?.Invoke();
+        if (directFetcher is not null)
+            directFetcher.BookInfoLookup = async (queueItem, lookupToken) =>
+            {
+                var match = (await repository.GetBooksAsync(lookupToken))
+                    .FirstOrDefault(entry => entry.Id == queueItem.AudiobookId);
+                return match is null
+                    ? null
+                    : new DirectBookInfo(match.Title, match.Author, match.Narrator, match.Series,
+                        match.Description, match.CoverImageUrl);
+            };
         _downloadWorker = new DownloadQueueWorker(
             queue,
             new AudioFileDownloader(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }),
             routedDownloadSource,
             downloadPublisher,
-            PlatformDirectAudiobookFetcherFactory?.Invoke(),
+            directFetcher,
             () => _viewModel.CurrentDownloadSettings.AudibleQuality);
         _localAudioPlayer = PlatformLocalAudioPlayerFactory?.Invoke();
         InitializeComponent();
@@ -1182,43 +1192,6 @@ public partial class MainView : UserControl
         finally { _isSavingPlaybackPosition = false; }
     }
 
-    private async void ExportBackupClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (provider is null) return;
-        var file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = "Export catalogue backup",
-            SuggestedFileName = "libation-mobile-backup.json",
-            DefaultExtension = "json",
-            FileTypeChoices = [BackupFileType]
-        });
-        if (file is null) return;
-        await using var stream = await file.OpenWriteAsync();
-        await _viewModel.ExportBackupAsync(stream);
-    }
-
-    private async void ImportBackupClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
-        if (provider is null) return;
-        var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "Import catalogue backup",
-            AllowMultiple = false,
-            FileTypeFilter = [BackupFileType]
-        });
-        if (files.Count == 0) return;
-        await using var stream = await files[0].OpenReadAsync();
-        await _viewModel.PrepareImportAsync(stream);
-    }
-
-    private async void ConfirmImportClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => await _viewModel.ConfirmImportAsync();
-
-    private void CancelImportClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => _viewModel.CancelImport();
-
     private async void ReloadClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => await _viewModel.ReloadAsync();
 
@@ -1798,6 +1771,21 @@ public partial class MainView : UserControl
         }
     }
 
+    private async void ToggleSaveCoverImageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        try { await _viewModel.ToggleSaveCoverImageAsync(); }
+        catch (Exception)
+        {
+            _viewModel.ReportDownloadSettingsStatus("Could not save the cover picture preference.");
+        }
+    }
+
+    private async void PlayDownloadedBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: Audiobook book })
+            await PlayAudiobookAsync(book);
+    }
+
     private async void CycleAudibleDownloadQualityClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         try
@@ -2002,9 +1990,12 @@ public partial class MainView : UserControl
         if (cancellation is null || completion is null)
             return;
 
+        var completedBefore = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             var queuedItems = await _downloadQueue.GetItemsAsync(cancellation.Token);
+            foreach (var done in queuedItems.Where(entry => entry.Status == DownloadStatus.Completed))
+                completedBefore.Add(done.AudiobookId);
             foreach (var pausedItem in queuedItems.Where(item => item.Status == DownloadStatus.Paused))
             {
                 await _downloadQueue.UpdateStatusAsync(
@@ -2100,7 +2091,38 @@ public partial class MainView : UserControl
             if (cancellation.IsCancellationRequested)
                 PlatformDownloadNotificationPausedAction?.Invoke();
             else
-                PlatformDownloadNotificationFinishAction?.Invoke();
+            {
+                string? doneTitle = null, doneText = null;
+                try
+                {
+                    var after = await _downloadQueue.GetItemsAsync(CancellationToken.None);
+                    var newlyDone = after
+                        .Where(entry => entry.Status == DownloadStatus.Completed && !completedBefore.Contains(entry.AudiobookId))
+                        .ToArray();
+                    var failedNow = after.Count(entry => entry.Status == DownloadStatus.Failed);
+                    if (newlyDone.Length == 1)
+                    {
+                        doneTitle = "Download finished";
+                        doneText = $"{newlyDone[0].DisplayTitle ?? "Your audiobook"} is ready to play";
+                    }
+                    else if (newlyDone.Length > 1)
+                    {
+                        doneTitle = "Downloads finished";
+                        doneText = $"{newlyDone.Length} audiobooks are ready to play";
+                    }
+                    else if (failedNow > 0)
+                    {
+                        doneTitle = "Download failed";
+                        doneText = "Open VØRATH to see why and retry";
+                    }
+                }
+                catch (Exception) { /* Fall back to the plain finish below. */ }
+
+                if (doneTitle is not null && PlatformDownloadNotificationCompletedAction is not null)
+                    PlatformDownloadNotificationCompletedAction(doneTitle, doneText ?? string.Empty);
+                else
+                    PlatformDownloadNotificationFinishAction?.Invoke();
+            }
 
             var restartRequested = false;
             await _downloadRunGate.WaitAsync();

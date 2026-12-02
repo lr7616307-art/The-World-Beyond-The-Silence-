@@ -132,20 +132,33 @@ public sealed class DownloadQueueWorker
             {
                 if (_directFetcher is not null && _directFetcher.CanHandle(item))
                 {
+                    // Licence, unlock, and copying a book into the user's folder are heavy I/O.
+                    // They must never run on the caller's (UI) thread or Android reports
+                    // "app isn't responding".
+                    var fetcher = _directFetcher;
                     var directProgress = new DirectProgress(_queue, item.AudiobookId, progress);
-                    directPath = await _directFetcher.FetchAsync(
-                        item, _quality?.Invoke() ?? AudibleDownloadQuality.High,
-                        directProgress, cancellationToken);
-                    await directProgress.FlushAsync();
-                    if (_completionHandler is not null)
+                    var quality = _quality?.Invoke() ?? AudibleDownloadQuality.High;
+                    directPath = await Task.Run(async () =>
                     {
-                        try { await _completionHandler.PublishAsync(item, directPath, cancellationToken); }
-                        catch (Exception publishException) when (publishException is not OperationCanceledException)
+                        var path = await fetcher.FetchAsync(item, quality, directProgress, cancellationToken)
+                            .ConfigureAwait(false);
+                        await directProgress.FlushAsync().ConfigureAwait(false);
+                        if (_completionHandler is not null)
                         {
-                            throw new DownloadFailureException(
-                                DownloadDiagnostics.Describe("Saving to your folder", publishException), publishException);
+                            try
+                            {
+                                await _completionHandler.PublishAsync(item, path, cancellationToken)
+                                    .ConfigureAwait(false);
+                            }
+                            catch (Exception publishException) when (publishException is not OperationCanceledException)
+                            {
+                                throw new DownloadFailureException(
+                                    DownloadDiagnostics.Describe("Saving to your folder", publishException),
+                                    publishException);
+                            }
                         }
-                    }
+                        return path;
+                    }, CancellationToken.None).ConfigureAwait(true);
                     await _queue.UpdateStatusAsync(
                         item.AudiobookId, DownloadStatus.Completed,
                         cancellationToken: cancellationToken);
