@@ -276,7 +276,7 @@ public sealed class AudiobookDownloaderTests : IDisposable
             downloader.DownloadAsync(new AudiobookDownloadRequest(Metadata()), cancellationToken: cts.Token));
 
         Assert.Contains("PauseDownload", paused.Calls);
-        Assert.DoesNotContain("CancelDownload", paused.Calls.Skip(paused.Calls.ToList().IndexOf("EnqueueDownload")));
+        Assert.DoesNotContain("CancelDownload", paused.Calls.Skip(paused.Calls.ToList().IndexOf("EnqueueDownload") + 1));
         Assert.True(File.Exists(Path.Combine(_folder, "B0ABCDEF12.aaxc")));
 
         var resumed = new DownloadBridge { ExistingStatus = "paused" };
