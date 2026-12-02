@@ -16,6 +16,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <!-- Pre-compile the app's code in release builds so start-up does not wait for the JIT. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <AotAssemblies>true</AotAssemblies>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Android" Version="12.1.2" />
     <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" Version="1.11.1" />

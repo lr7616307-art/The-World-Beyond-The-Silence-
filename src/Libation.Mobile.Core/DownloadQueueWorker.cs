@@ -104,15 +104,16 @@ public sealed class DownloadQueueWorker
 
     public async Task<bool> ProcessNextAsync(
         IProgress<DownloadQueueProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? preferredAudiobookId = null)
     {
         await _runGate.WaitAsync(cancellationToken);
         try
         {
-            var item = (await _queue.GetItemsAsync(cancellationToken))
-                .Where(x => x.Status == DownloadStatus.Queued)
-                .OrderBy(x => x.AddedAtUtc)
-                .FirstOrDefault();
+            // Only Queued books are ever started here. A Paused book stays paused until the
+            // user resumes it (which turns it back into Queued). The book the user just asked
+            // for goes first; otherwise the oldest queued book.
+            var item = PickNext(await _queue.GetItemsAsync(cancellationToken), preferredAudiobookId);
 
             if (item is null)
                 return false;
@@ -145,11 +146,14 @@ public sealed class DownloadQueueWorker
                         await directProgress.FlushAsync().ConfigureAwait(false);
                         if (_completionHandler is not null)
                         {
+                            directProgress.Report(new DownloadQueueProgress(
+                                item.AudiobookId, 0, null, 100, "Saving"));
                             try
                             {
                                 await _completionHandler.PublishAsync(item, path, cancellationToken)
                                     .ConfigureAwait(false);
                             }
+                            catch (DownloadFailureException) { throw; }
                             catch (Exception publishException) when (publishException is not OperationCanceledException)
                             {
                                 throw new DownloadFailureException(
@@ -242,6 +246,16 @@ public sealed class DownloadQueueWorker
         }
     }
 
+    /// <summary>Chooses the next book to run. Paused, failed and finished books are never chosen.</summary>
+    public static DownloadQueueItem? PickNext(IEnumerable<DownloadQueueItem> items, string? preferredAudiobookId = null)
+    {
+        var queued = items.Where(x => x.Status == DownloadStatus.Queued).ToList();
+        if (preferredAudiobookId is not null &&
+            queued.FirstOrDefault(x => x.AudiobookId == preferredAudiobookId) is { } preferred)
+            return preferred;
+        return queued.OrderBy(x => x.AddedAtUtc).FirstOrDefault();
+    }
+
     private static void TryDeleteStagingFile(string path)
     {
         try
@@ -263,6 +277,8 @@ public sealed class DownloadQueueWorker
 
         public void Report(DownloadQueueProgress value)
         {
+            if (value.Stage == "Saving" && _last is { } before)
+                value = value with { BytesReceived = before.BytesReceived, TotalBytes = before.TotalBytes };
             _last = value;
             progress?.Report(value);
             var now = DateTimeOffset.UtcNow;

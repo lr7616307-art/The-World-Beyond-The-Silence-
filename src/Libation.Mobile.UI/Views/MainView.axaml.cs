@@ -42,7 +42,10 @@ public partial class MainView : UserControl
     private CancellationTokenSource? _protectedAudibleOperationCts;
     private string? _playingAudiobookId;
     private long _playbackSessionGeneration;
-    private readonly DispatcherTimer _playbackProgressTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly DispatcherTimer _playbackProgressTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private long? _pendingSeekTargetMs;
+    private DateTimeOffset _pendingSeekSetAt;
+    private bool? _lastShownPlaying;
     private readonly DispatcherTimer _playbackCheckpointTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer _sleepTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private DateTimeOffset? _sleepTimerEndsAt;
@@ -128,6 +131,11 @@ public partial class MainView : UserControl
                 PlaybackSeekSliderPointerCaptureLost,
                 Avalonia.Interactivity.RoutingStrategies.Bubble,
                 handledEventsToo: true);
+        if (ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider") is { } previewSlider)
+            Avalonia.AvaloniaObjectExtensions.GetObservable(
+                previewSlider, Avalonia.Controls.Primitives.RangeBase.ValueProperty)
+                .Subscribe(new SeekPreviewObserver(this));
+        AttachSwipeToMiniPlayer();
         AttachPlaybackStateNotifications();
         _activeView = new WeakReference<MainView>(this);
         PlatformDownloadQueuePauseAction = () =>
@@ -138,7 +146,7 @@ public partial class MainView : UserControl
         PlatformDownloadQueueResumeAction = () =>
         {
             if (_activeView is not null && _activeView.TryGetTarget(out var activeView))
-                Dispatcher.UIThread.Post(async () => await activeView.StartPendingDownloadsAsync());
+                Dispatcher.UIThread.Post(async () => await activeView.ResumeOrStartAsync());
         };
         PlatformWidevineOfflineDownloadCompletedAction = asin =>
         {
@@ -682,6 +690,17 @@ public partial class MainView : UserControl
         var duration = Math.Max(0, player?.DurationMilliseconds ?? 0);
         var isPlaying = player?.IsPlaying == true;
 
+        // After a jump the player needs a moment to catch up. Until it does, show the place the
+        // listener chose, so the thumb never snaps back and then forward again.
+        if (_pendingSeekTargetMs is { } pendingTarget)
+        {
+            if (Math.Abs(position - pendingTarget) < 1500 ||
+                DateTimeOffset.UtcNow - _pendingSeekSetAt > TimeSpan.FromSeconds(2))
+                _pendingSeekTargetMs = null;
+            else
+                position = pendingTarget;
+        }
+
         // The mini player, expanded player and notification all read the same
         // ExoPlayer-backed adapter. Notifications push transitions; this timer
         // keeps elapsed/remaining time fresh between transitions.
@@ -701,17 +720,22 @@ public partial class MainView : UserControl
         if (miniPlayPauseButton is not null)
             miniPlayPauseButton.Foreground = Avalonia.Media.Brushes.White;
 
-        if (playPauseButton?.Content is Avalonia.Controls.Shapes.Path mainPlayPauseIcon)
+        // Only rebuild the icons when play/pause actually changes; this runs several times a second.
+        if (_lastShownPlaying != isPlaying)
         {
-            mainPlayPauseIcon.Data = Avalonia.Media.Geometry.Parse(playPauseGeometry);
-            mainPlayPauseIcon.Fill = Avalonia.Media.Brushes.White;
-            mainPlayPauseIcon.Stroke = Avalonia.Media.Brushes.White;
-        }
-        if (miniPlayPauseButton?.Content is Avalonia.Controls.Shapes.Path miniPlayPauseIcon)
-        {
-            miniPlayPauseIcon.Data = Avalonia.Media.Geometry.Parse(playPauseGeometry);
-            miniPlayPauseIcon.Fill = Avalonia.Media.Brushes.White;
-            miniPlayPauseIcon.Stroke = Avalonia.Media.Brushes.White;
+            _lastShownPlaying = isPlaying;
+            if (playPauseButton?.Content is Avalonia.Controls.Shapes.Path mainPlayPauseIcon)
+            {
+                mainPlayPauseIcon.Data = Avalonia.Media.Geometry.Parse(playPauseGeometry);
+                mainPlayPauseIcon.Fill = Avalonia.Media.Brushes.White;
+                mainPlayPauseIcon.Stroke = Avalonia.Media.Brushes.White;
+            }
+            if (miniPlayPauseButton?.Content is Avalonia.Controls.Shapes.Path miniPlayPauseIcon)
+            {
+                miniPlayPauseIcon.Data = Avalonia.Media.Geometry.Parse(playPauseGeometry);
+                miniPlayPauseIcon.Fill = Avalonia.Media.Brushes.White;
+                miniPlayPauseIcon.Stroke = Avalonia.Media.Brushes.White;
+            }
         }
         if (speedButton is not null)
         {
@@ -1057,6 +1081,132 @@ public partial class MainView : UserControl
         return duration > 0 ? Math.Clamp(targetOffset, 0, duration) : targetOffset;
     }
 
+    // ---- Swipe the full player down to shrink it into the mini player ----
+    private Avalonia.Point? _swipeStart;
+    private DateTimeOffset _swipeStartedAt;
+    private bool _swipeActive;
+    private bool _swipeAnimating;
+
+    private void AttachSwipeToMiniPlayer()
+    {
+        var root = ResolveControl(FullPlayerRoot, "FullPlayerRoot");
+        if (root is null) return;
+        root.RenderTransform = new Avalonia.Media.TranslateTransform();
+        root.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, SwipePressed,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        root.AddHandler(Avalonia.Input.InputElement.PointerMovedEvent, SwipeMoved,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        root.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, SwipeReleased,
+            Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        root.AddHandler(Avalonia.Input.InputElement.PointerCaptureLostEvent, SwipeCaptureLost,
+            Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    private void SwipePressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
+    {
+        if (_swipeAnimating || sender is not Control root) return;
+        // The seek bar owns horizontal drags; never start a swipe from it.
+        if (e.Source is Avalonia.Visual source &&
+            Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Slider>(source, true) is not null)
+        {
+            _swipeStart = null;
+            return;
+        }
+        _swipeStart = e.GetPosition(root);
+        _swipeStartedAt = DateTimeOffset.UtcNow;
+        _swipeActive = false;
+    }
+
+    private void SwipeMoved(object? sender, Avalonia.Input.PointerEventArgs e)
+    {
+        if (_swipeStart is not { } start || _swipeAnimating || sender is not Control root) return;
+        var dy = e.GetPosition(root).Y - start.Y;
+        var dx = e.GetPosition(root).X - start.X;
+        if (!_swipeActive)
+        {
+            // Wait until the finger clearly moves down more than sideways.
+            if (dy < 14 || Math.Abs(dy) < Math.Abs(dx) * 1.5) return;
+            _swipeActive = true;
+        }
+        SetPlayerOffset(root, Math.Max(0, dy));
+    }
+
+    private async void SwipeReleased(object? sender, Avalonia.Input.PointerReleasedEventArgs e)
+    {
+        if (sender is not Control root) return;
+        var start = _swipeStart;
+        var active = _swipeActive;
+        _swipeStart = null;
+        _swipeActive = false;
+        if (!active || start is null || _swipeAnimating) return;
+
+        var dy = Math.Max(0, e.GetPosition(root).Y - start.Value.Y);
+        var elapsed = Math.Max(1, (DateTimeOffset.UtcNow - _swipeStartedAt).TotalMilliseconds);
+        var fling = dy / elapsed > 0.6 && dy > 60;
+        var height = Math.Max(1, root.Bounds.Height);
+        _swipeAnimating = true;
+        try
+        {
+            if (dy > height * 0.22 || fling)
+            {
+                await AnimatePlayerOffsetAsync(root, dy, height, 180);
+                _viewModel.CloseFullPlayer();
+                SetPlayerOffset(root, 0);
+            }
+            else
+            {
+                await AnimatePlayerOffsetAsync(root, dy, 0, 160);
+            }
+        }
+        finally { _swipeAnimating = false; }
+    }
+
+    private void SwipeCaptureLost(object? sender, Avalonia.Input.PointerCaptureLostEventArgs e)
+    {
+        if (_swipeActive || _swipeAnimating || sender is not Control root) return;
+        _swipeStart = null;
+    }
+
+    private static void SetPlayerOffset(Control root, double y)
+    {
+        if (root.RenderTransform is Avalonia.Media.TranslateTransform t) t.Y = y;
+        var height = Math.Max(1, root.Bounds.Height);
+        root.Opacity = 1 - Math.Clamp(y / height, 0, 1) * 0.55;
+    }
+
+    private static async Task AnimatePlayerOffsetAsync(Control root, double from, double to, int milliseconds)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            var t = Math.Min(1d, clock.ElapsedMilliseconds / (double)milliseconds);
+            var eased = 1 - Math.Pow(1 - t, 3);
+            SetPlayerOffset(root, from + (to - from) * eased);
+            if (t >= 1) break;
+            await Task.Delay(16);
+        }
+        if (to == 0) root.Opacity = 1;
+    }
+
+    private sealed class SeekPreviewObserver(MainView owner) : IObserver<double>
+    {
+        public void OnNext(double value) => owner.ShowSeekPreview(value);
+        public void OnError(Exception error) { }
+        public void OnCompleted() { }
+    }
+
+    /// <summary>While the thumb is being dragged, keep the time labels in step with it.</summary>
+    private void ShowSeekPreview(double value)
+    {
+        if (!_isSeekingPlaybackSlider || _isUpdatingPlaybackSlider) return;
+        var slider = ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider");
+        var positionLabel = ResolveControl(PlaybackPositionLabel, "PlaybackPositionLabel");
+        var remainingLabel = ResolveControl(PlaybackRemainingLabel, "PlaybackRemainingLabel");
+        if (slider is null || positionLabel is null || remainingLabel is null) return;
+        positionLabel.Text = FormatPlaybackTime((long)Math.Max(0, value));
+        remainingLabel.Text = "−" + FormatPlaybackTime((long)Math.Max(0, slider.Maximum - value));
+    }
+
     private void PlaybackSeekSliderPointerPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
     {
         if (_isUpdatingPlaybackSlider || _localAudioPlayer is null || _playingAudiobookId is null)
@@ -1095,6 +1245,8 @@ public partial class MainView : UserControl
         {
             var duration = player.DurationMilliseconds;
             var target = GetAudiobookSeekTarget(seekSlider.Value, player.PositionMilliseconds, duration);
+            _pendingSeekTargetMs = target;
+            _pendingSeekSetAt = DateTimeOffset.UtcNow;
             player.Seek(target);
             UpdateCurrentChapterUi(target, duration);
             UpdatePlaybackProgressUi();
@@ -1880,7 +2032,32 @@ public partial class MainView : UserControl
             return;
         }
 
+        await ResumeOrStartAsync();
+    }
+
+    private async Task ResumeOrStartAsync()
+    {
+        if (_downloadQueue is not null)
+        {
+            var items = await _downloadQueue.GetItemsAsync();
+            if (!items.Any(x => x.Status == DownloadStatus.Queued) &&
+                items.Where(x => x.Status == DownloadStatus.Paused).OrderByDescending(x => x.UpdatedAtUtc).FirstOrDefault() is { } paused)
+            {
+                await ResumeItemAsync(paused.AudiobookId);
+                return;
+            }
+        }
         await StartPendingDownloadsAsync();
+    }
+
+    private async Task ResumeItemAsync(string id)
+    {
+        if (_downloadQueue is null) return;
+        var item = (await _downloadQueue.GetItemsAsync()).FirstOrDefault(x => x.AudiobookId == id);
+        if (item?.Status == DownloadStatus.Paused)
+            await _downloadQueue.UpdateStatusAsync(id, DownloadStatus.Queued);
+        await _viewModel.RefreshDownloadQueueAsync();
+        await StartPendingDownloadsAsync(id);
     }
 
     public async void ActiveDownloadToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1891,18 +2068,8 @@ public partial class MainView : UserControl
             return;
         }
 
-        // Resume: turn the paused book back into a queued one, then start the worker.
-        var id = _viewModel.ActiveDownloadAudiobookId;
-        if (id is not null && _downloadQueue is not null)
-        {
-            var item = (await _downloadQueue.GetItemsAsync()).FirstOrDefault(x => x.AudiobookId == id);
-            if (item?.Status == DownloadStatus.Paused)
-            {
-                await _downloadQueue.UpdateStatusAsync(id, DownloadStatus.Queued);
-                await _viewModel.RefreshDownloadQueueAsync();
-            }
-        }
-        await StartPendingDownloadsAsync();
+        if (_viewModel.ActiveDownloadAudiobookId is { } id)
+            await ResumeItemAsync(id);
     }
 
     private void ActiveDownloadRemoveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1970,8 +2137,12 @@ public partial class MainView : UserControl
         await _viewModel.ConfirmQueueRemovalAsync();
     }
 
-    private async Task StartPendingDownloadsAsync()
+    private string? _preferredNextDownloadId;
+
+    private async Task StartPendingDownloadsAsync(string? preferredId = null)
     {
+        if (preferredId is not null)
+            _preferredNextDownloadId = preferredId;
         if (_downloadWorker is null || _downloadQueue is null)
         {
             _viewModel.ReportDownloadSettingsStatus("The download worker is unavailable in this build.");
@@ -2025,7 +2196,7 @@ public partial class MainView : UserControl
         if (previousCompletion is not null)
         {
             await previousCompletion;
-            await StartPendingDownloadsAsync();
+            await StartPendingDownloadsAsync(preferredId);
             return;
         }
 
@@ -2038,13 +2209,7 @@ public partial class MainView : UserControl
             var queuedItems = await _downloadQueue.GetItemsAsync(cancellation.Token);
             foreach (var done in queuedItems.Where(entry => entry.Status == DownloadStatus.Completed))
                 completedBefore.Add(done.AudiobookId);
-            foreach (var pausedItem in queuedItems.Where(item => item.Status == DownloadStatus.Paused))
-            {
-                await _downloadQueue.UpdateStatusAsync(
-                    pausedItem.AudiobookId, DownloadStatus.Queued,
-                    cancellationToken: cancellation.Token);
-            }
-
+            // Paused books stay paused. Only the user's Resume turns one back into Queued.
             await _viewModel.RefreshDownloadQueueAsync(cancellation.Token);
             queuedItems = await _downloadQueue.GetItemsAsync(cancellation.Token);
             if (!queuedItems.Any(item => item.Status == DownloadStatus.Queued))
@@ -2058,7 +2223,9 @@ public partial class MainView : UserControl
             var lastNotificationBytes = 0L;
             var lastNotificationAt = DateTimeOffset.UtcNow;
             var lastNotificationPercent = -1;
+            var smoothedSpeed = 0d;
             string? lastStage = null;
+            string? lastBookId = null;
             var progress = new Progress<DownloadQueueProgress>(value =>
             {
                 if (!_viewModel.IsDownloadQueueRunning)
@@ -2067,39 +2234,51 @@ public partial class MainView : UserControl
                 var now = DateTimeOffset.UtcNow;
                 var percent = value.Percentage is { } p ? (int)Math.Clamp(Math.Round(p), 0, 100) : (int?)null;
                 var stageChanged = value.Stage != lastStage;
+                var bookChanged = value.AudiobookId != lastBookId;
+                if (bookChanged)
+                {
+                    lastBookId = value.AudiobookId;
+                    lastNotificationBytes = value.BytesReceived;
+                    lastNotificationAt = now;
+                    smoothedSpeed = 0;
+                }
                 if (stageChanged && value.Stage is not null)
                 {
                     lastStage = value.Stage;
                     _viewModel.ReportDownloadSettingsStatus(value.Stage + "…");
                 }
-                if (!stageChanged && now - lastNotificationAt < TimeSpan.FromSeconds(1) &&
-                    percent == lastNotificationPercent)
+                if (!stageChanged && !bookChanged && now - lastNotificationAt < TimeSpan.FromSeconds(1))
                     return;
 
                 var title = _viewModel.QueueItems.FirstOrDefault(item => item.AudiobookId == value.AudiobookId)?.DisplayTitle
                     ?? "Downloading audiobook";
-                var elapsed = Math.Max(0.1, (now - lastNotificationAt).TotalSeconds);
-                var speed = Math.Max(0, value.BytesReceived - lastNotificationBytes) / elapsed;
-                lastNotificationBytes = value.BytesReceived;
-                lastNotificationAt = now;
+                var stage = value.Stage ?? "Downloading";
+                string sizeText = string.Empty, speedText = string.Empty, etaText = string.Empty;
+                if (stage == "Downloading")
+                {
+                    var elapsed = Math.Max(0.1, (now - lastNotificationAt).TotalSeconds);
+                    var instant = Math.Max(0, value.BytesReceived - lastNotificationBytes) / elapsed;
+                    smoothedSpeed = smoothedSpeed <= 0 ? instant : smoothedSpeed * 0.6 + instant * 0.4;
+                    lastNotificationBytes = value.BytesReceived;
+                    lastNotificationAt = now;
+                    sizeText = value.TotalBytes is > 0
+                        ? $"{FormatTransferBytes(value.BytesReceived)} of {FormatTransferBytes(value.TotalBytes.Value)}"
+                        : $"{FormatTransferBytes(value.BytesReceived)} downloaded";
+                    speedText = smoothedSpeed >= 1 ? $"{FormatTransferBytes((long)smoothedSpeed)}/s" : string.Empty;
+                    if (smoothedSpeed >= 1 && value.TotalBytes is > 0 && value.TotalBytes.Value > value.BytesReceived)
+                        etaText = FormatTransferEta(TimeSpan.FromSeconds((value.TotalBytes.Value - value.BytesReceived) / smoothedSpeed)) + " left";
+                }
+                else
+                {
+                    lastNotificationAt = now;
+                }
                 lastNotificationPercent = percent ?? -1;
-                var detail = value.TotalBytes is > 0
-                    ? $"{value.Percentage:0}% · {FormatTransferBytes(value.BytesReceived)} of {FormatTransferBytes(value.TotalBytes.Value)} · {FormatTransferBytes((long)speed)}/s"
-                    : $"{FormatTransferBytes(value.BytesReceived)} downloaded · {FormatTransferBytes((long)speed)}/s";
-                if (speed > 0 && value.TotalBytes is > 0 && value.TotalBytes.Value > value.BytesReceived)
-                {
-                    var remaining = TimeSpan.FromSeconds((value.TotalBytes.Value - value.BytesReceived) / speed);
-                    detail += $" · {FormatTransferEta(remaining)} left";
-                }
-                if (value.Stage is { } stage && stage != "Downloading")
-                {
-                    title = $"{stage}: {title}";
-                    detail = percent is { } pc ? $"{stage}… {pc}%" : $"{stage}…";
-                }
-                PlatformDownloadNotificationUpdateAction?.Invoke(title, detail, percent, percent is null);
+                PlatformDownloadNotificationUpdateAction?.Invoke(
+                    new DownloadNotificationInfo(title, stage, percent, sizeText, speedText, etaText));
             });
 
-            while (await _downloadWorker.ProcessNextAsync(progress, cancellation.Token))
+            while (await _downloadWorker.ProcessNextAsync(
+                progress, cancellation.Token, Interlocked.Exchange(ref _preferredNextDownloadId, null)))
             {
                 await _viewModel.RefreshDownloadQueueAsync(cancellation.Token);
                 await _viewModel.RefreshLibraryAfterDownloadAsync(cancellation.Token);
@@ -2264,13 +2443,13 @@ public partial class MainView : UserControl
             return;
         }
 
-        // Re-enqueue a paused provider item before requesting a run. If another
-        // item is already downloading, that runner will pick this one up next.
-        await _viewModel.EnqueueAudibleDownloadAsync(
-            currentItem.AudiobookId, currentItem.DisplayTitle ?? "Audible audiobook");
-        await _viewModel.RefreshDownloadQueueAsync();
-        await StartPendingDownloadsAsync();
+        // Resume a paused book, or start a queued one, exactly the one that was tapped.
+        // Other paused books are left alone.
+        await ResumeItemAsync(currentItem.AudiobookId);
     }
+
+    private void ShowMoreAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.ShowMoreAudibleBooks();
 
     private void HomeTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectTab(0);
     private void AudibleLibraryTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectTab(1);
@@ -2283,8 +2462,23 @@ public partial class MainView : UserControl
         UpdatePlaybackProgressUi();
     }
 
-    private void CloseFullPlayerClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => _viewModel.CloseFullPlayer();
+    private async void CloseFullPlayerClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var root = ResolveControl(FullPlayerRoot, "FullPlayerRoot");
+        if (root is null || _swipeAnimating)
+        {
+            _viewModel.CloseFullPlayer();
+            return;
+        }
+        _swipeAnimating = true;
+        try
+        {
+            await AnimatePlayerOffsetAsync(root, 0, Math.Max(1, root.Bounds.Height), 200);
+            _viewModel.CloseFullPlayer();
+            SetPlayerOffset(root, 0);
+        }
+        finally { _swipeAnimating = false; }
+    }
 
     private void OpenChaptersClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.OpenChapters();

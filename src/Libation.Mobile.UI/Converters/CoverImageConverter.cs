@@ -10,15 +10,31 @@ public sealed class CoverImageConverter : IValueConverter
 {
     private static readonly ConcurrentDictionary<string, Bitmap> Cache = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Covers are decoded at the size they are shown. Decoding every cover at full size on the UI
+    /// thread made start-up and the library page slow. The parameter is the target width in pixels.
+    /// </summary>
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         if (value is not string path || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             return null;
 
+        var width = parameter switch
+        {
+            int number => number,
+            string text when int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) => parsed,
+            _ => 192
+        };
+        width = Math.Clamp(width, 48, 1024);
+
         try
         {
             var fullPath = Path.GetFullPath(path);
-            return Cache.GetOrAdd(fullPath, static key => new Bitmap(key));
+            return Cache.GetOrAdd($"{fullPath}|{width}", static (key, state) =>
+            {
+                using var stream = File.OpenRead(state.path);
+                return Bitmap.DecodeToWidth(stream, state.width, BitmapInterpolationMode.MediumQuality);
+            }, (path: fullPath, width));
         }
         catch (Exception)
         {

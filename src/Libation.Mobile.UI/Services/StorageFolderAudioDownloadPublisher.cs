@@ -48,6 +48,41 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         if (!LocalAudioImportService.IsSupportedFileName("audio" + extension))
             throw new InvalidDataException("The downloaded file format is not supported by the VØRATH player.");
 
+        // Register the book first. The private copy is what the player uses, and it is quick and
+        // local. Once this is done the book is in Downloaded and the Library no matter what
+        // happens to the copy into the user's folder afterwards.
+        var localFileName = $"{SafeSegment(book.Title)}{extension}";
+        await using (var localInput = new FileStream(
+            stagingFilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+            64 * 1024, useAsync: true))
+        {
+            var localPath = await _audioImportService.ImportAsync(
+                book.Id, localFileName, localInput, cancellationToken);
+            await _repository.UpsertAsync(book with
+            {
+                AudioFilePath = localPath,
+                FileSizeBytes = staging.Length,
+                Status = "Downloaded"
+            }, cancellationToken);
+        }
+
+        try
+        {
+            await ExportToSelectedFolderAsync(book, staging, extension, stagingFilePath, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new DownloadFailureException(
+                "Saved in the app, but copying to your folder failed: " +
+                DownloadDiagnostics.Describe("Copying to your folder", exception),
+                exception);
+        }
+    }
+
+    private async Task ExportToSelectedFolderAsync(
+        Audiobook book, FileInfo staging, string extension, string stagingFilePath,
+        CancellationToken cancellationToken)
+    {
         var settings = (await _settingsStore.GetAsync(cancellationToken)).Normalize();
         if (!settings.HasSelectedDirectory)
             throw new InvalidOperationException("Choose a download folder in Settings before starting downloads.");
@@ -104,20 +139,6 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
             if (settings.SaveCoverImage)
                 await TryWriteCoverFileAsync(destination, book, fileName, settings.FolderOrganization, cancellationToken);
 
-            // VØRATH's current player uses app-private file paths. Keep the selected
-            // folder copy as the user's export and add a private playable copy too.
-            await using var localInput = new FileStream(
-                stagingFilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                64 * 1024, useAsync: true);
-            var localPath = await _audioImportService.ImportAsync(
-                book.Id, fileName, localInput, cancellationToken);
-
-            await _repository.UpsertAsync(book with
-            {
-                AudioFilePath = localPath,
-                FileSizeBytes = staging.Length,
-                Status = "Downloaded"
-            }, cancellationToken);
             published = true;
         }
         finally

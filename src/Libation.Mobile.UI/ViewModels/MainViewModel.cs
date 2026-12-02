@@ -329,7 +329,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
     public bool IsHomeNavigationSelected => _selectedTabIndex == 0;
-    public bool IsHomeBrandingVisible => _selectedTabIndex == 0 && !IsChaptersVisible;
+    public bool IsHomeBrandingVisible => IsHomeTab;
     public bool IsHomeTab => _selectedTabIndex == 0 && !_isHomeSearchVisible && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
     public bool IsHomeSearchVisible => _selectedTabIndex == 0 && _isHomeSearchVisible && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
     public bool IsAudibleLibraryTab => _selectedTabIndex == 1 && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
@@ -1091,8 +1091,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             : "Start pending downloads";
     private DownloadQueueItem? ActiveQueueItem =>
         QueueItems.FirstOrDefault(item => item.Status == DownloadStatus.Downloading)
-        ?? QueueItems.FirstOrDefault(item => item.Status == DownloadStatus.Paused);
-    private bool IsActiveItemPaused => ActiveQueueItem?.Status == DownloadStatus.Paused;
+        ;
+    private bool IsActiveItemPaused => false;
     public string? ActiveDownloadAudiobookId => ActiveQueueItem?.AudiobookId;
     public bool HasActiveDownloadProgress => ActiveQueueItem is not null;
     public bool ShowQueueActionButton => !HasActiveDownloadProgress;
@@ -1111,7 +1111,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
             : $"{FormatDownloadBytes(_activeDownloadProgress.BytesReceived)} downloaded";
     public double ActiveDownloadProgressPercent => IsActiveItemPaused
         ? ActiveQueueItem?.ProgressPercentage ?? 0d
-        : _activeDownloadProgress?.Percentage ?? ActiveQueueItem?.ProgressPercentage ?? 0d;
+        : _activeDownloadProgress?.Percentage
+            ?? (_activeDownloadProgress?.Stage is { } st && st != "Downloading" ? 100d : null)
+            ?? ActiveQueueItem?.ProgressPercentage ?? 0d;
     public string EmptyMessage => Books.Count > 0 ? string.Empty :
         _allBooks.Count == 0 ? "Your local catalogue is empty." : "No matching audiobooks. Try another title, author or narrator.";
 
@@ -1130,6 +1132,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             // Remove only the three seeded demo rows from older installations.
             foreach (var demo in stored.Where(book => book.Status == "Demo" || book.Id.StartsWith("demo-", StringComparison.Ordinal)).ToArray())
                 await _repository.RemoveAsync(demo.Id, cancellationToken);
+            await RecoverFinishedDownloadsAsync(cancellationToken);
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
             RefreshAudibleBooks(_allBooks);
@@ -1138,6 +1141,31 @@ public sealed class MainViewModel : INotifyPropertyChanged
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception) { ErrorMessage = "Could not load local data. Check app storage and try again."; _allBooks = []; ApplyFilter(_allBooks); }
         finally { IsLoading = false; _loadGate.Release(); }
+    }
+
+    /// <summary>
+    /// If the app was closed or killed after a book's playable copy was written but before the
+    /// catalogue was updated, attach that copy now so the book shows up in Downloaded and Library.
+    /// </summary>
+    private async Task RecoverFinishedDownloadsAsync(CancellationToken cancellationToken)
+    {
+        if (_audioImportService is null) return;
+        try
+        {
+            var books = await _repository.GetBooksAsync(cancellationToken);
+            foreach (var book in books.Where(b => string.IsNullOrWhiteSpace(b.AudioFilePath)))
+            {
+                if (_audioImportService.FindExistingImport(book.Id) is not { } path) continue;
+                await _repository.UpsertAsync(book with
+                {
+                    AudioFilePath = path,
+                    FileSizeBytes = new FileInfo(path).Length,
+                    Status = "Downloaded"
+                }, cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception) { /* Recovery is best effort; it must never block start-up. */ }
     }
 
     public Task ReloadAsync(CancellationToken cancellationToken = default) => InitializeAsync(cancellationToken);
@@ -1757,6 +1785,35 @@ public sealed class MainViewModel : INotifyPropertyChanged
         NotifyActiveDownloadChanged();
     }
 
+    private const int AudiblePageSize = 30;
+    private Audiobook[] _audibleMatches = [];
+    private int _audibleShown = AudiblePageSize;
+    private string _lastAudibleQuery = string.Empty;
+
+    public bool HasMoreAudibleBooks => _audibleMatches.Length > AudibleBooks.Count;
+    public string ShowMoreAudibleLabel => $"Show more ({Math.Max(0, _audibleMatches.Length - AudibleBooks.Count)} left)";
+
+    public void ShowMoreAudibleBooks()
+    {
+        _audibleShown += AudiblePageSize;
+        FillAudibleBooks();
+        OnPropertyChanged(nameof(HasAudibleBooks));
+        OnPropertyChanged(nameof(HasNoAudibleBooks));
+    }
+
+    private void FillAudibleBooks()
+    {
+        var wanted = _audibleMatches.Take(_audibleShown).ToArray();
+        // Add or remove only what changed so the list does not rebuild (and flash) on each refresh.
+        var same = AudibleBooks.Count <= wanted.Length &&
+            AudibleBooks.Select((book, index) => ReferenceEquals(book, wanted[index]) || book == wanted[index]).All(x => x);
+        if (!same) AudibleBooks.Clear();
+        for (var index = AudibleBooks.Count; index < wanted.Length; index++)
+            AudibleBooks.Add(wanted[index]);
+        OnPropertyChanged(nameof(HasMoreAudibleBooks));
+        OnPropertyChanged(nameof(ShowMoreAudibleLabel));
+    }
+
     private void RefreshAudibleBooks(IReadOnlyList<Audiobook> source)
     {
         var query = AudibleSearchText.Trim();
@@ -1767,8 +1824,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 || book.Author.Contains(query, StringComparison.OrdinalIgnoreCase))
             .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        AudibleBooks.Clear();
-        foreach (var book in books) AudibleBooks.Add(book);
+        // Showing hundreds of rows with covers at once made the Library page freeze. Show a page at a
+        // time; the user can ask for more.
+        var searchChanged = !string.Equals(_lastAudibleQuery, query, StringComparison.Ordinal);
+        _lastAudibleQuery = query;
+        _audibleMatches = books;
+        if (searchChanged || _audibleShown < AudiblePageSize) _audibleShown = AudiblePageSize;
+        FillAudibleBooks();
         var downloaded = source
             .Where(book => book.Id.StartsWith("provider:", StringComparison.Ordinal)
                 && !string.IsNullOrWhiteSpace(book.AudioFilePath))

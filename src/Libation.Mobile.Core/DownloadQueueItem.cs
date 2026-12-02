@@ -34,9 +34,9 @@ public sealed record DownloadQueueItem(
     [JsonIgnore]
     public bool CanRemove => true;
 
-    /// <summary>The running or paused book is shown once, in the card at the top of the page.</summary>
+    /// <summary>The running book is shown once, in the card at the top of the page. Paused books wait in the queue list.</summary>
     [JsonIgnore]
-    public bool ShowInQueueList => Status is not (DownloadStatus.Downloading or DownloadStatus.Paused);
+    public bool ShowInQueueList => Status != DownloadStatus.Downloading;
 
     [JsonIgnore]
     public bool HasProgress => BytesReceived > 0;

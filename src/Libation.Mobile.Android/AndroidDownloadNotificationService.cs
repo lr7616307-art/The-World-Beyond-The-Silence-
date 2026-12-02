@@ -29,10 +29,17 @@ public sealed class AndroidDownloadNotificationService : Service
     private const string ExtraText = "text";
     private const string ExtraPercent = "percent";
     private const string ExtraIndeterminate = "indeterminate";
+    private const string ExtraStage = "stage";
+    private const string ExtraSize = "size";
+    private const string ExtraSpeed = "speed";
+    private const string ExtraEta = "eta";
 
     private static AndroidDownloadNotificationService? current;
     private string activeTitle = "VØRATH downloads";
-    private string statusText = "Preparing download…";
+    private string stageText = "Starting";
+    private string sizeText = string.Empty;
+    private string speedText = string.Empty;
+    private string etaText = string.Empty;
     private int? percentage;
     private bool indeterminate = true;
     private bool paused;
@@ -46,27 +53,38 @@ public sealed class AndroidDownloadNotificationService : Service
         StartServiceCompat(context, intent);
     }
 
-    public static void Update(Context context, string title, string text, int? percent, bool isIndeterminate)
+    public static void Update(Context context, DownloadNotificationInfo info)
     {
         if (current is { } service)
         {
-            service.activeTitle = title;
-            service.statusText = text;
-            service.percentage = percent;
-            service.indeterminate = isIndeterminate;
-            service.paused = false;
+            service.Apply(info.Title, info.Stage, info.Percent, info.SizeText, info.SpeedText, info.EtaText);
             service.AcquireDownloadWakeLock();
             service.Notify("Pause");
             return;
         }
 
         var intent = CreateIntent(context, ActionUpdate);
-        intent.PutExtra(ExtraTitle, title);
-        intent.PutExtra(ExtraText, text);
-        intent.PutExtra(ExtraIndeterminate, isIndeterminate);
-        if (percent is { } value)
+        intent.PutExtra(ExtraTitle, info.Title);
+        intent.PutExtra(ExtraStage, info.Stage);
+        intent.PutExtra(ExtraSize, info.SizeText);
+        intent.PutExtra(ExtraSpeed, info.SpeedText);
+        intent.PutExtra(ExtraEta, info.EtaText);
+        intent.PutExtra(ExtraIndeterminate, info.Percent is null);
+        if (info.Percent is { } value)
             intent.PutExtra(ExtraPercent, value);
         StartServiceCompat(context, intent);
+    }
+
+    private void Apply(string title, string stage, int? percent, string size, string speed, string eta)
+    {
+        activeTitle = title;
+        stageText = stage;
+        percentage = percent;
+        indeterminate = percent is null;
+        sizeText = size;
+        speedText = speed;
+        etaText = eta;
+        paused = false;
     }
 
     public static void SetPaused(Context context)
@@ -75,7 +93,10 @@ public sealed class AndroidDownloadNotificationService : Service
         {
             service.paused = true;
             service.ReleaseDownloadWakeLock();
-            service.statusText = "Paused · partial download data is saved";
+            service.stageText = "Paused";
+            service.sizeText = string.Empty;
+            service.speedText = string.Empty;
+            service.etaText = string.Empty;
             service.indeterminate = false;
             service.Notify("Resume");
             return;
@@ -186,8 +207,18 @@ public sealed class AndroidDownloadNotificationService : Service
         if (action == ActionStart || action == ActionUpdate || action == ActionPaused)
         {
             activeTitle = intent?.GetStringExtra(ExtraTitle) ?? activeTitle;
-            statusText = intent?.GetStringExtra(ExtraText) ??
-                (action == ActionPaused ? "Paused · partial download data is saved" : statusText);
+            if (action == ActionPaused)
+            {
+                stageText = "Paused";
+                sizeText = speedText = etaText = string.Empty;
+            }
+            else
+            {
+                stageText = intent?.GetStringExtra(ExtraStage) ?? stageText;
+                sizeText = intent?.GetStringExtra(ExtraSize) ?? string.Empty;
+                speedText = intent?.GetStringExtra(ExtraSpeed) ?? string.Empty;
+                etaText = intent?.GetStringExtra(ExtraEta) ?? string.Empty;
+            }
             percentage = intent?.HasExtra(ExtraPercent) == true ? intent.GetIntExtra(ExtraPercent, 0) : percentage;
             indeterminate = intent?.HasExtra(ExtraIndeterminate) == true
                 ? intent.GetBooleanExtra(ExtraIndeterminate, true)
@@ -213,7 +244,8 @@ public sealed class AndroidDownloadNotificationService : Service
         if (action == ActionPause)
         {
             paused = true;
-            statusText = "Pausing · saving partial download data";
+            stageText = "Pausing";
+            sizeText = speedText = etaText = string.Empty;
             // Hide actions until the worker has fully unwound. MainView will
             // publish the Resume action only after the .part checkpoint is flushed.
             Notify(null);
@@ -225,7 +257,8 @@ public sealed class AndroidDownloadNotificationService : Service
         {
             paused = false;
             AcquireDownloadWakeLock();
-            statusText = "Resuming download…";
+            stageText = "Resuming";
+            sizeText = speedText = etaText = string.Empty;
             Notify("Pause");
             MainView.PlatformDownloadQueueResumeAction?.Invoke();
             return StartCommandResult.Sticky;
@@ -237,7 +270,10 @@ public sealed class AndroidDownloadNotificationService : Service
     private void Notify(string? actionLabel, string? overrideText = null)
     {
         if (overrideText is not null)
-            statusText = overrideText;
+        {
+            stageText = overrideText;
+            sizeText = speedText = etaText = string.Empty;
+        }
         var notification = BuildNotification(actionLabel);
         if (!isForeground)
         {
@@ -252,10 +288,33 @@ public sealed class AndroidDownloadNotificationService : Service
 
     private Notification BuildNotification(string? actionLabel)
     {
+        // Collapsed view: one line of status. Expanded view: the full title and every detail.
+        var pct = percentage is { } pc ? $"{pc}%" : string.Empty;
+        var summary = paused || stageText is "Pausing" or "Resuming"
+            ? stageText
+            : string.Join(" · ", new[] { stageText, pct, speedText }.Where(x => x.Length > 0));
+
+        var lines = new List<string>();
+        if (paused || stageText is "Pausing" or "Resuming")
+        {
+            lines.Add(stageText);
+        }
+        else
+        {
+            lines.Add(string.Join(" · ", new[] { stageText, pct }.Where(x => x.Length > 0)));
+            if (sizeText.Length > 0) lines.Add(sizeText);
+            var rate = string.Join(" · ", new[] { speedText, etaText }.Where(x => x.Length > 0));
+            if (rate.Length > 0) lines.Add(rate);
+        }
+        var bigText = string.Join("\n", lines);
+
         var builder = new Notification.Builder(this, ChannelId)
             .SetSmallIcon(Resource.Drawable.vorath_notification)
-            .SetContentTitle(activeTitle.Length > 64 ? activeTitle[..64] : activeTitle)
-            .SetContentText(statusText.Length > 180 ? statusText[..180] : statusText)
+            .SetContentTitle(activeTitle)
+            .SetContentText(summary)
+            .SetStyle(new Notification.BigTextStyle()
+                .SetBigContentTitle(activeTitle)
+                .BigText(bigText))
             .SetCategory(Notification.CategoryProgress)
             .SetOnlyAlertOnce(true)
             .SetOngoing(actionLabel is not null);

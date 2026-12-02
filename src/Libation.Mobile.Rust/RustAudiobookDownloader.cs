@@ -320,6 +320,8 @@ public sealed partial class RustAudiobookDownloader(
         }
         else
         {
+            // A fresh transfer must not start on top of a stale partial file from an earlier attempt.
+            TryDelete(encryptedPath);
             var headers = new JsonObject();
             foreach (var (name, value) in license.RequestHeaders) headers[name] = value;
 
@@ -402,7 +404,7 @@ public sealed partial class RustAudiobookDownloader(
 
         progress?.Report(new AudiobookDownloadProgress(DownloadStage.Decrypting, 0));
         using var stopMonitor = new CancellationTokenSource();
-        var monitor = MonitorProgressAsync(progressPath, metadata.DurationSeconds, progress, stopMonitor.Token);
+        var monitor = MonitorProgressAsync(progressPath, metadata.DurationSeconds, encryptedPath, outputPath, progress, stopMonitor.Token);
         FfmpegResult result;
         try
         {
@@ -420,18 +422,29 @@ public sealed partial class RustAudiobookDownloader(
     }
 
     private static async Task MonitorProgressAsync(
-        string progressPath, double? durationSeconds,
+        string progressPath, double? durationSeconds, string inputPath, string outputPath,
         IProgress<AudiobookDownloadProgress>? progress, CancellationToken stop)
     {
-        if (progress is null || durationSeconds is not > 0) return;
+        if (progress is null) return;
         try
         {
+            long inputLength = 0;
+            try { inputLength = new FileInfo(inputPath).Length; } catch (IOException) { }
             while (!stop.IsCancellationRequested)
             {
                 await Task.Delay(500, stop).ConfigureAwait(false);
-                if (FfmpegProgressReader.TryReadSeconds(progressPath) is { } seconds)
-                    progress.Report(new AudiobookDownloadProgress(
-                        DownloadStage.Decrypting, Math.Clamp(seconds / durationSeconds.Value * 100d, 0d, 99d)));
+                double? percent = null;
+                if (durationSeconds is > 0 && FfmpegProgressReader.TryReadSeconds(progressPath) is { } seconds)
+                    percent = seconds / durationSeconds.Value * 100d;
+                else if (inputLength > 0)
+                {
+                    // The audio is copied, not re-encoded, so the unlocked file ends up about as big
+                    // as the download. Its growth is a steady measure of progress.
+                    try { percent = new FileInfo(outputPath).Length * 100d / inputLength; }
+                    catch (IOException) { }
+                }
+                if (percent is { } p)
+                    progress.Report(new AudiobookDownloadProgress(DownloadStage.Decrypting, Math.Clamp(p, 0d, 99d)));
             }
         }
         catch (OperationCanceledException) { /* Normal: decrypt finished. */ }

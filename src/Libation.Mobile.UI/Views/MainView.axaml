@@ -165,10 +165,8 @@
           </StackPanel>
 
           <StackPanel IsVisible="{Binding IsHomeSearchVisible}" Spacing="14">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-              <Button Grid.Column="0" Content="‹" FontSize="28" Padding="6,0"
-                      Background="Transparent" BorderThickness="0" Click="CloseHomeSearchClicked"/>
-              <TextBox Grid.Column="1" PlaceholderText="Search your audiobooks"
+            <Grid ColumnDefinitions="*" ColumnSpacing="10">
+              <TextBox Grid.Column="0" PlaceholderText="Search your audiobooks"
                        Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                        VerticalContentAlignment="Center"/>
             </Grid>
@@ -212,11 +210,10 @@
           <StackPanel IsVisible="{Binding IsBookDetailsVisible}" Spacing="14">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Text="AUDIOBOOK DETAILS" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8" VerticalAlignment="Center"/>
-              <Button Grid.Column="1" Content="‹  Back" Click="CloseBookDetailsClicked"/>
             </Grid>
             <Border CornerRadius="22" Padding="18" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="13">
-                <Image Width="260" Height="260" HorizontalAlignment="Center" Source="{Binding DetailBook.CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="Uniform"/>
+                <Image Width="260" Height="260" HorizontalAlignment="Center" Source="{Binding DetailBook.CoverImagePath, Converter={StaticResource CoverImageConverter}, ConverterParameter=480}" Stretch="Uniform"/>
                 <TextBlock Text="{Binding DetailBook.Title}" FontSize="25" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center"/>
                 <TextBlock Text="{Binding DetailBook.Author}" FontSize="17" TextAlignment="Center" Foreground="#C4B5FD"/>
                 <TextBlock Text="{Binding DetailBook.Narrator}" FontSize="14" TextAlignment="Center" Opacity="0.75"/>
@@ -418,6 +415,9 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <Button Content="{Binding ShowMoreAudibleLabel}" HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center" Padding="14,12"
+                    IsVisible="{Binding HasMoreAudibleBooks}" Click="ShowMoreAudibleClicked"/>
           </StackPanel>
 
           <StackPanel x:Name="AccountContentPanel" IsVisible="{Binding IsAudibleAccountTab}" Spacing="16">
@@ -501,9 +501,8 @@
           </StackPanel>
 
           <StackPanel IsVisible="{Binding IsDownloadsPageVisible}" Spacing="16">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-              <Button Grid.Column="0" Content="‹  Back" Padding="12,8" Click="CloseDownloadsPageClicked"/>
-              <TextBlock Grid.Column="1" Text="Downloads" FontSize="28" FontWeight="Bold"
+            <Grid ColumnDefinitions="*" ColumnSpacing="10">
+              <TextBlock Grid.Column="0" Text="Downloads" FontSize="28" FontWeight="Bold"
                          VerticalAlignment="Center"/>
             </Grid>
                         <Border CornerRadius="20" Padding="16" Background="#2A1F4A" BorderBrush="#7C5CD6" BorderThickness="1"
@@ -599,68 +598,6 @@
             </Border>
           </StackPanel>
 
-          <StackPanel IsVisible="{Binding IsFullPlayerVisible}" Spacing="14">
-            <Border CornerRadius="24" Padding="18" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
-              <StackPanel Spacing="14">
-                <Grid Width="320" Height="320" HorizontalAlignment="Center">
-                  <Image Source="{Binding NowPlayingBook.CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="Uniform"/>
-                  <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0"
-                          HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8"
-                          Background="Transparent" BorderThickness="0" CornerRadius="0"
-                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                          ToolTip.Tip="Collapse player" Click="CloseFullPlayerClicked">
-                    <Path Data="{StaticResource CollapsePlayerIconGeometry}" Stroke="#FFFFFF" StrokeThickness="2.4"
-                          StrokeLineCap="Round" Width="22" Height="22" Stretch="Uniform"/>
-                  </Button>
-                </Grid>
-                <TextBlock Text="{Binding NowPlayingBook.Title}" FontSize="24" FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding NowPlayingBook.Author}" FontSize="16" TextAlignment="Center" Opacity="0.7"/>
-                <TextBlock x:Name="CurrentChapterTitleLabel" Text="Ready when you are" FontSize="14" TextAlignment="Center" Foreground="#D8C7FF" TextWrapping="Wrap"/>
-                <TextBlock x:Name="ChapterProgressLabel" Text="{Binding NowPlayingChapterCountLabel}" FontSize="12" TextAlignment="Center" Opacity="0.65"/>
-                <Slider x:Name="PlaybackSeekSlider" Minimum="0" Maximum="1000" Value="0"
-                        IsEnabled="False" MinHeight="36" Foreground="#FFFFFF"
-                        IsSnapToTickEnabled="False" TickFrequency="0"/>
-                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
-                  <TextBlock x:Name="PlaybackPositionLabel" Grid.Column="0" Text="00:00" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Left"/>
-                  <TextBlock x:Name="PlaybackDurationLabel" Grid.Column="1" Text="--:--" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Center"/>
-                  <TextBlock x:Name="PlaybackRemainingLabel" Grid.Column="2" Text="−--:--" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Right"/>
-                </Grid>
-                <Grid ColumnDefinitions="*,*,*,*,*" ColumnSpacing="3">
-                  <Button Grid.Column="0" Foreground="#FFFFFF" Background="Transparent" BorderThickness="0" ToolTip.Tip="Previous chapter" Click="PreviousChapterClicked">
-                    <Path Data="{StaticResource PreviousChapterIconGeometry}" Fill="#FFFFFF" Width="22" Height="22" Stretch="Uniform"/>
-                  </Button>
-                  <Button Grid.Column="1" Foreground="#FFFFFF" Background="Transparent" BorderThickness="0" ToolTip.Tip="Rewind 10 seconds" Click="RewindAudioClicked">
-                    <Path Data="{StaticResource RewindIconGeometry}" Stroke="#FFFFFF" StrokeThickness="2.2"
-                          StrokeLineCap="Round" Width="22" Height="22" Stretch="Uniform"/>
-                  </Button>
-                  <Button x:Name="PlayPauseButton" Grid.Column="2" Width="56" Height="56" MinWidth="56" MinHeight="56" Padding="0"
-                          Foreground="#FFFFFF" Background="Transparent" BorderBrush="#FFFFFF" BorderThickness="1" CornerRadius="28"
-                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                          Click="TogglePlaybackClicked">
-                    <Path Data="{StaticResource PlayerPlayIconGeometry}" Fill="#FFFFFF" Width="22" Height="22" Stretch="Uniform"
-                          HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Path.RenderTransform>
-                      <TranslateTransform X="3"/>
-                    </Path.RenderTransform>
-                  </Path>
-                  </Button>
-                  <Button Grid.Column="3" Foreground="#FFFFFF" Background="Transparent" BorderThickness="0" ToolTip.Tip="Forward 10 seconds" Click="ForwardAudioClicked">
-                    <Path Data="{StaticResource ForwardIconGeometry}" Stroke="#FFFFFF" StrokeThickness="2.2"
-                          StrokeLineCap="Round" Width="22" Height="22" Stretch="Uniform"/>
-                  </Button>
-                  <Button Grid.Column="4" Foreground="#FFFFFF" Background="Transparent" BorderThickness="0" ToolTip.Tip="Next chapter" Click="NextChapterClicked">
-                    <Path Data="{StaticResource NextChapterIconGeometry}" Fill="#FFFFFF" Width="22" Height="22" Stretch="Uniform"/>
-                  </Button>
-                </Grid>
-                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                  <Button x:Name="PlaybackSpeedButton" Grid.Column="0" Content="Speed · 1.0×" Click="PlaybackSpeedClicked"/>
-                  <Button x:Name="SleepTimerButton" Grid.Column="1" Content="Timer" Click="SleepTimerClicked"/>
-                  <Button Grid.Column="2" Content="Chapters" Click="OpenChaptersClicked"/>
-                </Grid>
-              </StackPanel>
-            </Border>
-          </StackPanel>
-
           <StackPanel IsVisible="{Binding IsChaptersVisible}" Spacing="10">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Grid.Column="0" Text="Chapters" FontSize="26" FontWeight="Bold"/>
@@ -694,6 +631,89 @@
                    HorizontalAlignment="Center" VerticalAlignment="Center"
                    TextAlignment="Center"/>
       </Button>
+    </Grid>
+
+    <Grid x:Name="FullPlayerRoot" Grid.Row="0" Background="#0B0911" ZIndex="15"
+          IsVisible="{Binding IsFullPlayerVisible}"
+          RowDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
+      <Grid Grid.Row="0" ColumnDefinitions="56,*,56" Margin="8,10,8,0">
+        <Button Grid.Column="0" Width="48" Height="48" MinWidth="48" MinHeight="48" Padding="0"
+                Background="Transparent" BorderThickness="0" CornerRadius="24"
+                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                ToolTip.Tip="Minimise player" Click="CloseFullPlayerClicked">
+          <Path Data="{StaticResource CollapsePlayerIconGeometry}" Stroke="#FFFFFF" StrokeThickness="2.4"
+                StrokeLineCap="Round" Width="24" Height="24" Stretch="Uniform"/>
+        </Button>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6" IsHitTestVisible="False">
+          <Border Width="38" Height="4" CornerRadius="2" Background="#51416F" HorizontalAlignment="Center"/>
+          <TextBlock Text="NOW PLAYING" FontSize="10" LetterSpacing="2" Foreground="#B9A5E8" HorizontalAlignment="Center"/>
+        </StackPanel>
+      </Grid>
+
+      <Border Grid.Row="1" Margin="28,12" CornerRadius="18" ClipToBounds="True" Background="#171321"
+              HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360" MaxHeight="360">
+        <Image Source="{Binding NowPlayingBook.CoverImagePath, Converter={StaticResource CoverImageConverter}, ConverterParameter=480}"
+               Stretch="Uniform"/>
+      </Border>
+
+      <StackPanel Grid.Row="2" Margin="24,4,24,0" Spacing="4">
+        <TextBlock Text="{Binding NowPlayingBook.Title}" FontSize="21" FontWeight="Bold" TextAlignment="Center"
+                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Text="{Binding NowPlayingBook.Author}" FontSize="14" TextAlignment="Center" Opacity="0.7" MaxLines="1"/>
+        <TextBlock x:Name="CurrentChapterTitleLabel" Text="Ready when you are" FontSize="13" TextAlignment="Center"
+                   Foreground="#D8C7FF" TextWrapping="Wrap" MaxLines="2"/>
+        <TextBlock x:Name="ChapterProgressLabel" Text="{Binding NowPlayingChapterCountLabel}" FontSize="11"
+                   TextAlignment="Center" Opacity="0.65"/>
+      </StackPanel>
+
+      <StackPanel Grid.Row="3" Margin="24,8,24,0" Spacing="0">
+        <Slider x:Name="PlaybackSeekSlider" Minimum="0" Maximum="1000" Value="0"
+                IsEnabled="False" MinHeight="40" Foreground="#FFFFFF"
+                IsSnapToTickEnabled="False" TickFrequency="0"/>
+        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4" Margin="0,-6,0,0">
+          <TextBlock x:Name="PlaybackPositionLabel" Grid.Column="0" Text="00:00" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Left"/>
+          <TextBlock x:Name="PlaybackDurationLabel" Grid.Column="1" Text="--:--" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Center"/>
+          <TextBlock x:Name="PlaybackRemainingLabel" Grid.Column="2" Text="−--:--" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Right"/>
+        </Grid>
+      </StackPanel>
+
+      <Grid Grid.Row="4" Margin="16,10,16,0" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="3">
+        <Button Grid.Column="0" Foreground="#FFFFFF" Background="Transparent" BorderThickness="0" ToolTip.Tip="Previous chapter" Click="PreviousChapterClicked">
+          <Path Data="{StaticResource PreviousChapterIconGeometry}" Fill="#FFFFFF" Width="22" Height="22" Stretch="Uniform"/>
+        </Button>
+        <Button Grid.Column="1" Foreground="#FFFFFF" Background="Transparent" BorderThickness="0" ToolTip.Tip="Rewind 10 seconds" Click="RewindAudioClicked">
+          <Path Data="{StaticResource RewindIconGeometry}" Stroke="#FFFFFF" StrokeThickness="2.2"
+                StrokeLineCap="Round" Width="22" Height="22" Stretch="Uniform"/>
+        </Button>
+        <Button x:Name="PlayPauseButton" Grid.Column="2" Width="60" Height="60" MinWidth="60" MinHeight="60" Padding="0"
+                HorizontalAlignment="Center"
+                Foreground="#FFFFFF" Background="Transparent" BorderBrush="#FFFFFF" BorderThickness="1" CornerRadius="30"
+                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                Click="TogglePlaybackClicked">
+          <Path Data="{StaticResource PlayerPlayIconGeometry}" Fill="#FFFFFF" Width="24" Height="24" Stretch="Uniform"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Path.RenderTransform>
+              <TranslateTransform X="3"/>
+            </Path.RenderTransform>
+          </Path>
+        </Button>
+        <Button Grid.Column="3" Foreground="#FFFFFF" Background="Transparent" BorderThickness="0" ToolTip.Tip="Forward 10 seconds" Click="ForwardAudioClicked">
+          <Path Data="{StaticResource ForwardIconGeometry}" Stroke="#FFFFFF" StrokeThickness="2.2"
+                StrokeLineCap="Round" Width="22" Height="22" Stretch="Uniform"/>
+        </Button>
+        <Button Grid.Column="4" Foreground="#FFFFFF" Background="Transparent" BorderThickness="0" ToolTip.Tip="Next chapter" Click="NextChapterClicked">
+          <Path Data="{StaticResource NextChapterIconGeometry}" Fill="#FFFFFF" Width="22" Height="22" Stretch="Uniform"/>
+        </Button>
+      </Grid>
+
+      <Grid Grid.Row="5" Margin="20,12,20,16" ColumnDefinitions="*,*,*" ColumnSpacing="8">
+        <Button x:Name="PlaybackSpeedButton" Grid.Column="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Content="Speed · 1.0×" Click="PlaybackSpeedClicked"/>
+        <Button x:Name="SleepTimerButton" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Content="Timer" Click="SleepTimerClicked"/>
+        <Button Grid.Column="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                Content="Chapters" Click="OpenChaptersClicked"/>
+      </Grid>
     </Grid>
 
     <Border Grid.Row="1" Background="#181421" BorderBrush="#51416F" BorderThickness="1,1,1,0"
@@ -751,7 +771,7 @@
               <ScrollViewer>
                 <StackPanel Spacing="12">
                   <TextBlock Text="Audiobook information" FontSize="22" FontWeight="Bold"/>
-                  <Image Width="180" Height="220" Source="{Binding MenuBook.CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill" HorizontalAlignment="Center"/>
+                  <Image Width="180" Height="220" Source="{Binding MenuBook.CoverImagePath, Converter={StaticResource CoverImageConverter}, ConverterParameter=360}" Stretch="UniformToFill" HorizontalAlignment="Center"/>
                   <TextBlock Text="{Binding MenuBook.Title}" FontSize="19" FontWeight="Bold" TextWrapping="Wrap"/>
                   <TextBlock Text="{Binding MenuBookMetadataLabel}" TextWrapping="Wrap"/>
                   <TextBlock Text="DESCRIPTION" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>

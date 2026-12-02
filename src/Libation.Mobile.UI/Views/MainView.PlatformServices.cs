@@ -20,7 +20,7 @@ public partial class MainView
     public static Action<string>? PlatformDownloadNotificationStartAction { get; set; }
 
     /// <summary>Updates the active download notification with bytes, speed and ETA.</summary>
-    public static Action<string, string, int?, bool>? PlatformDownloadNotificationUpdateAction { get; set; }
+    public static Action<DownloadNotificationInfo>? PlatformDownloadNotificationUpdateAction { get; set; }
 
     /// <summary>Stops the foreground download notification after the queue finishes.</summary>
     public static Action? PlatformDownloadNotificationFinishAction { get; set; }
@@ -104,3 +104,7 @@ public partial class MainView
         return view;
     }
 }
+
+/// <summary>Everything the download notification shows. Empty text means "not known yet".</summary>
+public sealed record DownloadNotificationInfo(
+    string Title, string Stage, int? Percent, string SizeText, string SpeedText, string EtaText);

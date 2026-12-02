@@ -33,8 +33,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         MainView.PlatformDownloadNotificationStartAction =
             title => AndroidDownloadNotificationService.Start(this, title);
         MainView.PlatformDownloadNotificationUpdateAction =
-            (title, detail, percent, indeterminate) =>
-                AndroidDownloadNotificationService.Update(this, title, detail, percent, indeterminate);
+            info => AndroidDownloadNotificationService.Update(this, info);
         MainView.PlatformDownloadNotificationFinishAction =
             () => AndroidDownloadNotificationService.Finish(this);
         MainView.PlatformDownloadNotificationCompletedAction =

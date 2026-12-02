@@ -24,6 +24,26 @@ public sealed class LocalAudioImportService
         _maximumFileBytes = maximumFileBytes;
     }
 
+    /// <summary>
+    /// Returns the private playable copy of a book if one is already on disk, so a book whose
+    /// copy finished but whose catalogue update was interrupted can be recovered.
+    /// </summary>
+    public string? FindExistingImport(string audiobookId)
+    {
+        if (string.IsNullOrWhiteSpace(audiobookId) || !Directory.Exists(_storageDirectory)) return null;
+        var idHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(audiobookId))).ToLowerInvariant();
+        foreach (var extension in SupportedExtensions)
+        {
+            var candidate = Path.Combine(_storageDirectory, idHash + extension.ToLowerInvariant());
+            try
+            {
+                if (File.Exists(candidate) && new FileInfo(candidate).Length > 0) return candidate;
+            }
+            catch (IOException) { }
+        }
+        return null;
+    }
+
     public async Task<string> ImportAsync(
         string audiobookId,
         string sourceFileName,
