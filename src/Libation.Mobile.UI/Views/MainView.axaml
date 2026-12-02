@@ -516,6 +516,12 @@
                 <TextBlock Text="{Binding ActiveDownloadProgressTitle}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap"/>
                 <ProgressBar Minimum="0" Maximum="100" Value="{Binding ActiveDownloadProgressPercent}" Height="8"/>
                 <TextBlock Text="{Binding ActiveDownloadProgressLabel}" FontSize="12" Opacity="0.8"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10" Margin="0,4,0,0">
+                  <Button Grid.Column="0" Content="{Binding ActiveDownloadToggleLabel}" HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Center" Padding="10,10" Click="ActiveDownloadToggleClicked"/>
+                  <Button Grid.Column="1" Content="Remove" HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Center" Padding="10,10" Click="ActiveDownloadRemoveClicked"/>
+                </Grid>
               </StackPanel>
             </Border>
             <Border CornerRadius="20" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
@@ -523,14 +529,16 @@
                 <TextBlock Text="Queue" FontSize="21" FontWeight="Bold"/>
                 <TextBlock Text="{Binding QueueSummaryLabel}" FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
                 <Button Content="{Binding DownloadQueueActionLabel}" HorizontalAlignment="Stretch"
-                        Padding="14,11" Click="DownloadQueueActionClicked"/>
+                        Padding="14,11" Click="DownloadQueueActionClicked"
+                        IsVisible="{Binding ShowQueueActionButton}"/>
                 <TextBlock Text="Nothing waiting. Start a download from an audiobook’s details page."
                            FontSize="12" Opacity="0.65" IsVisible="{Binding IsQueueEmpty}"/>
                 <ItemsControl ItemsSource="{Binding QueueItems}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <Border CornerRadius="14" Padding="14" Margin="0,4"
-                              Background="#1E1830" BorderBrush="#3D3157" BorderThickness="1">
+                              Background="#1E1830" BorderBrush="#3D3157" BorderThickness="1"
+                              IsVisible="{Binding ShowInQueueList}">
                         <StackPanel Spacing="8">
                           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                             <TextBlock Grid.Column="0" Text="{Binding DisplayTitle}" FontSize="14"

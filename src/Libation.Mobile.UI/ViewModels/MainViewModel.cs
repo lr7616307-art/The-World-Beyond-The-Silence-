@@ -1089,20 +1089,29 @@ public sealed class MainViewModel : INotifyPropertyChanged
             (item.Status == DownloadStatus.Queued && item.BytesReceived > 0))
             ? "Resume downloads"
             : "Start pending downloads";
-    public bool HasActiveDownloadProgress => _activeDownloadProgress is not null;
-    public string ActiveDownloadProgressTitle => _activeDownloadProgress is null
-        ? string.Empty
-        : QueueItems.FirstOrDefault(item => item.AudiobookId == _activeDownloadProgress.AudiobookId)?.DisplayTitle
-            ?? "Downloading audiobook";
-    public string ActiveDownloadStage => _activeDownloadProgress?.Stage ?? "Downloading";
-    public string ActiveDownloadProgressLabel => _activeDownloadProgress is null
-        ? string.Empty
+    private DownloadQueueItem? ActiveQueueItem =>
+        QueueItems.FirstOrDefault(item => item.Status == DownloadStatus.Downloading)
+        ?? QueueItems.FirstOrDefault(item => item.Status == DownloadStatus.Paused);
+    private bool IsActiveItemPaused => ActiveQueueItem?.Status == DownloadStatus.Paused;
+    public string? ActiveDownloadAudiobookId => ActiveQueueItem?.AudiobookId;
+    public bool HasActiveDownloadProgress => ActiveQueueItem is not null;
+    public bool ShowQueueActionButton => !HasActiveDownloadProgress;
+    public string ActiveDownloadToggleLabel => IsActiveItemPaused ? "Resume" : "Pause";
+    public string ActiveDownloadProgressTitle => ActiveQueueItem?.DisplayTitle
+        ?? (_activeDownloadProgress is null ? string.Empty : "Downloading audiobook");
+    public string ActiveDownloadStage => IsActiveItemPaused ? "Paused" : _activeDownloadProgress?.Stage ?? "Downloading";
+    public string ActiveDownloadProgressLabel => IsActiveItemPaused
+        ? (ActiveQueueItem is { BytesReceived: > 0 } paused ? $"Paused · {paused.ProgressLabel}" : "Paused")
+        : _activeDownloadProgress is null
+        ? "Starting…"
         : _activeDownloadProgress.Stage is { } stage && stage != "Downloading"
             ? (_activeDownloadProgress.Percentage is { } stagePercent ? $"{stage}… {stagePercent:0}%" : $"{stage}…")
             : _activeDownloadProgress.Percentage is { } percentage
             ? $"{percentage:0}% · {FormatDownloadBytes(_activeDownloadProgress.BytesReceived)} of {FormatDownloadBytes(_activeDownloadProgress.TotalBytes ?? 0)}"
             : $"{FormatDownloadBytes(_activeDownloadProgress.BytesReceived)} downloaded";
-    public double ActiveDownloadProgressPercent => _activeDownloadProgress?.Percentage ?? 0d;
+    public double ActiveDownloadProgressPercent => IsActiveItemPaused
+        ? ActiveQueueItem?.ProgressPercentage ?? 0d
+        : _activeDownloadProgress?.Percentage ?? ActiveQueueItem?.ProgressPercentage ?? 0d;
     public string EmptyMessage => Books.Count > 0 ? string.Empty :
         _allBooks.Count == 0 ? "Your local catalogue is empty." : "No matching audiobooks. Try another title, author or narrator.";
 
@@ -1573,7 +1582,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 break;
             }
         }
+        NotifyActiveDownloadChanged();
+    }
+
+    private void NotifyActiveDownloadChanged()
+    {
         OnPropertyChanged(nameof(HasActiveDownloadProgress));
+        OnPropertyChanged(nameof(ShowQueueActionButton));
+        OnPropertyChanged(nameof(ActiveDownloadToggleLabel));
         OnPropertyChanged(nameof(ActiveDownloadProgressTitle));
         OnPropertyChanged(nameof(ActiveDownloadProgressLabel));
         OnPropertyChanged(nameof(ActiveDownloadStage));
@@ -1738,7 +1754,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(QueueCountLabel));
         OnPropertyChanged(nameof(QueueSummaryLabel));
         OnPropertyChanged(nameof(DownloadQueueActionLabel));
-        OnPropertyChanged(nameof(ActiveDownloadProgressTitle));
+        NotifyActiveDownloadChanged();
     }
 
     private void RefreshAudibleBooks(IReadOnlyList<Audiobook> source)

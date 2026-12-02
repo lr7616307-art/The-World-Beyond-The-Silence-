@@ -12,6 +12,18 @@ public partial class MainView : UserControl
 {
     private readonly MainViewModel _viewModel;
     private static WeakReference<MainView>? _activeView;
+    private static IStorageProvider? _lastStorageProvider;
+
+    /// <summary>
+    /// The folder picker/SAF provider belongs to the window. A running download can outlive the
+    /// view that started it (screen off, app switched, activity recreated), so keep the last live one.
+    /// </summary>
+    private IStorageProvider? CurrentStorageProvider()
+    {
+        var live = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (live is not null) _lastStorageProvider = live;
+        return live ?? _lastStorageProvider;
+    }
     
     public static bool TryHandleSystemBack()
     {
@@ -66,7 +78,7 @@ public partial class MainView : UserControl
             syncStateStore, PlatformWidevineDiagnosticFactory, new AudiobookFileImportService(audioImport, coverDirectory),
             PlatformAudiobookDetailsProviderFactory?.Invoke(), downloadSettingsStore);
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
-            () => TopLevel.GetTopLevel(this)?.StorageProvider,
+            () => CurrentStorageProvider(),
             downloadSettingsStore, repository, audioImport);
         _downloadCompletionHandler = downloadPublisher;
         var ordinaryDownloadSource = new QueuedHttpsAudioDownloadSource(Path.Combine(dataDirectory, "download-staging"));
@@ -1871,6 +1883,34 @@ public partial class MainView : UserControl
         await StartPendingDownloadsAsync();
     }
 
+    public async void ActiveDownloadToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_downloadRunCts is not null)
+        {
+            await PauseDownloadQueueAsync();
+            return;
+        }
+
+        // Resume: turn the paused book back into a queued one, then start the worker.
+        var id = _viewModel.ActiveDownloadAudiobookId;
+        if (id is not null && _downloadQueue is not null)
+        {
+            var item = (await _downloadQueue.GetItemsAsync()).FirstOrDefault(x => x.AudiobookId == id);
+            if (item?.Status == DownloadStatus.Paused)
+            {
+                await _downloadQueue.UpdateStatusAsync(id, DownloadStatus.Queued);
+                await _viewModel.RefreshDownloadQueueAsync();
+            }
+        }
+        await StartPendingDownloadsAsync();
+    }
+
+    private void ActiveDownloadRemoveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.ActiveDownloadAudiobookId is { } id)
+            _viewModel.RequestQueueRemoval(id, _viewModel.ActiveDownloadProgressTitle);
+    }
+
     private async Task PauseDownloadQueueAsync()
     {
         Task? completionTask;
@@ -1885,7 +1925,9 @@ public partial class MainView : UserControl
                 // Cancel while holding the same gate used to reserve/clear a run.
                 // Start can no longer race with a stale or replaced CTS.
                 _downloadQueueRestartRequested = false;
-                running.Cancel();
+                // Cancel callbacks (stopping ffmpeg, the transfer) run on the calling thread,
+                // which here is the UI thread. Keep them off it.
+                await Task.Run(() => running.Cancel());
                 requestedPause = true;
             }
         }

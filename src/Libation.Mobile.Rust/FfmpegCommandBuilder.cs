@@ -26,7 +26,7 @@ public static partial class FfmpegCommandBuilder
         ArgumentException.ThrowIfNullOrWhiteSpace(options.InputPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.OutputPath);
 
-        var args = new List<string> { "-y", "-nostdin" };
+        var args = new List<string> { "-y", "-nostdin", "-threads", "1" };
 
         if (!string.IsNullOrEmpty(options.ActivationBytes))
         {
@@ -79,7 +79,7 @@ public static partial class FfmpegCommandBuilder
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         // Decoding the first minute is enough to catch a wrong key; a full decode of a long book on a
         // phone takes minutes and shows no progress.
-        return ["-v", "error", "-nostdin", "-i", path, "-map", "0:a", "-t", "60", "-f", "null", "-"];
+        return ["-v", "error", "-nostdin", "-threads", "1", "-i", path, "-map", "0:a", "-t", "60", "-f", "null", "-"];
     }
 
     private static void AddTag(List<string> args, string key, string? value)

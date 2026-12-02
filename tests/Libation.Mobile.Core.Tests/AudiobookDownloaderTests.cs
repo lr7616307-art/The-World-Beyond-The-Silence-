@@ -81,7 +81,7 @@ public sealed class AudiobookDownloaderTests : IDisposable
     public void BuildValidate_DecodesToNullMuxer()
     {
         var args = FfmpegCommandBuilder.BuildValidate("book.m4b");
-        Assert.Equal(["-v", "error", "-nostdin", "-i", "book.m4b", "-map", "0:a", "-t", "60", "-f", "null", "-"], args);
+        Assert.Equal(["-v", "error", "-nostdin", "-threads", "1", "-i", "book.m4b", "-map", "0:a", "-t", "60", "-f", "null", "-"], args);
     }
 
     // ---- progress reader ----
@@ -267,6 +267,28 @@ public sealed class AudiobookDownloaderTests : IDisposable
     }
 
     [Fact]
+    public async Task Download_PauseKeepsPartialFileAndResumeReusesIt()
+    {
+        var paused = new DownloadBridge { FinalStatus = "downloading", WritePartialFile = true };
+        var (downloader, _, _) = await Create(paused);
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            downloader.DownloadAsync(new AudiobookDownloadRequest(Metadata()), cancellationToken: cts.Token));
+
+        Assert.Contains("PauseDownload", paused.Calls);
+        Assert.DoesNotContain("CancelDownload", paused.Calls.Skip(paused.Calls.ToList().IndexOf("EnqueueDownload")));
+        Assert.True(File.Exists(Path.Combine(_folder, "B0ABCDEF12.aaxc")));
+
+        var resumed = new DownloadBridge { ExistingStatus = "paused" };
+        var (second, _, _) = await Create(resumed);
+        var result = await second.DownloadAsync(new AudiobookDownloadRequest(Metadata()));
+
+        Assert.True(File.Exists(result.FilePath));
+        Assert.Contains("ResumeDownload", resumed.Calls);
+        Assert.DoesNotContain("EnqueueDownload", resumed.Calls);
+    }
+
+    [Fact]
     public async Task Download_PlainMp3SkipsDecryption()
     {
         var (downloader, _, ffmpeg) = await Create(new DownloadBridge { FileType = "mp3", Extension = "mp3" });
@@ -326,6 +348,8 @@ public sealed class AudiobookDownloaderTests : IDisposable
         public List<string> CancelledTaskIds { get; } = [];
         public string? LicenseErrorCode { get; init; }
         public string FinalStatus { get; init; } = "completed";
+        public bool WritePartialFile { get; init; }
+        public string? ExistingStatus { get; init; }
         public int FileBytes { get; init; } = 200 * 1024;
         public string FileType { get; init; } = "aaxc";
         public string Extension { get; init; } = "aaxc";
@@ -345,9 +369,11 @@ public sealed class AudiobookDownloaderTests : IDisposable
                         """;
                 case "ListDownloadTasks":
                     // One stale task for the same book from an earlier attempt.
-                    return """{"success":true,"data":{"tasks":[{"task_id":"old-task","asin":"B0ABCDEF12","status":"queued"}]}}""";
+                    return """{"success":true,"data":{"tasks":[{"task_id":"old-task","asin":"B0ABCDEF12","status":"__S__"}]}}""".Replace("__S__", ExistingStatus ?? "queued");
                 case "InitDatabase":
                 case "StartPendingDownloads":
+                case "PauseDownload":
+                case "ResumeDownload":
                 case "CancelDownload":
                     if (function == "CancelDownload") CancelledTaskIds.Add(p!["task_id"]!.GetValue<string>());
                     return """{"success":true,"data":{}}""";
@@ -356,6 +382,7 @@ public sealed class AudiobookDownloaderTests : IDisposable
                     return """{"success":true,"data":{"task_id":"task-1"}}""";
                 case "GetDownloadTask":
                     if (FinalStatus == "completed") File.WriteAllBytes(_downloadPath, new byte[FileBytes]);
+                    else if (WritePartialFile) File.WriteAllBytes(_downloadPath, new byte[1000]);
                     return $$$"""{"success":true,"data":{"status":"{{{FinalStatus}}}","bytes_downloaded":{{{FileBytes / 2}}},"total_bytes":{{{FileBytes}}} }}""";
                 default:
                     return """{"success":false,"error":"unexpected call"}""";
