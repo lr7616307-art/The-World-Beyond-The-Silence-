@@ -73,6 +73,13 @@ public sealed class DirectFetchTests
     public void LocaleNames_MapToCountryCodes(string name, string code)
         => Assert.Equal(code, SavedIdentityRustAccount.ToCountryCode(name));
 
+    [Theory]
+    [InlineData("https://m.media-amazon.com/images/I/51abc._SL250_.jpg", "https://m.media-amazon.com/images/I/51abc._SL500_.jpg")]
+    [InlineData("https://example.com/cover.jpg", "https://example.com/cover.jpg")]
+    [InlineData("", "")]
+    public void CoverUrls_AskForFiveHundredPixels(string input, string expected)
+        => Assert.Equal(expected, CoverUrls.Upgrade(input));
+
     [Fact]
     public void UnknownLocale_IsRejected()
         => Assert.Throws<InvalidOperationException>(() => SavedIdentityRustAccount.ToCountryCode("mars"));
@@ -87,6 +94,7 @@ public sealed class DirectFetchTests
     private sealed class Fetcher(string? path) : IDirectAudiobookFetcher
     {
         public AudibleDownloadQuality? Quality { get; private set; }
+        public Func<DownloadQueueItem, CancellationToken, Task<DirectBookInfo?>>? BookInfoLookup { get; set; }
         public bool CanHandle(DownloadQueueItem item) => item.AudiobookId.StartsWith("provider:");
         public Task<string> FetchAsync(DownloadQueueItem item, AudibleDownloadQuality quality,
             IProgress<DownloadQueueProgress>? progress, CancellationToken ct = default)
