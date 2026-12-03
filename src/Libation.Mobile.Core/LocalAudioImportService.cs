@@ -96,6 +96,41 @@ public sealed class LocalAudioImportService
         }
     }
 
+    /// <summary>
+    /// Takes a finished file into app storage by moving it (instant on the same storage), so a
+    /// large audiobook is not written a second time. Falls back to copying when a move is not possible.
+    /// </summary>
+    public async Task<string> ImportByMoveAsync(
+        string audiobookId,
+        string sourceFileName,
+        string sourcePath,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+        var extension = Path.GetExtension(sourceFileName);
+        if (!SupportedExtensions.Contains(extension))
+            throw new NotSupportedException("Choose an MP3, M4A, M4B, AAC, FLAC, OGG, OPUS or WAV audio file.");
+        var info = new FileInfo(sourcePath);
+        if (!info.Exists || info.Length == 0) throw new InvalidDataException("The selected audio file is empty.");
+        if (info.Length > _maximumFileBytes)
+            throw new InvalidDataException($"Audio file exceeds the {_maximumFileBytes} byte import limit.");
+
+        Directory.CreateDirectory(_storageDirectory);
+        var idHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(audiobookId))).ToLowerInvariant();
+        var destination = Path.Combine(_storageDirectory, idHash + extension.ToLowerInvariant());
+        try
+        {
+            File.Move(sourcePath, destination, overwrite: true);
+            return destination;
+        }
+        catch (IOException)
+        {
+            await using var input = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true);
+            return await ImportAsync(audiobookId, sourceFileName, input, cancellationToken);
+        }
+    }
+
     public static bool IsSupportedFileName(string? fileName)
         => !string.IsNullOrWhiteSpace(fileName)
            && SupportedExtensions.Contains(Path.GetExtension(fileName));

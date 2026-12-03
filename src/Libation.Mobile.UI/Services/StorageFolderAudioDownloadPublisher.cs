@@ -54,25 +54,20 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         DiagnosticLog.Phase = "register";
         DiagnosticLog.Write($"register private copy start size={staging.Length}B {DiagnosticLog.Memory()}");
         var localFileName = $"{SafeSegment(book.Title)}{extension}";
-        await using (var localInput = new FileStream(
-            stagingFilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
-            64 * 1024, useAsync: true))
+        var localPath = await _audioImportService.ImportByMoveAsync(
+            book.Id, localFileName, stagingFilePath, cancellationToken);
+        await _repository.UpsertAsync(book with
         {
-            var localPath = await _audioImportService.ImportAsync(
-                book.Id, localFileName, localInput, cancellationToken);
-            await _repository.UpsertAsync(book with
-            {
-                AudioFilePath = localPath,
-                FileSizeBytes = staging.Length,
-                Status = "Downloaded"
-            }, cancellationToken);
-        }
+            AudioFilePath = localPath,
+            FileSizeBytes = staging.Length,
+            Status = "Downloaded"
+        }, cancellationToken);
 
         DiagnosticLog.Write("register private copy done");
         DiagnosticLog.Phase = "export";
         try
         {
-            await ExportToSelectedFolderAsync(book, staging, extension, stagingFilePath, cancellationToken);
+            await ExportToSelectedFolderAsync(book, staging, extension, localPath, cancellationToken);
             DiagnosticLog.Write("export to folder done");
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

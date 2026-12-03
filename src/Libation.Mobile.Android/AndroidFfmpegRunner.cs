@@ -1,4 +1,3 @@
-using Android.OS;
 using Android.Runtime;
 using Libation.Mobile.Core;
 using Libation.Mobile.Rust;
@@ -23,13 +22,8 @@ internal sealed class AndroidFfmpegRunner : IFfmpegRunner
         {
             // Conversions run one at a time, so stopping "all sessions" stops exactly this one.
             using var registration = cancellationToken.Register(CancelAll);
-            // Unlocking a long book keeps a core and the storage busy for minutes. Running it at
-            // background priority leaves the screen and touch handling their share of the phone.
-            try { Process.SetThreadPriority(global::Android.OS.ThreadPriority.Background); } catch (Exception) { }
             DiagnosticLog.Write("ffmpeg-kit execute begin");
-            FfmpegResult result;
-            try { result = Execute(arguments); }
-            finally { try { Process.SetThreadPriority(global::Android.OS.ThreadPriority.Default); } catch (Exception) { } }
+            var result = Execute(arguments);
             DiagnosticLog.Write($"ffmpeg-kit execute end code={result.ExitCode}");
             cancellationToken.ThrowIfCancellationRequested();
             return result;

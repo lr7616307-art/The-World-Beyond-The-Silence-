@@ -419,15 +419,44 @@ public sealed partial class RustAudiobookDownloader(
         progress?.Report(new AudiobookDownloadProgress(DownloadStage.Decrypting, 0));
         using var stopMonitor = new CancellationTokenSource();
         var monitor = MonitorProgressAsync(progressPath, metadata.DurationSeconds, encryptedPath, outputPath, progress, stopMonitor.Token);
+        using var ffmpegCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var stalled = false;
+        var guard = Task.Run(async () =>
+        {
+            // If the unlocked file stops growing for a full minute, the phone's storage or ffmpeg is
+            // stuck. Stop it and fail clearly instead of leaving the book "Unlocking" forever.
+            long lastLength = -1;
+            var lastGrowth = DateTime.UtcNow;
+            try
+            {
+                while (!stopMonitor.IsCancellationRequested)
+                {
+                    await Task.Delay(2000, stopMonitor.Token).ConfigureAwait(false);
+                    var length = SafeLength(outputPath);
+                    if (length != lastLength) { lastLength = length; lastGrowth = DateTime.UtcNow; continue; }
+                    if (DateTime.UtcNow - lastGrowth < TimeSpan.FromSeconds(60)) continue;
+                    stalled = true;
+                    DiagnosticLog.Write($"unlock stalled: output stuck at {length}B for 60s, stopping ffmpeg");
+                    await ffmpegCancellation.CancelAsync().ConfigureAwait(false);
+                    return;
+                }
+            }
+            catch (OperationCanceledException) { }
+        });
         FfmpegResult result;
         try
         {
-            result = await ffmpeg.RunAsync(arguments, cancellationToken).ConfigureAwait(false);
+            result = await ffmpeg.RunAsync(arguments, ffmpegCancellation.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stalled && !cancellationToken.IsCancellationRequested)
+        {
+            throw new InvalidDataException("Unlocking stopped making progress, so it was cancelled. Free some storage space and retry.");
         }
         finally
         {
             await stopMonitor.CancelAsync().ConfigureAwait(false);
             await monitor.ConfigureAwait(false);
+            await guard.ConfigureAwait(false);
         }
 
         DiagnosticLog.Write($"ffmpeg unlock exit={result.ExitCode} logTail={Tail(result.Log)}");
