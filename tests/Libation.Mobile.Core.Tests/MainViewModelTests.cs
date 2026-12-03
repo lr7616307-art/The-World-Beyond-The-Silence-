@@ -174,13 +174,13 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
-    public async Task SyncLibraryAsync_WithoutProvider_ReportsNotConnected()
+    public async Task SyncLibraryAsync_WithoutProvider_ShowsNoMessage()
     {
         using var directory = new TemporaryDirectory();
         var vm = CreateViewModel(directory.Path);
         await vm.InitializeAsync();
         await vm.SyncLibraryAsync();
-        Assert.Contains("Provider not connected", vm.SyncStatus);
+        Assert.True(string.IsNullOrEmpty(vm.SyncStatus));
         Assert.False(vm.CanSync);
         Assert.False(vm.IsSyncing);
     }
