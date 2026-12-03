@@ -430,6 +430,17 @@
               </StackPanel>
             </Border>
             <Border CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Diagnostics" FontSize="18" FontWeight="Bold"/>
+                <TextBlock Text="A short trace of what the app was doing, with no passwords, keys or links. If a download freezes, reopen the app, tap Copy log and paste it to me."
+                           FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                  <Button Grid.Column="0" Content="Copy log" Padding="12,10" Click="CopyDiagnosticLogClicked"/>
+                  <Button Grid.Column="1" Content="Clear log" Padding="12,10" Click="ClearDiagnosticLogClicked"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+            <Border CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="8">
                 <TextBlock Text="App information" FontSize="18" FontWeight="Bold"/>
                 <TextBlock Text="VØRATH · Beyond the Silence" FontSize="13" Opacity="0.85"/>

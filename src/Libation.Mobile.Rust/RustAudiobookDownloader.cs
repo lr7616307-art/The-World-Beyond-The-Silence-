@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Libation.Mobile.Core;
 
 namespace Libation.Mobile.Rust;
 
@@ -37,11 +38,14 @@ public sealed partial class RustAudiobookDownloader(
             throw new ArgumentException("The Audible product id is not valid.", nameof(request));
 
         Directory.CreateDirectory(workDirectory);
+        DiagnosticLog.Phase = "licence";
+        DiagnosticLog.Write($"download start asin={metadata.Asin} {DiagnosticLog.Memory()}");
         progress?.Report(new AudiobookDownloadProgress(DownloadStage.Licensing, null));
 
         var account = await LoadFreshAccountAsync(cancellationToken).ConfigureAwait(false);
         var license = await RequestLicenseAsync(account, request, cancellationToken).ConfigureAwait(false);
 
+        DiagnosticLog.Write($"licence ok ext={license.FileExtension} bytes={license.TotalBytes} plain={license.IsPlainAudio}");
         var encryptedPath = Path.Combine(workDirectory, $"{metadata.Asin}.{license.FileExtension}");
         var outputPath = Path.Combine(workDirectory, $"{metadata.Asin}.{(license.IsPlainAudio ? "mp3" : "m4b")}");
         var coverPath = Path.Combine(workDirectory, $"{metadata.Asin}.cover.jpg");
@@ -56,8 +60,10 @@ public sealed partial class RustAudiobookDownloader(
             {
                 try
                 {
+                    DiagnosticLog.Phase = "download";
                     await DownloadEncryptedFileAsync(license, metadata, encryptedPath, task, allowResume, progress, cancellationToken)
                         .ConfigureAwait(false);
+                    DiagnosticLog.Write($"download finished {DiagnosticLog.Memory()}");
 
                     if (license.IsPlainAudio)
                     {
@@ -69,14 +75,19 @@ public sealed partial class RustAudiobookDownloader(
                     {
                         var hasCover = await TryDownloadCoverAsync(metadata.CoverUrl, coverPath, cancellationToken)
                             .ConfigureAwait(false);
+                        DiagnosticLog.Phase = "unlock";
                         await DecryptAsync(license, metadata, encryptedPath, outputPath,
                             hasCover ? coverPath : null, progressPath, progress, cancellationToken).ConfigureAwait(false);
                         TryDelete(encryptedPath);
+                        DiagnosticLog.Write($"unlock finished output={SafeLength(outputPath)}B {DiagnosticLog.Memory()}");
 
                         progress?.Report(new AudiobookDownloadProgress(DownloadStage.Validating, null));
+                        DiagnosticLog.Phase = "validate";
                         await ValidateAsync(outputPath, cancellationToken).ConfigureAwait(false);
+                        DiagnosticLog.Write("validate finished");
                     }
 
+                    DiagnosticLog.Phase = "handover";
                     return new DownloadedAudiobook(outputPath, new FileInfo(outputPath).Length);
                 }
                 catch (Exception) when (allowResume && !cancellationToken.IsCancellationRequested && task.ResumedFromEarlierAttempt)
@@ -95,6 +106,7 @@ public sealed partial class RustAudiobookDownloader(
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            DiagnosticLog.Write("download paused/cancelled");
             // Pause: keep what has been downloaded so Resume carries on from the same spot.
             keepForResume = task.Value is not null && File.Exists(encryptedPath);
             if (keepForResume) await TryPauseTaskAsync(task.Value!).ConfigureAwait(false);
@@ -102,8 +114,9 @@ public sealed partial class RustAudiobookDownloader(
             if (!keepForResume) TryDelete(encryptedPath);
             throw;
         }
-        catch
+        catch (Exception failure)
         {
+            DiagnosticLog.Write($"download failed phase={DiagnosticLog.Phase}: {failure.GetType().Name}: {failure.Message}");
             // A half-finished book is useless and a retry starts clean.
             TryDelete(outputPath);
             TryDelete(encryptedPath);
@@ -402,6 +415,7 @@ public sealed partial class RustAudiobookDownloader(
             encryptedPath, outputPath, license.AaxcKey, license.AaxcIv, license.ActivationBytes,
             coverPath, progressPath, metadata));
 
+        DiagnosticLog.Write($"ffmpeg unlock start input={SafeLength(encryptedPath)}B cover={coverPath is not null} durationSeconds={metadata.DurationSeconds}");
         progress?.Report(new AudiobookDownloadProgress(DownloadStage.Decrypting, 0));
         using var stopMonitor = new CancellationTokenSource();
         var monitor = MonitorProgressAsync(progressPath, metadata.DurationSeconds, encryptedPath, outputPath, progress, stopMonitor.Token);
@@ -416,6 +430,7 @@ public sealed partial class RustAudiobookDownloader(
             await monitor.ConfigureAwait(false);
         }
 
+        DiagnosticLog.Write($"ffmpeg unlock exit={result.ExitCode} logTail={Tail(result.Log)}");
         if (!result.Succeeded || !File.Exists(outputPath))
             throw new InvalidDataException($"The audiobook could not be unlocked (ffmpeg code {result.ExitCode}). The download may be corrupt.");
         progress?.Report(new AudiobookDownloadProgress(DownloadStage.Decrypting, 100));
@@ -443,6 +458,7 @@ public sealed partial class RustAudiobookDownloader(
                     try { percent = new FileInfo(outputPath).Length * 100d / inputLength; }
                     catch (IOException) { }
                 }
+                DiagnosticLog.Write($"unlock tick output={SafeLength(outputPath)}B percent={percent?.ToString("0.0") ?? "?"} {DiagnosticLog.Memory()}");
                 if (percent is { } p)
                     progress.Report(new AudiobookDownloadProgress(DownloadStage.Decrypting, Math.Clamp(p, 0d, 99d)));
             }
@@ -452,10 +468,24 @@ public sealed partial class RustAudiobookDownloader(
 
     private async Task ValidateAsync(string outputPath, CancellationToken cancellationToken)
     {
+        DiagnosticLog.Write("ffmpeg validate start");
         var result = await ffmpeg.RunAsync(FfmpegCommandBuilder.BuildValidate(outputPath), cancellationToken)
             .ConfigureAwait(false);
+        DiagnosticLog.Write($"ffmpeg validate exit={result.ExitCode} logTail={Tail(result.Log)}");
         if (!result.Succeeded || ContainsDecodeError(result.Log))
             throw new InvalidDataException("The decrypted audio failed validation.");
+    }
+
+    private static long SafeLength(string path)
+    {
+        try { return new FileInfo(path).Length; } catch (Exception) { return -1; }
+    }
+
+    private static string Tail(string? log)
+    {
+        if (string.IsNullOrWhiteSpace(log)) return "(none)";
+        var text = log.Replace('\r', ' ').Replace('\n', ' ');
+        return text.Length <= 300 ? text : "…" + text[^300..];
     }
 
     public static bool ContainsDecodeError(string? log)

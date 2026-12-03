@@ -51,6 +51,8 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         // Register the book first. The private copy is what the player uses, and it is quick and
         // local. Once this is done the book is in Downloaded and the Library no matter what
         // happens to the copy into the user's folder afterwards.
+        DiagnosticLog.Phase = "register";
+        DiagnosticLog.Write($"register private copy start size={staging.Length}B {DiagnosticLog.Memory()}");
         var localFileName = $"{SafeSegment(book.Title)}{extension}";
         await using (var localInput = new FileStream(
             stagingFilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
@@ -66,12 +68,16 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
             }, cancellationToken);
         }
 
+        DiagnosticLog.Write("register private copy done");
+        DiagnosticLog.Phase = "export";
         try
         {
             await ExportToSelectedFolderAsync(book, staging, extension, stagingFilePath, cancellationToken);
+            DiagnosticLog.Write("export to folder done");
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
+            DiagnosticLog.Write($"export failed: {exception.GetType().Name}: {exception.Message}");
             throw new DownloadFailureException(
                 "Saved in the app, but copying to your folder failed: " +
                 DownloadDiagnostics.Describe("Copying to your folder", exception),

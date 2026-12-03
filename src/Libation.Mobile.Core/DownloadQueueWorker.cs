@@ -139,6 +139,7 @@ public sealed class DownloadQueueWorker
                     var fetcher = _directFetcher;
                     var directProgress = new DirectProgress(_queue, item.AudiobookId, progress);
                     var quality = _quality?.Invoke() ?? AudibleDownloadQuality.High;
+                    DiagnosticLog.Write($"worker start book={item.AudiobookId}");
                     directPath = await Task.Run(async () =>
                     {
                         var path = await fetcher.FetchAsync(item, quality, directProgress, cancellationToken)
@@ -163,9 +164,12 @@ public sealed class DownloadQueueWorker
                         }
                         return path;
                     }, CancellationToken.None).ConfigureAwait(true);
+                    DiagnosticLog.Write("worker marking completed");
                     await _queue.UpdateStatusAsync(
                         item.AudiobookId, DownloadStatus.Completed,
                         cancellationToken: cancellationToken);
+                    DiagnosticLog.Phase = "idle";
+                    DiagnosticLog.Write("worker completed");
                     return true;
                 }
 

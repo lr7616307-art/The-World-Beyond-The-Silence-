@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
@@ -63,8 +64,12 @@ public partial class MainView : UserControl
     private static readonly FilePickerFileType AudioFileType = new("Audiobook audio") { Patterns = ["*.mp3", "*.m4a", "*.m4b", "*.aac", "*.flac", "*.ogg", "*.opus", "*.wav"] };
     private static readonly FilePickerFileType CoverImageFileType = new("Audiobook cover image") { Patterns = ["*.jpg", "*.jpeg", "*.png", "*.webp"] };
 
+    private readonly UiStallWatchdog _stallWatchdog;
+
     public MainView()
     {
+        DiagnosticLog.Write("app view created");
+        _stallWatchdog = new UiStallWatchdog();
         var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var repository = new JsonLibraryRepository(Path.Combine(dataDirectory, "library.json"));
         var queue = PlatformDownloadQueueFactory?.Invoke()
@@ -2454,6 +2459,28 @@ public partial class MainView : UserControl
         => _viewModel.SetListeningStatusFilter("In progress");
     private void ShowFinishedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.SetListeningStatusFilter("Finished");
+
+    private async void CopyDiagnosticLogClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var text = $"{_viewModel.AppVersionLabel}\n{DiagnosticLog.ReadTail(160)}";
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null) { _viewModel.ReportDownloadSettingsStatus("The clipboard is not available."); return; }
+            await clipboard.SetTextAsync(text);
+            _viewModel.ReportDownloadSettingsStatus("Log copied. Paste it into the chat.");
+        }
+        catch (Exception exception)
+        {
+            _viewModel.ReportDownloadSettingsStatus("Could not copy the log: " + exception.Message);
+        }
+    }
+
+    private void ClearDiagnosticLogClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        DiagnosticLog.Clear();
+        _viewModel.ReportDownloadSettingsStatus("Log cleared.");
+    }
 
     private void DetailBookMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
