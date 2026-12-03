@@ -25,11 +25,11 @@ internal sealed class AndroidFfmpegRunner : IFfmpegRunner
             using var registration = cancellationToken.Register(CancelAll);
             // Unlocking a long book keeps a core and the storage busy for minutes. Running it at
             // background priority leaves the screen and touch handling their share of the phone.
-            try { Process.SetThreadPriority(ThreadPriority.Background); } catch (Exception) { }
+            try { Process.SetThreadPriority(global::Android.OS.ThreadPriority.Background); } catch (Exception) { }
             DiagnosticLog.Write("ffmpeg-kit execute begin");
             FfmpegResult result;
             try { result = Execute(arguments); }
-            finally { try { Process.SetThreadPriority(ThreadPriority.Default); } catch (Exception) { } }
+            finally { try { Process.SetThreadPriority(global::Android.OS.ThreadPriority.Default); } catch (Exception) { } }
             DiagnosticLog.Write($"ffmpeg-kit execute end code={result.ExitCode}");
             cancellationToken.ThrowIfCancellationRequested();
             return result;
