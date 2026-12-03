@@ -136,6 +136,7 @@ public partial class MainView : UserControl
                 previewSlider, Avalonia.Controls.Primitives.RangeBase.ValueProperty)
                 .Subscribe(new SeekPreviewObserver(this));
         AttachSwipeToMiniPlayer();
+        AttachSwipeToCloseDetails();
         AttachPlaybackStateNotifications();
         _activeView = new WeakReference<MainView>(this);
         PlatformDownloadQueuePauseAction = () =>
@@ -282,6 +283,18 @@ public partial class MainView : UserControl
         _sleepTimerSelection = SleepTimerMinutes.Length;
         _sleepTimer.Start();
         UpdateSleepTimerButton();
+    }
+
+    /// <summary>Tapping anywhere on a book card (except its Play, menu and select controls) opens the details.</summary>
+    private async void BookCardTapped(object? sender, Avalonia.Input.TappedEventArgs e)
+    {
+        if (sender is not Control { DataContext: Audiobook book }) return;
+        if (e.Source is Avalonia.Visual source &&
+            (Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Button>(source, true) is not null ||
+             Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<CheckBox>(source, true) is not null))
+            return;
+        _viewModel.OpenBookDetails(book.Id);
+        await _viewModel.LoadProviderBookDetailsAsync(book.Id);
     }
 
     private async void PlayAudioClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1102,6 +1115,68 @@ public partial class MainView : UserControl
             Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
+    // ---- Swipe the book details page down to close it (only when scrolled to the top) ----
+    private Avalonia.Point? _detailSwipeStart;
+    private DateTimeOffset _detailSwipeStartedAt;
+    private bool _detailSwipeActive;
+    private bool _detailSwipeAnimating;
+
+    private void AttachSwipeToCloseDetails()
+    {
+        var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
+        if (scroller is null) return;
+        scroller.RenderTransform = new Avalonia.Media.TranslateTransform();
+        const Avalonia.Interactivity.RoutingStrategies routes =
+            Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble;
+        scroller.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (!_viewModel.IsBookDetailsVisible || _detailSwipeAnimating) { _detailSwipeStart = null; return; }
+            _detailSwipeStart = e.GetPosition(scroller);
+            _detailSwipeStartedAt = DateTimeOffset.UtcNow;
+            _detailSwipeActive = false;
+        }, routes, handledEventsToo: true);
+        scroller.AddHandler(Avalonia.Input.InputElement.PointerMovedEvent, (_, e) =>
+        {
+            if (_detailSwipeStart is not { } start || _detailSwipeAnimating) return;
+            var position = e.GetPosition(scroller);
+            var dy = position.Y - start.Y;
+            var dx = position.X - start.X;
+            if (!_detailSwipeActive)
+            {
+                // Only take over when the page is already at the top and the finger clearly moves down.
+                if (scroller.Offset.Y > 1 || dy < 16 || Math.Abs(dy) < Math.Abs(dx) * 1.5) return;
+                _detailSwipeActive = true;
+            }
+            SetPlayerOffset(scroller, Math.Max(0, dy));
+        }, routes, handledEventsToo: true);
+        scroller.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, async (_, e) =>
+        {
+            var start = _detailSwipeStart;
+            var active = _detailSwipeActive;
+            _detailSwipeStart = null;
+            _detailSwipeActive = false;
+            if (!active || start is null || _detailSwipeAnimating) return;
+            var dy = Math.Max(0, e.GetPosition(scroller).Y - start.Value.Y);
+            var elapsed = Math.Max(1, (DateTimeOffset.UtcNow - _detailSwipeStartedAt).TotalMilliseconds);
+            var height = Math.Max(1, scroller.Bounds.Height);
+            _detailSwipeAnimating = true;
+            try
+            {
+                if (dy > height * 0.2 || (dy / elapsed > 0.6 && dy > 60))
+                {
+                    await AnimatePlayerOffsetAsync(scroller, dy, height, 180);
+                    _viewModel.CloseBookDetails();
+                    SetPlayerOffset(scroller, 0);
+                }
+                else
+                {
+                    await AnimatePlayerOffsetAsync(scroller, dy, 0, 160);
+                }
+            }
+            finally { _detailSwipeAnimating = false; }
+        }, routes, handledEventsToo: true);
+    }
+
     private void SwipePressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
     {
         if (_swipeAnimating || sender is not Control root) return;
@@ -1446,7 +1521,7 @@ public partial class MainView : UserControl
             return;
         }
 
-        var status = _viewModel.SyncStatus.StartsWith("Provider not connected", StringComparison.Ordinal)
+        var status = string.IsNullOrWhiteSpace(_viewModel.SyncStatus)
             ? "Your previously synced library is saved. Sync to refresh it."
             : _viewModel.SyncStatus;
         accountViewModel.UpdateLibrarySummary(_viewModel.AudibleBooks.Count, _viewModel.LastSuccessfulSync, status);
@@ -1593,151 +1668,8 @@ public partial class MainView : UserControl
         }
     }
 
-    private void CancelProtectedAudibleOperationClicked(
-        object? sender,
-        Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        var cancellation = _protectedAudibleOperationCts;
-        if (cancellation is null)
-            return;
 
-        try
-        {
-            cancellation.Cancel();
-            _viewModel.ReportAudioStatus("Cancelling the Audible licence/download request…");
-        }
-        catch (ObjectDisposedException)
-        {
-            // The operation completed between the button tap and cancellation.
-        }
-    }
 
-    private async void ProbeAudibleRenewalClicked(
-        object? sender,
-        Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        var book = _viewModel.DetailBook;
-        if (book is null || !book.IsWidevineOfflineAvailable ||
-            !book.Id.StartsWith("provider:", StringComparison.Ordinal))
-            return;
-
-        if (PlatformWidevinePlaybackCoordinatorFactory is null)
-        {
-            _viewModel.ReportAudioStatus("Audible renewal diagnostics are unavailable on this platform.");
-            return;
-        }
-
-        if (_protectedAudibleOperationCts is not null)
-        {
-            _viewModel.ReportAudioStatus("Another Audible operation is already running. Cancel it before starting the diagnostic.");
-            return;
-        }
-
-        var operationCts = new CancellationTokenSource();
-        _protectedAudibleOperationCts = operationCts;
-        _viewModel.SetProtectedAudibleOperationInProgress(true);
-
-        try
-        {
-            var coordinator = await PlatformWidevinePlaybackCoordinatorFactory(operationCts.Token);
-            if (coordinator is null)
-            {
-                _viewModel.ReportAudioStatus("Sign in to the Audible account that saved this offline title.");
-                return;
-            }
-
-            var asin = book.Id["provider:".Length..];
-            _viewModel.ReportAudioStatus(
-                "Sending an Audible renewal diagnostic challenge. The returned licence will not be installed or used to replace your saved copy.");
-
-            var result = await coordinator.ProbeOfflineLicenseRenewalAsync(
-                asin, operationCts.Token);
-
-            var status = string.IsNullOrWhiteSpace(result.StatusCode)
-                ? "not supplied"
-                : result.StatusCode;
-            var message = $"Audible renewal diagnostic: status {status}; " +
-                $"licence payload {(result.LicensePayloadPresent ? "present" : "missing")}; " +
-                $"licence ID {(result.LicenseIdentifierPresent ? "present" : "missing")}. " +
-                "The response was not applied; your saved offline copy was not replaced.";
-
-            if (!string.IsNullOrWhiteSpace(result.GrantedRight))
-                message += $" Granted right: {result.GrantedRight}.";
-            if (!string.IsNullOrWhiteSpace(result.AccessExpiryDate))
-                message += $" Access expiry: {result.AccessExpiryDate}.";
-            if (!string.IsNullOrWhiteSpace(result.LicenseExpirationDate))
-                message += $" Licence expiration: {result.LicenseExpirationDate}.";
-
-            var denialReasons = result.LicenseDenialReasons
-                .Where(reason => !string.IsNullOrWhiteSpace(reason))
-                .Take(3)
-                .Select(reason => reason.Trim()[..Math.Min(140, reason.Trim().Length)])
-                .ToArray();
-            if (denialReasons.Length > 0)
-                message += $" Denial reasons: {string.Join("; ", denialReasons)}.";
-
-            if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
-                message += $" Audible message: {result.ErrorMessage[..Math.Min(200, result.ErrorMessage.Length)]}";
-
-            _viewModel.ReportAudioStatus(message);
-        }
-        catch (OperationCanceledException) when (operationCts.IsCancellationRequested)
-        {
-            _viewModel.ReportAudioStatus("Audible renewal diagnostic cancelled. The saved offline copy was not replaced.");
-        }
-        catch (Exception ex)
-        {
-            _viewModel.ReportAudioStatus(
-                $"Audible renewal diagnostic failed ({ex.GetType().Name}). The saved offline copy was not replaced.");
-        }
-        finally
-        {
-            if (ReferenceEquals(_protectedAudibleOperationCts, operationCts))
-                _protectedAudibleOperationCts = null;
-            _viewModel.SetProtectedAudibleOperationInProgress(false);
-            operationCts.Dispose();
-        }
-    }
-
-    private async void RemoveAudibleOfflineBookClicked(
-        object? sender,
-        Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        var book = _viewModel.DetailBook;
-        if (book is null || !book.IsWidevineOfflineAvailable)
-            return;
-
-        if (PlatformWidevinePlaybackCoordinatorFactory is null)
-        {
-            _viewModel.ReportAudioStatus("Offline Audible management is unavailable on this platform.");
-            return;
-        }
-
-        try
-        {
-            var coordinator = await PlatformWidevinePlaybackCoordinatorFactory(CancellationToken.None);
-            if (coordinator is null)
-            {
-                _viewModel.ReportAudioStatus("Sign in to the Audible account that downloaded this title.");
-                return;
-            }
-
-            var asin = book.Id["provider:".Length..];
-            _viewModel.ReportAudioStatus("Stopping protected playback and releasing the Audible offline licence…");
-            await coordinator.RemoveOfflineLicenseAsync(asin);
-            await _viewModel.MarkWidevineOfflineRemovedAsync(book.Id);
-            _viewModel.ReportAudioStatus("The Audible offline copy and its protected cache have been removed from VØRATH.");
-        }
-        catch (OperationCanceledException)
-        {
-            _viewModel.ReportAudioStatus("Offline title removal was cancelled.");
-        }
-        catch (Exception)
-        {
-            _viewModel.ReportAudioStatus(
-                "Could not remove this offline Audible title. The saved licence is retained when release fails; check the account and try again.");
-        }
-    }
 
     private void ProbeWidevineClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.ProbeWidevine();
@@ -2009,20 +1941,6 @@ public partial class MainView : UserControl
         await _viewModel.ImportCoverArtAsync(book.Id, files[0].Name, stream);
     }
 
-    public async void QueueAuthorizedDownloadClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (_viewModel.DetailBook is not { } book || book.IsProviderCatalogueEntry)
-            return;
-
-        var urlBox = ResolveControl(AuthorizedDownloadUrlBox, "AuthorizedDownloadUrlBox");
-        var sourceUrl = urlBox?.Text ?? string.Empty;
-        await _viewModel.EnqueueAuthorizedDownloadAsync(book.Id, sourceUrl);
-        if (_viewModel.DownloadSettingsStatus.StartsWith("Added to the download queue.", StringComparison.Ordinal))
-        {
-            if (urlBox is not null) urlBox.Text = string.Empty;
-            await StartPendingDownloadsAsync();
-        }
-    }
 
     public async void DownloadQueueActionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
@@ -2515,12 +2433,6 @@ public partial class MainView : UserControl
         if (sender is not Button { Tag: string audiobookId }) return;
         _viewModel.OpenBookDetails(audiobookId);
         await _viewModel.LoadProviderBookDetailsAsync(audiobookId);
-    }
-    private void CloseBookDetailsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => _viewModel.CloseBookDetails();
-    private void DetailBookMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (_viewModel.DetailBook is { } book) _viewModel.OpenBookMenu(book.Id);
     }
     private void EditDetailBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.BeginDetailBookEdit();

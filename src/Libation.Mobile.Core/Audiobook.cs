@@ -114,6 +114,8 @@ public sealed record Audiobook(
     public bool IsProviderCatalogueEntry => Id.StartsWith("provider:", StringComparison.Ordinal);
 
     [JsonIgnore]
+    public bool HasPlayableAudio => !string.IsNullOrWhiteSpace(AudioFilePath);
+
     public bool CanQueueDownload => !IsProviderCatalogueEntry;
 
     [JsonIgnore]

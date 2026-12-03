@@ -30,7 +30,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly Func<string>? _widevineDiagnosticFactory;
     private string _widevineDiagnostic = "Widevine check is available only in the Android app.";
     private bool _isSyncing;
-    private string _syncStatus = "Provider not connected. Audible library sync is not available yet.";
+    private string _syncStatus = string.Empty;
     private DateTimeOffset? _lastSuccessfulSync;
     private string _searchText = string.Empty;
     private bool _isHomeSearchVisible;
@@ -344,6 +344,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool IsChaptersVisible => _isChaptersVisible;
     public bool IsBookDetailsVisible => _isBookDetailsVisible;
     public Audiobook? DetailBook => _detailBook;
+    /// <summary>Imported books can be edited or removed; downloaded Audible books only play and show info.</summary>
+    public bool IsMenuBookOwned => _menuBook is not null && !_menuBook.IsProviderCatalogueEntry;
+    public bool DetailCanPlay => _detailBook?.HasPlayableAudio == true;
+    public bool DetailCanDownload => IsDetailProviderBook && !DetailCanPlay;
     public bool IsDetailProviderBook => _detailBook?.IsProviderCatalogueEntry == true;
     public bool IsDetailLocalBook => _detailBook is not null && !_detailBook.IsProviderCatalogueEntry;
     public bool CanEditDetailBook => IsDetailLocalBook;
@@ -447,6 +451,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsBookDetailsVisible));
         OnPropertyChanged(nameof(IsDetailProviderBook));
         OnPropertyChanged(nameof(IsDetailLocalBook));
+        OnPropertyChanged(nameof(DetailCanPlay));
+        OnPropertyChanged(nameof(DetailCanDownload));
         OnPropertyChanged(nameof(CanEditDetailBook));
         OnPropertyChanged(nameof(CanExportDetailM4b));
         OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
@@ -479,6 +485,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
             OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
             OnPropertyChanged(nameof(HasPlayableDetailAudio));
+            OnPropertyChanged(nameof(DetailCanPlay));
+            OnPropertyChanged(nameof(DetailCanDownload));
             OnPropertyChanged(nameof(HasProtectedDetailDownload));
             OnPropertyChanged(nameof(CanExportDetailM4b));
             OnPropertyChanged(nameof(DetailFileSizeLabel));
@@ -650,9 +658,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public void OpenBookMenu(string audiobookId)
     {
-        _menuBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId && !book.Id.StartsWith("provider:", StringComparison.Ordinal));
+        _menuBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId &&
+            (!book.Id.StartsWith("provider:", StringComparison.Ordinal) || book.HasPlayableAudio));
         _isBookMenuVisible = _menuBook is not null;
         OnPropertyChanged(nameof(MenuBook));
+        OnPropertyChanged(nameof(IsMenuBookOwned));
         OnPropertyChanged(nameof(IsBookMenuVisible));
         OnPropertyChanged(nameof(MenuBookDescription));
         OnPropertyChanged(nameof(MenuBookMetadataLabel));
@@ -781,7 +791,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     public bool HasNowPlayingBook => NowPlayingBook is not null;
-    public bool HasMiniPlayer => HasNowPlayingBook && !IsFullPlayerVisible && !IsChaptersVisible;
+    public bool HasMiniPlayer => HasNowPlayingBook && !IsFullPlayerVisible && !IsChaptersVisible && _selectedTabIndex == 0;
 
     /// <summary>Handles one Android system Back press without tearing down the activity or player.</summary>
     public bool TryNavigateBack()
@@ -956,7 +966,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public bool IsSyncing { get => _isSyncing; private set { if (_isSyncing == value) return; _isSyncing = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanSync)); } }
     public bool CanSync => _syncService is not null && !IsSyncing;
-    public string SyncStatus { get => _syncStatus; private set { if (_syncStatus == value) return; _syncStatus = value; OnPropertyChanged(); } }
+    public bool HasSyncStatus => !string.IsNullOrWhiteSpace(_syncStatus);
+    public string SyncStatus { get => _syncStatus; private set { if (_syncStatus == value) return; _syncStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSyncStatus)); } }
     public DateTimeOffset? LastSuccessfulSync
     {
         get => _lastSuccessfulSync;
@@ -976,7 +987,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         if (_syncService is null)
         {
-            SyncStatus = "Provider not connected. Audible library sync is not available yet.";
+            SyncStatus = string.Empty;
             return;
         }
         var gateAcquired = false;
@@ -1759,9 +1770,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private void ClearEditor() { NewTitle = string.Empty; NewAuthor = string.Empty; NewNarrator = string.Empty; NewLength = string.Empty; NewSeries = string.Empty; NewGenre = string.Empty; NewDescription = string.Empty; NewChapterTitle = string.Empty; NewChapterStart = string.Empty; }
 
+    private HashSet<string> _activeQueueIds = new(StringComparer.Ordinal);
+
     private async Task ReloadQueueAsync(CancellationToken cancellationToken)
     {
         var items = await _downloadQueue.GetItemsAsync(cancellationToken);
+        var activeIds = items
+            .Where(item => item.Status is DownloadStatus.Queued or DownloadStatus.Downloading or DownloadStatus.Paused)
+            .Select(item => item.AudiobookId)
+            .ToHashSet(StringComparer.Ordinal);
+        var activeChanged = !activeIds.SetEquals(_activeQueueIds);
+        _activeQueueIds = activeIds;
         var booksById = _allBooks.ToDictionary(book => book.Id, StringComparer.Ordinal);
         QueueItems.Clear();
         foreach (var item in items)
@@ -1783,6 +1802,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(QueueSummaryLabel));
         OnPropertyChanged(nameof(DownloadQueueActionLabel));
         NotifyActiveDownloadChanged();
+        if (activeChanged) RefreshAudibleBooks(_allBooks);
     }
 
     private const int AudiblePageSize = 30;
@@ -1833,7 +1853,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         FillAudibleBooks();
         var downloaded = source
             .Where(book => book.Id.StartsWith("provider:", StringComparison.Ordinal)
-                && !string.IsNullOrWhiteSpace(book.AudioFilePath))
+                && !string.IsNullOrWhiteSpace(book.AudioFilePath)
+                // A book that is still being saved belongs to the queue card only, never to both lists.
+                && !_activeQueueIds.Contains(book.Id))
             .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         DownloadedBooks.Clear();
