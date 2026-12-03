@@ -2455,6 +2455,11 @@ public partial class MainView : UserControl
     private void ShowFinishedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.SetListeningStatusFilter("Finished");
 
+    private void DetailBookMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedBook is { } book) _viewModel.OpenBookMenu(book.Id);
+    }
+
     private void BookOverflowClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: Audiobook book }) _viewModel.OpenBookMenu(book.Id);
