@@ -31,6 +31,9 @@ public partial class MainView
     /// <summary>Keeps a paused queue visible in notifications with a Resume action.</summary>
     public static Action? PlatformDownloadNotificationPausedAction { get; set; }
 
+    /// <summary>Removes the separate notification of one book that stopped downloading.</summary>
+    public static Action<string>? PlatformDownloadNotificationBookDoneAction { get; set; }
+
     /// <summary>Notification action callbacks routed to the same ADRM queue worker as the UI.</summary>
     public static Action? PlatformDownloadQueuePauseAction { get; set; }
     public static Action? PlatformDownloadQueueResumeAction { get; set; }
@@ -106,4 +109,5 @@ public partial class MainView
 
 /// <summary>Everything the download notification shows. Empty text means "not known yet".</summary>
 public sealed record DownloadNotificationInfo(
-    string Title, string Stage, int? Percent, string SizeText, string SpeedText, string EtaText);
+    string Title, string Stage, int? Percent, string SizeText, string SpeedText, string EtaText,
+    string? AudiobookId = null, int RunningCount = 1);

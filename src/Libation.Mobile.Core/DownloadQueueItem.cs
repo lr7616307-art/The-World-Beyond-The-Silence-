@@ -38,16 +38,28 @@ public sealed record DownloadQueueItem(
     [JsonIgnore]
     public bool ShowInQueueList => true;
 
+    /// <summary>Live step of a running book (Downloading, Unlocking, Saving…). Not saved.</summary>
     [JsonIgnore]
-    public bool HasProgress => BytesReceived > 0;
+    public string? Stage { get; init; }
 
     [JsonIgnore]
-    public double ProgressPercentage => TotalBytes is > 0
+    public double? StagePercent { get; init; }
+
+    private bool InLaterStage => Status == DownloadStatus.Downloading &&
+        Stage is { Length: > 0 } stage && stage != "Downloading";
+
+    [JsonIgnore]
+    public bool HasProgress => BytesReceived > 0 || InLaterStage;
+
+    [JsonIgnore]
+    public double ProgressPercentage => InLaterStage && StagePercent is { } sp ? Math.Clamp(sp, 0d, 100d) : TotalBytes is > 0
         ? Math.Clamp(BytesReceived * 100d / TotalBytes.Value, 0d, 100d)
         : 0d;
 
     [JsonIgnore]
-    public string ProgressLabel => TotalBytes is > 0
+    public string ProgressLabel => InLaterStage
+        ? (StagePercent is { } stagePercent ? $"{Stage}… {stagePercent:0}%" : $"{Stage}…")
+        : TotalBytes is > 0
         ? $"{ProgressPercentage:0}% · {FormatBytes(BytesReceived)} of {FormatBytes(TotalBytes.Value)}"
         : $"{FormatBytes(BytesReceived)} downloaded";
 

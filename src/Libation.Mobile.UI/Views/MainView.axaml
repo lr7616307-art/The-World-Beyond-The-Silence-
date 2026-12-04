@@ -471,24 +471,6 @@
               <TextBlock Grid.Column="0" Text="Downloads" FontSize="28" FontWeight="Bold"
                          VerticalAlignment="Center"/>
             </Grid>
-                        <Border CornerRadius="20" Padding="16" Background="#2A1F4A" BorderBrush="#7C5CD6" BorderThickness="1"
-                    IsVisible="{Binding HasActiveDownloadProgress}">
-              <StackPanel Spacing="8">
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Grid.Column="0" Text="NOW" FontSize="11" FontWeight="Bold" Foreground="#C4B5FD"/>
-                  <TextBlock Grid.Column="1" Text="{Binding ActiveDownloadStage}" FontSize="12" FontWeight="SemiBold" Foreground="#FFFFFF"/>
-                </Grid>
-                <TextBlock Text="{Binding ActiveDownloadProgressTitle}" FontSize="17" FontWeight="Bold" TextWrapping="Wrap"/>
-                <ProgressBar Minimum="0" Maximum="100" Value="{Binding ActiveDownloadProgressPercent}" Height="8"/>
-                <TextBlock Text="{Binding ActiveDownloadProgressLabel}" FontSize="12" Opacity="0.8"/>
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="10" Margin="0,4,0,0">
-                  <Button Grid.Column="0" Content="{Binding ActiveDownloadToggleLabel}" HorizontalAlignment="Stretch"
-                          HorizontalContentAlignment="Center" Padding="10,10" Click="ActiveDownloadToggleClicked"/>
-                  <Button Grid.Column="1" Content="Remove" HorizontalAlignment="Stretch"
-                          HorizontalContentAlignment="Center" Padding="10,10" Click="ActiveDownloadRemoveClicked"/>
-                </Grid>
-              </StackPanel>
-            </Border>
             <Border CornerRadius="20" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="12">
                 <TextBlock Text="Queue" FontSize="21" FontWeight="Bold"/>

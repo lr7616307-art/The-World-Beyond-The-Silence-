@@ -392,6 +392,14 @@ public partial class MainView : UserControl
     private async void RewindAudioClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => await SeekRelativeAsync(-10_000);
 
+    private void SetSleepSheetVisible(bool visible)
+    {
+        // Generated x:Name fields can be null in this project; look the control up by name.
+        var sheet = ResolveControl(SleepTimerSheet, "SleepTimerSheet");
+        if (sheet is not null) sheet.IsVisible = visible;
+        else DiagnosticLog.Write("sleep timer sheet control not found");
+    }
+
     private void SleepTimerClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_localAudioPlayer is null || _playingAudiobookId is null)
@@ -400,17 +408,17 @@ public partial class MainView : UserControl
             return;
         }
         DiagnosticLog.Write("sleep timer sheet opened");
-        SleepTimerSheet.IsVisible = true;
+        SetSleepSheetVisible(true);
     }
 
     private void SleepSheetBodyTapped(object? sender, Avalonia.Input.TappedEventArgs e) => e.Handled = true;
 
     private void CloseSleepSheetClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => SleepTimerSheet.IsVisible = false;
+        => SetSleepSheetVisible(false);
 
     private void SleepOptionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        SleepTimerSheet.IsVisible = false;
+        SetSleepSheetVisible(false);
         if (sender is not Button { Tag: string option } || _localAudioPlayer is null || _playingAudiobookId is null)
             return;
 
@@ -472,30 +480,31 @@ public partial class MainView : UserControl
 
     private void UpdateSleepTimerButton()
     {
-        if (SleepTimerButton is null)
+        var sleepButton = ResolveControl(SleepTimerButton, "SleepTimerButton");
+        if (sleepButton is null)
             return;
 
         if (_sleepAtPositionMilliseconds is not null)
         {
-            SleepTimerButton.Content = _sleepAtBookEnd ? "⏱ End of book" : "⏱ End of chapter";
+            sleepButton.Content = _sleepAtBookEnd ? "⏱ End of book" : "⏱ End of chapter";
             return;
         }
 
         if (_sleepTimerEndsAt is not { } endsAt)
         {
-            SleepTimerButton.Content = "⏱ Timer";
+            sleepButton.Content = "⏱ Timer";
             return;
         }
 
         var remaining = endsAt - DateTimeOffset.UtcNow;
         if (remaining <= TimeSpan.Zero)
         {
-            SleepTimerButton.Content = "⏱ Stopping…";
+            sleepButton.Content = "⏱ Stopping…";
             return;
         }
 
         var totalSeconds = (int)Math.Ceiling(remaining.TotalSeconds);
-        SleepTimerButton.Content = totalSeconds >= 3600
+        sleepButton.Content = totalSeconds >= 3600
             ? $"⏱ {totalSeconds / 3600}:{totalSeconds % 3600 / 60:D2}:{totalSeconds % 60:D2}"
             : $"⏱ {totalSeconds / 60:D2}:{totalSeconds % 60:D2}";
     }
@@ -2202,7 +2211,8 @@ public partial class MainView : UserControl
             _viewModel.ReportDownloadSettingsStatus("Download queue started.");
             PlatformDownloadNotificationStartAction?.Invoke("VØRATH · Audiobook downloads");
             var perBook = new Dictionary<string, (long Bytes, DateTimeOffset At, double Speed, int? Percent, string Stage)>();
-            var lastNotificationAt = DateTimeOffset.MinValue;
+            var lastNotifiedAt = new Dictionary<string, DateTimeOffset>();
+            var notifiedBooks = new HashSet<string>();
             string? lastStage = null;
             var progress = new Progress<DownloadQueueProgress>(value =>
             {
@@ -2230,9 +2240,10 @@ public partial class MainView : UserControl
                     lastStage = value.Stage;
                     _viewModel.ReportDownloadSettingsStatus(value.Stage + "…");
                 }
-                if (!stageChanged && now - lastNotificationAt < TimeSpan.FromSeconds(1))
+                if (!stageChanged && lastNotifiedAt.TryGetValue(value.AudiobookId, out var lastAt) &&
+                    now - lastAt < TimeSpan.FromSeconds(1))
                     return;
-                lastNotificationAt = now;
+                lastNotifiedAt[value.AudiobookId] = now;
 
                 var runningIds = _viewModel.QueueItems
                     .Where(item => item.Status == DownloadStatus.Downloading)
@@ -2242,37 +2253,29 @@ public partial class MainView : UserControl
                 if (!runningIds.Contains(value.AudiobookId))
                     runningIds.Add(value.AudiobookId);
 
-                if (runningIds.Count <= 1)
+                // Books that stopped get their separate notification removed.
+                foreach (var gone in notifiedBooks.Where(id => !runningIds.Contains(id)).ToList())
                 {
-                    var title = _viewModel.QueueItems.FirstOrDefault(item => item.AudiobookId == value.AudiobookId)?.DisplayTitle
-                        ?? "Downloading audiobook";
-                    string sizeText = string.Empty, speedText = string.Empty, etaText = string.Empty;
-                    if (stageText == "Downloading")
-                    {
-                        sizeText = value.TotalBytes is > 0
-                            ? $"{FormatTransferBytes(value.BytesReceived)} of {FormatTransferBytes(value.TotalBytes.Value)}"
-                            : $"{FormatTransferBytes(value.BytesReceived)} downloaded";
-                        speedText = speed >= 1 ? $"{FormatTransferBytes((long)speed)}/s" : string.Empty;
-                        if (speed >= 1 && value.TotalBytes is > 0 && value.TotalBytes.Value > value.BytesReceived)
-                            etaText = FormatTransferEta(TimeSpan.FromSeconds((value.TotalBytes.Value - value.BytesReceived) / speed)) + " left";
-                    }
-                    PlatformDownloadNotificationUpdateAction?.Invoke(
-                        new DownloadNotificationInfo(title, stageText, percent, sizeText, speedText, etaText));
-                    return;
+                    notifiedBooks.Remove(gone);
+                    PlatformDownloadNotificationBookDoneAction?.Invoke(gone);
                 }
 
-                // Several books at once: one notification with the average progress and total speed.
-                var states = runningIds.Select(id => perBook[id]).ToList();
-                var known = states.Where(x => x.Percent.HasValue).Select(x => x.Percent!.Value).ToList();
-                int? average = known.Count == states.Count ? (int)Math.Round(known.Average()) : null;
-                var totalSpeed = states.Sum(x => x.Speed);
+                var title = _viewModel.QueueItems.FirstOrDefault(item => item.AudiobookId == value.AudiobookId)?.DisplayTitle
+                    ?? "Downloading audiobook";
+                string sizeText = string.Empty, speedText = string.Empty, etaText = string.Empty;
+                if (stageText == "Downloading")
+                {
+                    sizeText = value.TotalBytes is > 0
+                        ? $"{FormatTransferBytes(value.BytesReceived)} of {FormatTransferBytes(value.TotalBytes.Value)}"
+                        : $"{FormatTransferBytes(value.BytesReceived)} downloaded";
+                    speedText = speed >= 1 ? $"{FormatTransferBytes((long)speed)}/s" : string.Empty;
+                    if (speed >= 1 && value.TotalBytes is > 0 && value.TotalBytes.Value > value.BytesReceived)
+                        etaText = FormatTransferEta(TimeSpan.FromSeconds((value.TotalBytes.Value - value.BytesReceived) / speed)) + " left";
+                }
+                if (runningIds.Count > 1) notifiedBooks.Add(value.AudiobookId);
                 PlatformDownloadNotificationUpdateAction?.Invoke(new DownloadNotificationInfo(
-                    $"Downloading {runningIds.Count} audiobooks",
-                    "Downloading",
-                    average,
-                    string.Empty,
-                    totalSpeed >= 1 ? $"{FormatTransferBytes((long)totalSpeed)}/s" : string.Empty,
-                    string.Empty));
+                    title, stageText, percent, sizeText, speedText, etaText,
+                    value.AudiobookId, runningIds.Count));
             });
 
             // Several loops share one cancellation token: each takes the next queued book as

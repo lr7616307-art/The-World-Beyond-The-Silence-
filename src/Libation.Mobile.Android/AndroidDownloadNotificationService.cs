@@ -57,8 +57,19 @@ public sealed class AndroidDownloadNotificationService : Service
     {
         if (current is { } service)
         {
-            service.Apply(info.Title, info.Stage, info.Percent, info.SizeText, info.SpeedText, info.EtaText);
             service.AcquireDownloadWakeLock();
+            if (info.RunningCount > 1 && info.AudiobookId is not null)
+            {
+                // Several books at once: the foreground notification is a short summary and every
+                // book gets its own notification with its own progress.
+                service.Apply($"Downloading {info.RunningCount} audiobooks", "In progress", null, string.Empty, string.Empty, string.Empty);
+                service.indeterminate = false;
+                service.Notify("Pause");
+                service.NotifyBook(info);
+                return;
+            }
+            service.ClearBookNotifications();
+            service.Apply(info.Title, info.Stage, info.Percent, info.SizeText, info.SpeedText, info.EtaText);
             service.Notify("Pause");
             return;
         }
@@ -73,6 +84,65 @@ public sealed class AndroidDownloadNotificationService : Service
         if (info.Percent is { } value)
             intent.PutExtra(ExtraPercent, value);
         StartServiceCompat(context, intent);
+    }
+
+    public static void RemoveBook(Context context, string audiobookId)
+        => current?.CancelBook(audiobookId);
+
+    private readonly Dictionary<string, int> bookNotificationIds = new();
+
+    private int BookNotificationId(string audiobookId)
+    {
+        if (!bookNotificationIds.TryGetValue(audiobookId, out var id))
+        {
+            id = 2500 + bookNotificationIds.Count % 90;
+            while (bookNotificationIds.ContainsValue(id)) id++;
+            bookNotificationIds[audiobookId] = id;
+        }
+        return id;
+    }
+
+    private void NotifyBook(DownloadNotificationInfo info)
+    {
+        try
+        {
+            var manager = (NotificationManager?)GetSystemService(NotificationService);
+            if (manager is null || info.AudiobookId is null) return;
+            var pct = info.Percent is { } p ? $"{p}%" : string.Empty;
+            var lines = new List<string>
+            {
+                string.Join(" · ", new[] { info.Stage, pct }.Where(x => x.Length > 0))
+            };
+            if (info.SizeText.Length > 0) lines.Add(info.SizeText);
+            var rate = string.Join(" · ", new[] { info.SpeedText, info.EtaText }.Where(x => x.Length > 0));
+            if (rate.Length > 0) lines.Add(rate);
+            var summary = string.Join(" · ", new[] { info.Stage, pct, info.SpeedText }.Where(x => x.Length > 0));
+            var builder = new Notification.Builder(this, ChannelId)
+                .SetSmallIcon(Resource.Drawable.vorath_notification)
+                .SetContentTitle(info.Title)
+                .SetContentText(summary)
+                .SetStyle(new Notification.BigTextStyle().SetBigContentTitle(info.Title).BigText(string.Join("\n", lines)))
+                .SetCategory(Notification.CategoryProgress)
+                .SetOnlyAlertOnce(true)
+                .SetOngoing(true);
+            if (info.Percent is { } value) builder.SetProgress(100, Math.Clamp(value, 0, 100), false);
+            else builder.SetProgress(0, 0, true);
+            manager.Notify(BookNotificationId(info.AudiobookId), builder.Build());
+        }
+        catch (Exception) { /* a missing per-book notification must never affect the download */ }
+    }
+
+    private void CancelBook(string audiobookId)
+    {
+        if (!bookNotificationIds.Remove(audiobookId, out var id)) return;
+        ((NotificationManager?)GetSystemService(NotificationService))?.Cancel(id);
+    }
+
+    private void ClearBookNotifications()
+    {
+        var manager = (NotificationManager?)GetSystemService(NotificationService);
+        foreach (var id in bookNotificationIds.Values) manager?.Cancel(id);
+        bookNotificationIds.Clear();
     }
 
     private void Apply(string title, string stage, int? percent, string size, string speed, string eta)
@@ -91,6 +161,7 @@ public sealed class AndroidDownloadNotificationService : Service
     {
         if (current is { } service)
         {
+            service.ClearBookNotifications();
             service.paused = true;
             service.ReleaseDownloadWakeLock();
             service.stageText = "Paused";
@@ -109,6 +180,7 @@ public sealed class AndroidDownloadNotificationService : Service
     {
         if (current is { } service)
         {
+            service.ClearBookNotifications();
             service.Notify(null, "Download queue finished");
             service.ReleaseDownloadWakeLock();
             service.StopForeground(StopForegroundFlags.Detach);
@@ -128,6 +200,7 @@ public sealed class AndroidDownloadNotificationService : Service
     {
         if (current is { } service)
         {
+            service.ClearBookNotifications();
             service.ReleaseDownloadWakeLock();
             service.StopForeground(StopForegroundFlags.Remove);
             service.isForeground = false;

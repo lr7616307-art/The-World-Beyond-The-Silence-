@@ -42,6 +42,8 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             title => AndroidDownloadNotificationService.Start(this, title);
         MainView.PlatformDownloadNotificationUpdateAction =
             info => AndroidDownloadNotificationService.Update(this, info);
+        MainView.PlatformDownloadNotificationBookDoneAction =
+            id => AndroidDownloadNotificationService.RemoveBook(this, id);
         MainView.PlatformDownloadNotificationFinishAction =
             () => AndroidDownloadNotificationService.Finish(this);
         MainView.PlatformDownloadNotificationCompletedAction =

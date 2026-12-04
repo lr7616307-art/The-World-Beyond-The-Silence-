@@ -1759,7 +1759,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
                     {
                         Status = DownloadStatus.Downloading,
                         BytesReceived = Math.Max(current.BytesReceived, progress.BytesReceived),
-                        TotalBytes = progress.TotalBytes is > 0 ? progress.TotalBytes : current.TotalBytes
+                        TotalBytes = progress.TotalBytes is > 0 ? progress.TotalBytes : current.TotalBytes,
+                        Stage = progress.Stage,
+                        StagePercent = progress.Percentage
                     };
                     OnPropertyChanged(nameof(QueueSummaryLabel));
                 }
