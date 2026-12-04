@@ -311,6 +311,7 @@ public sealed partial class RustAudiobookDownloader(
             if (found.Status == "completed")
             {
                 var done = new FileInfo(encryptedPath);
+                EnsureComplete(done, license);
                 progress?.Report(new AudiobookDownloadProgress(DownloadStage.Downloading, 100, done.Length, done.Length));
                 return;
             }
@@ -371,6 +372,7 @@ public sealed partial class RustAudiobookDownloader(
                         var info = new FileInfo(encryptedPath);
                         if (!info.Exists || info.Length < MinimumEncryptedBytes)
                             throw new InvalidDataException("The download finished but the file is empty or incomplete.");
+                        EnsureComplete(info, license);
                         progress?.Report(new AudiobookDownloadProgress(DownloadStage.Downloading, 100, info.Length, info.Length));
                         return;
                     case "failed":
@@ -469,6 +471,14 @@ public sealed partial class RustAudiobookDownloader(
     private sealed class InlineProgress<T>(Action<T> handler) : IProgress<T>
     {
         public void Report(T value) => handler(value);
+    }
+
+    /// <summary>A leftover partial file must never be unlocked as if it were the whole book.</summary>
+    private static void EnsureComplete(FileInfo file, AudiobookLicense license)
+    {
+        if (!file.Exists || license.TotalBytes <= 0 || file.Length >= license.TotalBytes * 0.99) return;
+        DiagnosticLog.Write($"download incomplete: {file.Length}B of {license.TotalBytes}B");
+        throw new InvalidDataException("The downloaded file is incomplete.");
     }
 
     private static long SafeLength(string path)

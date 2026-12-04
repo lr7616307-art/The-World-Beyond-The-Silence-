@@ -29,7 +29,7 @@ public sealed class AaxCleanDecryptor : IAudiobookDecryptor
             else
                 throw new InvalidDataException($"The licence has no key that unlocks this {file.FileType} audiobook.");
 
-            await using var output = new FileStream(
+            var output = new FileStream(
                 request.OutputPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize);
             var operation = file.ConvertToMp4aAsync(output);
             var last = -1d;
@@ -49,8 +49,13 @@ public sealed class AaxCleanDecryptor : IAudiobookDecryptor
             {
                 throw new OperationCanceledException(cancellationToken);
             }
-            await output.FlushAsync(CancellationToken.None);
-            DiagnosticLog.Write($"AAXClean unlock done output={output.Length}B");
+            finally
+            {
+                // Safe to call twice; covers failures where AAXClean did not close it.
+                try { output.Dispose(); } catch (Exception) { }
+            }
+            // AAXClean closes the output stream itself when the conversion ends, so it is not touched here.
+            DiagnosticLog.Write($"AAXClean unlock done output={new FileInfo(request.OutputPath).Length}B");
         }, CancellationToken.None);
     }
 
