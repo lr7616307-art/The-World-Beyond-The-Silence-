@@ -112,6 +112,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string AudibleDownloadQualityLabel => _downloadSettings.AudibleQuality == AudibleDownloadQuality.High
         ? "High quality"
         : "Normal quality";
+    public int MaxParallelDownloads => _downloadSettings.MaxParallelDownloads;
+    public string ParallelDownloadsLabel => MaxParallelDownloads == 1
+        ? "1 at a time"
+        : $"{MaxParallelDownloads} at a time";
     public string DownloadFolderOrganizationExample => _downloadSettings.FolderOrganizationExample;
     public bool HasSelectedDownloadDirectory => _downloadSettings.HasSelectedDirectory;
     public string DownloadSettingsStatus
@@ -166,6 +170,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
         DownloadSettingsStatus = $"Audible download quality set to {AudibleDownloadQualityLabel.ToLowerInvariant()}. Applies to all new Audible downloads.";
     }
 
+    public async Task CycleParallelDownloadsAsync(CancellationToken cancellationToken = default)
+    {
+        var next = _downloadSettings.MaxParallelDownloads >= 3 ? 1 : _downloadSettings.MaxParallelDownloads + 1;
+        _downloadSettings = (_downloadSettings with { MaxParallelDownloads = next }).Normalize();
+        if (_downloadSettingsStore is not null)
+            await _downloadSettingsStore.SaveAsync(_downloadSettings, cancellationToken);
+        RaiseDownloadSettingsChanged();
+        DownloadSettingsStatus = next == 1
+            ? "Downloads will run one at a time."
+            : $"Up to {next} downloads will run at once. Others wait in the queue.";
+    }
+
     public async Task ToggleSaveCoverImageAsync(CancellationToken cancellationToken = default)
     {
         _downloadSettings = (_downloadSettings with { SaveCoverImage = !_downloadSettings.SaveCoverImage }).Normalize();
@@ -200,6 +216,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(DownloadDirectoryLabel));
         OnPropertyChanged(nameof(DownloadFolderOrganizationLabel));
         OnPropertyChanged(nameof(AudibleDownloadQualityLabel));
+        OnPropertyChanged(nameof(ParallelDownloadsLabel));
         OnPropertyChanged(nameof(SaveCoverImageLabel));
         OnPropertyChanged(nameof(DownloadFolderOrganizationExample));
         OnPropertyChanged(nameof(HasSelectedDownloadDirectory));
@@ -1600,7 +1617,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public void ReportDownloadProgress(DownloadQueueProgress? progress)
     {
-        _activeDownloadProgress = progress;
+        // With parallel downloads, the header follows one book (the first downloading one);
+        // every book still updates its own row below.
+        var leadId = ActiveDownloadAudiobookId;
+        if (progress is null || leadId is null ||
+            string.Equals(leadId, progress.AudiobookId, StringComparison.Ordinal) ||
+            _activeDownloadProgress is null)
+            _activeDownloadProgress = progress;
         if (progress is not null && _isDownloadQueueRunning)
         {
             for (var index = 0; index < QueueItems.Count; index++)

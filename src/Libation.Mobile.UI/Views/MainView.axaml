@@ -418,6 +418,15 @@
                 <Border Height="1" Background="#40324F" Margin="0,2"/>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                   <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Downloads at the same time" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding ParallelDownloadsLabel}" FontSize="12" Foreground="#C4B5FD"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9"
+                          VerticalAlignment="Center" Click="CycleParallelDownloadsClicked"/>
+                </Grid>
+                <Border Height="1" Background="#40324F" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
                     <TextBlock Text="Save cover picture" FontSize="14" FontWeight="SemiBold"/>
                     <TextBlock Text="{Binding SaveCoverImageLabel}" FontSize="12" Foreground="#C4B5FD"/>
                   </StackPanel>

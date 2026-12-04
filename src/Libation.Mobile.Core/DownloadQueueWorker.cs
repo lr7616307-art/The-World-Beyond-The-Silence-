@@ -107,7 +107,10 @@ public sealed class DownloadQueueWorker
         CancellationToken cancellationToken = default,
         string? preferredAudiobookId = null)
     {
+        // The gate only covers choosing a book and marking it Downloading, so several
+        // callers can each pick a different book and then transfer in parallel.
         await _runGate.WaitAsync(cancellationToken);
+        var gateHeld = true;
         try
         {
             // Only Queued books are ever started here. A Paused book stays paused until the
@@ -121,6 +124,8 @@ public sealed class DownloadQueueWorker
             await _queue.UpdateStatusAsync(
                 item.AudiobookId, DownloadStatus.Downloading,
                 cancellationToken: cancellationToken);
+            _runGate.Release();
+            gateHeld = false;
             // Publish the state transition immediately, before provider URL
             // resolution or the first network read. The UI can show Pause now.
             progress?.Report(new DownloadQueueProgress(
@@ -246,7 +251,8 @@ public sealed class DownloadQueueWorker
         }
         finally
         {
-            _runGate.Release();
+            if (gateHeld)
+                _runGate.Release();
         }
     }
 

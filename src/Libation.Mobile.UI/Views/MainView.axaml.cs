@@ -1891,6 +1891,16 @@ public partial class MainView : UserControl
             await PlayAudiobookAsync(book);
     }
 
+    private async void CycleParallelDownloadsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        try { await _viewModel.CycleParallelDownloadsAsync(); }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Parallel downloads preference save failed: {ex}");
+            _viewModel.ReportDownloadSettingsStatus("Could not save the parallel downloads preference.");
+        }
+    }
+
     private async void CycleAudibleDownloadQualityClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         try
@@ -2145,7 +2155,7 @@ public partial class MainView : UserControl
                 return;
             }
 
-            _viewModel.ReportDownloadSettingsStatus("Download queue started. Downloads run one at a time.");
+            _viewModel.ReportDownloadSettingsStatus("Download queue started.");
             PlatformDownloadNotificationStartAction?.Invoke("VØRATH · Audiobook downloads");
             var lastNotificationBytes = 0L;
             var lastNotificationAt = DateTimeOffset.UtcNow;
@@ -2174,6 +2184,8 @@ public partial class MainView : UserControl
                     lastStage = value.Stage;
                     _viewModel.ReportDownloadSettingsStatus(value.Stage + "…");
                 }
+                if (_viewModel.ActiveDownloadAudiobookId is { } leadId && leadId != value.AudiobookId)
+                    return; // notification follows one book when several download at once
                 if (!stageChanged && !bookChanged && now - lastNotificationAt < TimeSpan.FromSeconds(1))
                     return;
 
@@ -2204,12 +2216,20 @@ public partial class MainView : UserControl
                     new DownloadNotificationInfo(title, stage, percent, sizeText, speedText, etaText));
             });
 
-            while (await _downloadWorker.ProcessNextAsync(
-                progress, cancellation.Token, Interlocked.Exchange(ref _preferredNextDownloadId, null)))
+            // Several loops share one cancellation token: each takes the next queued book as
+            // soon as its own book finishes, so a free slot is refilled automatically.
+            var slots = Math.Clamp(_viewModel.CurrentDownloadSettings.MaxParallelDownloads, 1, 3);
+            var worker = _downloadWorker;
+            var slotTasks = Enumerable.Range(0, slots).Select(async _ =>
             {
-                await _viewModel.RefreshDownloadQueueAsync(cancellation.Token);
-                await _viewModel.RefreshLibraryAfterDownloadAsync(cancellation.Token);
-            }
+                while (await worker.ProcessNextAsync(
+                    progress, cancellation.Token, Interlocked.Exchange(ref _preferredNextDownloadId, null)))
+                {
+                    await _viewModel.RefreshDownloadQueueAsync(cancellation.Token);
+                    await _viewModel.RefreshLibraryAfterDownloadAsync(cancellation.Token);
+                }
+            }).ToArray();
+            await Task.WhenAll(slotTasks);
 
             await _viewModel.RefreshDownloadQueueAsync(CancellationToken.None);
             await _viewModel.RefreshLibraryAfterDownloadAsync(CancellationToken.None);

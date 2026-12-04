@@ -20,7 +20,8 @@ public sealed record DownloadSettings(
     string? DirectoryName = null,
     DownloadFolderOrganization FolderOrganization = DownloadFolderOrganization.AuthorBook,
     AudibleDownloadQuality AudibleQuality = AudibleDownloadQuality.Normal,
-    bool SaveCoverImage = true)
+    bool SaveCoverImage = true,
+    int MaxParallelDownloads = 1)
 {
     public bool HasSelectedDirectory => !string.IsNullOrWhiteSpace(DirectoryBookmark);
 
@@ -63,7 +64,8 @@ public sealed record DownloadSettings(
             DirectoryBookmark = bookmark,
             DirectoryName = name,
             FolderOrganization = organization,
-            AudibleQuality = audibleQuality
+            AudibleQuality = audibleQuality,
+            MaxParallelDownloads = Math.Clamp(MaxParallelDownloads, 1, 3)
         };
     }
 }
