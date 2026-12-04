@@ -195,6 +195,10 @@ public partial class MainView : UserControl
         _playbackCheckpointTimer.Tick += PlaybackCheckpointTimerTick;
         _sleepTimer.Tick -= SleepTimerTick;
         _sleepTimer.Tick += SleepTimerTick;
+        // The view can be unloaded (app in background) and loaded again while the book keeps
+        // playing. Keep the clock moving whenever something is playing.
+        if (_localAudioPlayer?.IsPlaying == true || _playingAudiobookId is not null)
+            _playbackProgressTimer.Start();
 
         // Let Avalonia present the first Home frame before opening the local
         // catalogue and restoring the playback adapter. This avoids making
@@ -511,6 +515,8 @@ public partial class MainView : UserControl
 
     private async void SleepTimerTick(object? sender, EventArgs e)
     {
+        if (!_playbackProgressTimer.IsEnabled && _localAudioPlayer?.IsPlaying == true)
+            _playbackProgressTimer.Start();
         var reached = false;
         if (_sleepAtPositionMilliseconds is { } target)
             reached = _localAudioPlayer is not null && _localAudioPlayer.PositionMilliseconds >= target;
@@ -759,7 +765,12 @@ public partial class MainView : UserControl
     }
 
     private void LocalAudioPlayerStateChanged(object? sender, EventArgs e)
-        => Dispatcher.UIThread.Post(UpdatePlaybackProgressUi, DispatcherPriority.Background);
+        => Dispatcher.UIThread.Post(() =>
+        {
+            if (_localAudioPlayer?.IsPlaying == true && !_playbackProgressTimer.IsEnabled)
+                _playbackProgressTimer.Start();
+            UpdatePlaybackProgressUi();
+        }, DispatcherPriority.Background);
 
     private void LocalAudioPlaybackCompleted(object? sender, AudioPlaybackCompletedEventArgs e)
     {
@@ -1366,7 +1377,11 @@ public partial class MainView : UserControl
         }
     }
 
-    private void PlaybackProgressTimerTick(object? sender, EventArgs e) => UpdatePlaybackProgressUi();
+    private void PlaybackProgressTimerTick(object? sender, EventArgs e)
+    {
+        try { UpdatePlaybackProgressUi(); }
+        catch (Exception ex) { DiagnosticLog.Write("progress tick failed: " + ex.Message); }
+    }
 
     private async void PlaybackCheckpointTimerTick(object? sender, EventArgs e)
     {
@@ -1930,18 +1945,25 @@ public partial class MainView : UserControl
                 _viewModel.ReportAudioStatus(files.Count == 1
                     ? $"Importing {files[0].Name}…"
                     : $"Importing audiobook {i + 1} of {files.Count}: {files[i].Name}");
+                // Keep access to the file where it is instead of copying it into the app.
                 string? reference = null;
                 try
                 {
-                    // Keep access to the file where it is instead of copying it into the app.
                     var bookmark = await files[i].SaveBookmarkAsync();
                     if (AudioPath.IsReference(bookmark)) reference = bookmark;
-                    else if (AudioPath.IsReference(files[i].Path.AbsoluteUri)) reference = files[i].Path.AbsoluteUri;
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"Bookmark failed, copying instead: {ex.Message}");
+                    // Files inside a chosen folder are covered by the folder's permission and
+                    // cannot always be bookmarked one by one. That is fine.
+                    DiagnosticLog.Write("file bookmark not taken: " + ex.Message);
                 }
+                if (reference is null)
+                {
+                    var address = files[i].Path.AbsoluteUri;
+                    if (AudioPath.IsReference(address)) reference = address;
+                }
+                DiagnosticLog.Write("import " + files[i].Name + " reference=" + (reference is null ? "none (will copy)" : "yes"));
                 await using var stream = await files[i].OpenReadAsync();
                 await _viewModel.ImportAudiobookAsync(files[i].Name, stream, default, reference);
             }
