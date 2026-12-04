@@ -43,12 +43,12 @@ public partial class MainView : UserControl
     private CancellationTokenSource? _protectedAudibleOperationCts;
     private string? _playingAudiobookId;
     private long _playbackSessionGeneration;
-    private readonly DispatcherTimer _playbackProgressTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly DispatcherTimer _playbackProgressTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(250) };
     private long? _pendingSeekTargetMs;
     private DateTimeOffset _pendingSeekSetAt;
     private bool? _lastShownPlaying;
     private readonly DispatcherTimer _playbackCheckpointTimer = new() { Interval = TimeSpan.FromSeconds(15) };
-    private readonly DispatcherTimer _sleepTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _sleepTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
     private DateTimeOffset? _sleepTimerEndsAt;
     private bool _sleepAtBookEnd;
     private long? _sleepAtPositionMilliseconds;
@@ -423,6 +423,7 @@ public partial class MainView : UserControl
     private void SleepOptionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         SetSleepSheetVisible(false);
+        DiagnosticLog.Write("sleep option " + ((sender as Button)?.Tag ?? "?"));
         if (sender is not Button { Tag: string option } || _localAudioPlayer is null || _playingAudiobookId is null)
             return;
 
@@ -1377,9 +1378,16 @@ public partial class MainView : UserControl
         }
     }
 
+    private int _progressTickCount;
+
     private void PlaybackProgressTimerTick(object? sender, EventArgs e)
     {
-        try { UpdatePlaybackProgressUi(); }
+        try
+        {
+            UpdatePlaybackProgressUi();
+            if (++_progressTickCount % 80 == 0 && _localAudioPlayer is { } p)
+                DiagnosticLog.Write($"clock pos={p.PositionMilliseconds}ms dur={p.DurationMilliseconds}ms playing={p.IsPlaying}");
+        }
         catch (Exception ex) { DiagnosticLog.Write("progress tick failed: " + ex.Message); }
     }
 
