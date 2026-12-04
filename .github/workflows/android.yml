@@ -41,23 +41,6 @@ jobs:
         with:
           name: rust-core-${{ matrix.abi }}
           path: src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}
-      - name: Fetch ffmpeg-kit (LibriSync build) and its Java dependency
-        shell: bash
-        run: |
-          set -euo pipefail
-          DIR=src/Libation.Mobile.Android/native-libs
-          mkdir -p "$DIR"
-          # Pinned to LibriSync commit 5772515; the hash makes a changed file fail the build.
-          curl -fsSL --retry 3 -o "$DIR/ffmpeg-kit.aar" \
-            "https://github.com/Promises/LibriSync/raw/577251537db6a38c45846f8051e864ae233ad103/build-assets/ffmpeg-kit.aar"
-          echo "a2b7dc670fe50cc8770d2e4b197e86bd13c3242ee46e285b87b16974d0baed75  $DIR/ffmpeg-kit.aar" | sha256sum -c -
-          BASE=https://repo1.maven.org/maven2/com/arthenica/smart-exception-java/0.1.1
-          curl -fsSL --retry 3 -o "$DIR/smart-exception-java.jar" "$BASE/smart-exception-java-0.1.1.jar"
-          echo "$(curl -fsSL "$BASE/smart-exception-java-0.1.1.jar.sha1" | cut -d' ' -f1)  $DIR/smart-exception-java.jar" | sha1sum -c -
-          # smart-exception-java extends classes from smart-exception-common; without it ffmpeg-kit cannot start.
-          BASE_COMMON=https://repo1.maven.org/maven2/com/arthenica/smart-exception-common/0.1.1
-          curl -fsSL --retry 3 -o "$DIR/smart-exception-common.jar" "$BASE_COMMON/smart-exception-common-0.1.1.jar"
-          echo "$(curl -fsSL "$BASE_COMMON/smart-exception-common-0.1.1.jar.sha1" | cut -d' ' -f1)  $DIR/smart-exception-common.jar" | sha1sum -c -
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -102,12 +85,6 @@ jobs:
           echo "APK: $apk"; stat -c '%s bytes' "$apk"
           unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u
           unzip -l "$apk" | grep -q "lib/${{ matrix.abi }}/librust_core.so"
-          unzip -l "$apk" | grep -q "lib/${{ matrix.abi }}/libffmpegkit.so"
-          # ffmpeg-kit needs both smart-exception jars in the app's code, or it fails at first use.
-          cls=$(unzip -Z1 src/Libation.Mobile.Android/native-libs/smart-exception-common.jar | grep '\.class$' | head -1 | sed 's/\.class$//')
-          echo "common class: $cls"
-          unzip -p "$apk" 'classes*.dex' | grep -aq "com/arthenica/smartexception/java/Exceptions"
-          unzip -p "$apk" 'classes*.dex' | grep -aq "$cls"
           [ "$(unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u | wc -l)" = 1 ]
       - uses: actions/upload-artifact@v4
         with:

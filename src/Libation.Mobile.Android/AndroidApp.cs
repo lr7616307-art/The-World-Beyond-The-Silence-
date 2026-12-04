@@ -99,14 +99,14 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
                 snapshots, audibleDownloadDirectory, quality, cancellationToken);
             return (IAuthorizedAudioDownloadSource?)source;
         };
-        // Downloads use the LibriSync pipeline: licence, download, unlock with ffmpeg, validate.
+        // Downloads use the LibriSync pipeline: licence, download, unlock (AAXClean), validate.
         // It reads the identity saved at sign-in; the queue, notifications and folder
         // publishing stay exactly as they were.
         var rustBridge = new AndroidRustNativeBridge();
         var libriSyncDownloader = new RustAudiobookDownloader(
             rustBridge,
             new RustAccountStore(secrets),
-            new AndroidFfmpegRunner(),
+            new AaxCleanDecryptor(),
             Path.Combine(global::System.Environment.GetFolderPath(
                 global::System.Environment.SpecialFolder.LocalApplicationData), "librisync-downloads.db"),
             Path.Combine(global::System.Environment.GetFolderPath(

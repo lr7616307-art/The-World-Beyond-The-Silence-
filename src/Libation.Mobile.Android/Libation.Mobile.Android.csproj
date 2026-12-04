@@ -45,11 +45,4 @@
     <AndroidNativeLibrary Include="native-libs/armeabi-v7a/librust_core.so" Abi="armeabi-v7a"
                           Condition="Exists('native-libs/armeabi-v7a/librust_core.so')" />
   </ItemGroup>
-  <!-- ffmpeg-kit (LibriSync's build, LGPL-3) and its one Java dependency, fetched by CI. Bind="false"
-       packs the Java classes and native libraries without C# bindings; the app calls them through JNI. -->
-  <ItemGroup>
-    <AndroidLibrary Include="native-libs/ffmpeg-kit.aar" Bind="false" Condition="Exists('native-libs/ffmpeg-kit.aar')" />
-    <AndroidLibrary Include="native-libs/smart-exception-java.jar" Bind="false" Condition="Exists('native-libs/smart-exception-java.jar')" />
-    <AndroidLibrary Include="native-libs/smart-exception-common.jar" Bind="false" Condition="Exists('native-libs/smart-exception-common.jar')" />
-  </ItemGroup>
 </Project>

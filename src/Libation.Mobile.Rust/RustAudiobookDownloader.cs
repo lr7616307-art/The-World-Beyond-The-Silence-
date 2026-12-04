@@ -7,24 +7,21 @@ namespace Libation.Mobile.Rust;
 
 /// <summary>
 /// Downloads one purchased audiobook the way LibriSync does: ask Audible for a licence, fetch the
-/// encrypted file with the Rust download manager, unlock it with ffmpeg (audio copied, not
-/// re-encoded), tag it, and verify it plays through. The result is a plain M4B in the working folder.
+/// encrypted file with the Rust download manager, unlock it in managed code (audio copied, not
+/// re-encoded), and verify the result is a complete M4B. The result is a plain M4B in the working folder.
 /// </summary>
 public sealed partial class RustAudiobookDownloader(
     IRustNativeBridge bridge,
     RustAccountStore accounts,
-    IFfmpegRunner ffmpeg,
+    IAudiobookDecryptor decryptor,
     string databasePath,
     string workDirectory,
     TimeProvider clock,
-    HttpClient? coverClient = null,
     TimeSpan? pollInterval = null,
     IRustAccountSource? accountSource = null)
 {
     // Audiobooks are far larger than this; a smaller file is an empty or error response.
     private const long MinimumEncryptedBytes = 64 * 1024;
-    private const long MaximumCoverBytes = 10 * 1024 * 1024;
-    private static readonly HttpClient SharedCoverClient = new() { Timeout = TimeSpan.FromSeconds(15) };
     private readonly TimeSpan _pollInterval = pollInterval ?? TimeSpan.FromSeconds(1);
 
     public async Task<DownloadedAudiobook> DownloadAsync(
@@ -48,8 +45,6 @@ public sealed partial class RustAudiobookDownloader(
         DiagnosticLog.Write($"licence ok ext={license.FileExtension} bytes={license.TotalBytes} plain={license.IsPlainAudio}");
         var encryptedPath = Path.Combine(workDirectory, $"{metadata.Asin}.{license.FileExtension}");
         var outputPath = Path.Combine(workDirectory, $"{metadata.Asin}.{(license.IsPlainAudio ? "mp3" : "m4b")}");
-        var coverPath = Path.Combine(workDirectory, $"{metadata.Asin}.cover.jpg");
-        var progressPath = Path.Combine(workDirectory, $"{metadata.Asin}.progress");
 
         var task = new ResumeState();
         var keepForResume = false;
@@ -73,11 +68,8 @@ public sealed partial class RustAudiobookDownloader(
                     }
                     else
                     {
-                        var hasCover = await TryDownloadCoverAsync(metadata.CoverUrl, coverPath, cancellationToken)
-                            .ConfigureAwait(false);
                         DiagnosticLog.Phase = "unlock";
-                        await DecryptAsync(license, metadata, encryptedPath, outputPath,
-                            hasCover ? coverPath : null, progressPath, progress, cancellationToken).ConfigureAwait(false);
+                        await DecryptAsync(license, encryptedPath, outputPath, progress, cancellationToken).ConfigureAwait(false);
                         TryDelete(encryptedPath);
                         DiagnosticLog.Write($"unlock finished output={SafeLength(outputPath)}B {DiagnosticLog.Memory()}");
 
@@ -124,8 +116,6 @@ public sealed partial class RustAudiobookDownloader(
         }
         finally
         {
-            TryDelete(coverPath);
-            TryDelete(progressPath);
             // Rust keeps every task row (and its file) until told otherwise; cancelling removes both.
             if (!keepForResume && task.Value is { } taskId) await TryCancelTaskAsync(taskId).ConfigureAwait(false);
         }
@@ -402,154 +392,88 @@ public sealed partial class RustAudiobookDownloader(
 
     private async Task DecryptAsync(
         AudiobookLicense license,
-        AudiobookMetadata metadata,
         string encryptedPath,
         string outputPath,
-        string? coverPath,
-        string progressPath,
         IProgress<AudiobookDownloadProgress>? progress,
         CancellationToken cancellationToken)
     {
-        TryDelete(progressPath);
-        var arguments = FfmpegCommandBuilder.BuildDecrypt(new DecryptOptions(
-            encryptedPath, outputPath, license.AaxcKey, license.AaxcIv, license.ActivationBytes,
-            coverPath, progressPath, metadata));
-
-        DiagnosticLog.Write($"ffmpeg unlock start input={SafeLength(encryptedPath)}B cover={coverPath is not null} durationSeconds={metadata.DurationSeconds}");
+        DiagnosticLog.Write($"unlock start input={SafeLength(encryptedPath)}B");
         progress?.Report(new AudiobookDownloadProgress(DownloadStage.Decrypting, 0));
-        using var stopMonitor = new CancellationTokenSource();
-        var monitor = MonitorProgressAsync(progressPath, metadata.DurationSeconds, encryptedPath, outputPath, progress, stopMonitor.Token);
-        using var ffmpegCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var stopGuard = new CancellationTokenSource();
+        using var unlockCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var stalled = false;
         var guard = Task.Run(async () =>
         {
-            // If the unlocked file stops growing for a full minute, the phone's storage or ffmpeg is
-            // stuck. Stop it and fail clearly instead of leaving the book "Unlocking" forever.
+            // If the unlocked file stops growing for a full minute, the phone's storage is stuck.
+            // Stop and fail clearly instead of leaving the book "Unlocking" forever.
             long lastLength = -1;
             var lastGrowth = DateTime.UtcNow;
             try
             {
-                while (!stopMonitor.IsCancellationRequested)
+                while (!stopGuard.IsCancellationRequested)
                 {
-                    await Task.Delay(2000, stopMonitor.Token).ConfigureAwait(false);
+                    await Task.Delay(2000, stopGuard.Token).ConfigureAwait(false);
                     var length = SafeLength(outputPath);
                     if (length != lastLength) { lastLength = length; lastGrowth = DateTime.UtcNow; continue; }
                     if (DateTime.UtcNow - lastGrowth < TimeSpan.FromSeconds(60)) continue;
                     stalled = true;
-                    DiagnosticLog.Write($"unlock stalled: output stuck at {length}B for 60s, stopping ffmpeg");
-                    await ffmpegCancellation.CancelAsync().ConfigureAwait(false);
+                    DiagnosticLog.Write($"unlock stalled: output stuck at {length}B for 60s, stopping");
+                    await unlockCancellation.CancelAsync().ConfigureAwait(false);
                     return;
                 }
             }
             catch (OperationCanceledException) { }
         });
-        FfmpegResult result;
+
+        var lastLogged = -10d;
+        var inline = new InlineProgress<double>(value =>
+        {
+            progress?.Report(new AudiobookDownloadProgress(DownloadStage.Decrypting, Math.Clamp(value, 0d, 99d)));
+            if (value - lastLogged < 10d) return;
+            lastLogged = value;
+            DiagnosticLog.Write($"unlock {value:0}% output={SafeLength(outputPath)}B {DiagnosticLog.Memory()}");
+        });
         try
         {
-            result = await ffmpeg.RunAsync(arguments, ffmpegCancellation.Token).ConfigureAwait(false);
+            await decryptor.DecryptAsync(
+                new DecryptRequest(encryptedPath, outputPath, license.ActivationBytes, license.AaxcKey, license.AaxcIv),
+                inline, unlockCancellation.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stalled && !cancellationToken.IsCancellationRequested)
         {
             throw new InvalidDataException("Unlocking stopped making progress, so it was cancelled. Free some storage space and retry.");
         }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            DiagnosticLog.Write($"unlock failed: {exception.GetType().Name}: {exception.Message}");
+            throw new InvalidDataException(
+                $"The audiobook could not be unlocked ({exception.Message}). The download may be corrupt.", exception);
+        }
         finally
         {
-            await stopMonitor.CancelAsync().ConfigureAwait(false);
-            await monitor.ConfigureAwait(false);
+            await stopGuard.CancelAsync().ConfigureAwait(false);
             await guard.ConfigureAwait(false);
         }
 
-        DiagnosticLog.Write($"ffmpeg unlock exit={result.ExitCode} logTail={Tail(result.Log)}");
-        if (!result.Succeeded || !File.Exists(outputPath))
-            throw new InvalidDataException($"The audiobook could not be unlocked (ffmpeg code {result.ExitCode}). The download may be corrupt.");
+        if (!File.Exists(outputPath))
+            throw new InvalidDataException("The audiobook could not be unlocked. The download may be corrupt.");
         progress?.Report(new AudiobookDownloadProgress(DownloadStage.Decrypting, 100));
-    }
-
-    private static async Task MonitorProgressAsync(
-        string progressPath, double? durationSeconds, string inputPath, string outputPath,
-        IProgress<AudiobookDownloadProgress>? progress, CancellationToken stop)
-    {
-        if (progress is null) return;
-        try
-        {
-            long inputLength = 0;
-            try { inputLength = new FileInfo(inputPath).Length; } catch (IOException) { }
-            while (!stop.IsCancellationRequested)
-            {
-                await Task.Delay(500, stop).ConfigureAwait(false);
-                double? percent = null;
-                if (durationSeconds is > 0 && FfmpegProgressReader.TryReadSeconds(progressPath) is { } seconds)
-                    percent = seconds / durationSeconds.Value * 100d;
-                else if (inputLength > 0)
-                {
-                    // The audio is copied, not re-encoded, so the unlocked file ends up about as big
-                    // as the download. Its growth is a steady measure of progress.
-                    try { percent = new FileInfo(outputPath).Length * 100d / inputLength; }
-                    catch (IOException) { }
-                }
-                DiagnosticLog.Write($"unlock tick output={SafeLength(outputPath)}B percent={percent?.ToString("0.0") ?? "?"} {DiagnosticLog.Memory()}");
-                if (percent is { } p)
-                    progress.Report(new AudiobookDownloadProgress(DownloadStage.Decrypting, Math.Clamp(p, 0d, 99d)));
-            }
-        }
-        catch (OperationCanceledException) { /* Normal: decrypt finished. */ }
     }
 
     private async Task ValidateAsync(string outputPath, CancellationToken cancellationToken)
     {
-        DiagnosticLog.Write("ffmpeg validate start");
-        var result = await ffmpeg.RunAsync(FfmpegCommandBuilder.BuildValidate(outputPath), cancellationToken)
-            .ConfigureAwait(false);
-        DiagnosticLog.Write($"ffmpeg validate exit={result.ExitCode} logTail={Tail(result.Log)}");
-        if (!result.Succeeded || ContainsDecodeError(result.Log))
-            throw new InvalidDataException("The decrypted audio failed validation.");
+        DiagnosticLog.Write("validate start");
+        await decryptor.ValidateAsync(outputPath, cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed class InlineProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
     }
 
     private static long SafeLength(string path)
     {
         try { return new FileInfo(path).Length; } catch (Exception) { return -1; }
-    }
-
-    private static string Tail(string? log)
-    {
-        if (string.IsNullOrWhiteSpace(log)) return "(none)";
-        var text = log.Replace('\r', ' ').Replace('\n', ' ');
-        return text.Length <= 300 ? text : "…" + text[^300..];
-    }
-
-    public static bool ContainsDecodeError(string? log)
-        => !string.IsNullOrWhiteSpace(log) && DecodeErrorPattern().IsMatch(log);
-
-    private async Task<bool> TryDownloadCoverAsync(string url, string path, CancellationToken cancellationToken)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return false;
-        try
-        {
-            var client = coverClient ?? SharedCoverClient;
-            using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-                .ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode) return false;
-            if (response.Content.Headers.ContentLength > MaximumCoverBytes) return false;
-            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            await using var target = File.Create(path);
-            var buffer = new byte[81920];
-            long total = 0;
-            int read;
-            while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
-            {
-                total += read;
-                if (total > MaximumCoverBytes) { target.Close(); TryDelete(path); return false; }
-                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-            }
-            return total > 0;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception)
-        {
-            // The cover is optional; the book is still worth having without it.
-            TryDelete(path);
-            return false;
-        }
     }
 
     private static void TryDelete(string path)
@@ -565,6 +489,4 @@ public sealed partial class RustAudiobookDownloader(
     [GeneratedRegex("^[a-z0-9]{1,8}$")]
     private static partial Regex ExtensionPattern();
 
-    [GeneratedRegex("error|invalid|corrupt|failed|truncated", RegexOptions.IgnoreCase)]
-    private static partial Regex DecodeErrorPattern();
 }

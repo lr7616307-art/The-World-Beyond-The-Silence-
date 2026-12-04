@@ -2015,7 +2015,7 @@ public partial class MainView : UserControl
                 // Cancel while holding the same gate used to reserve/clear a run.
                 // Start can no longer race with a stale or replaced CTS.
                 _downloadQueueRestartRequested = false;
-                // Cancel callbacks (stopping ffmpeg, the transfer) run on the calling thread,
+                // Cancel callbacks (stopping the unlock, the transfer) run on the calling thread,
                 // which here is the UI thread. Keep them off it.
                 await Task.Run(() => running.Cancel());
                 requestedPause = true;

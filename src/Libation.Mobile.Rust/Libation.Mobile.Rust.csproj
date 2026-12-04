@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Unlocks Audible books in managed code (the library Libation uses); no ffmpeg needed. -->
+    <PackageReference Include="AAXClean" Version="3.*" />
     <ProjectReference Include="../Libation.Mobile.Core/Libation.Mobile.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -3,7 +3,7 @@ using Libation.Mobile.Core;
 namespace Libation.Mobile.Rust;
 
 /// <summary>
-/// Plugs the LibriSync-style pipeline (licence, download, unlock with ffmpeg, validate)
+/// Plugs the LibriSync-style pipeline (licence, download, unlock, validate)
 /// into the existing download queue for Audible titles ("provider:ASIN" ids).
 /// </summary>
 public sealed class LibriSyncDirectFetcher(RustAudiobookDownloader downloader) : IDirectAudiobookFetcher
