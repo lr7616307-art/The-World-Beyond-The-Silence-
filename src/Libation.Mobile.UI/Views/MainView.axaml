@@ -70,6 +70,7 @@
               </Grid>
             </Border>
             <TextBlock Text="{Binding AudioImportStatus}" TextWrapping="Wrap" FontSize="12" />
+            <ProgressBar IsIndeterminate="True" Height="4" IsVisible="{Binding IsImportingAudio}"/>
                         <Border CornerRadius="12" Padding="10" Background="#211A2D" IsVisible="{Binding IsSelectionMode}">
               <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                 <TextBlock Grid.Column="0" Text="{Binding SelectedAudiobookCountLabel}" VerticalAlignment="Center"/>
@@ -593,8 +594,13 @@
               Margin="0,0,18,12" Padding="0"
               Background="#8B5CF6" BorderThickness="0" CornerRadius="28"
               HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-              ZIndex="10" ToolTip.Tip="Import audiobook"
-              Click="ImportAudiobookClicked">
+              ZIndex="10" ToolTip.Tip="Import audiobook">
+        <Button.Flyout>
+          <MenuFlyout Placement="TopEdgeAlignedRight">
+            <MenuItem Header="Choose audiobook files…" Click="ImportAudiobookClicked"/>
+            <MenuItem Header="Choose a whole folder…" Click="ImportFolderClicked"/>
+          </MenuFlyout>
+        </Button.Flyout>
         <TextBlock Text="＋" FontSize="30" FontWeight="Light"
                    HorizontalAlignment="Center" VerticalAlignment="Center"
                    TextAlignment="Center"/>

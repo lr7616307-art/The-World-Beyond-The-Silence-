@@ -1084,6 +1084,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public bool HasBooks => Books.Count > 0;
     public string AudioImportStatus { get => _audioImportStatus; private set { if (_audioImportStatus == value) return; _audioImportStatus = value; OnPropertyChanged(); } }
+    private bool _isImportingAudio;
+    public bool IsImportingAudio { get => _isImportingAudio; private set { if (_isImportingAudio == value) return; _isImportingAudio = value; OnPropertyChanged(); } }
+    public void SetImportingAudio(bool value) => IsImportingAudio = value;
     public bool CanImportAudio => _audioImportService is not null;
     public void ReportAudioStatus(string message) => AudioImportStatus = message;
     public void ReportSyncStatus(string message) => SyncStatus = message;
@@ -1358,6 +1361,37 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
 
+    private static string NormalizeTitle(string value)
+    {
+        var chars = value.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray();
+        return new string(chars);
+    }
+
+    /// <summary>
+    /// If an imported file's title matches a book in the user's Audible library, borrow the
+    /// summary, series, genre, narrator and cover from the catalogue. Nothing is changed when
+    /// there is no clear (exact normalised title) match.
+    /// </summary>
+    internal Audiobook EnrichFromAudibleCatalogue(Audiobook book)
+    {
+        var key = NormalizeTitle(book.Title);
+        if (key.Length < 3) return book;
+        var matches = _allBooks
+            .Where(x => x.IsProviderCatalogueEntry && NormalizeTitle(x.Title) == key)
+            .Take(2).ToList();
+        if (matches.Count != 1) return book;
+        var m = matches[0];
+        return book with
+        {
+            Author = string.IsNullOrWhiteSpace(book.Author) ? m.Author : book.Author,
+            Narrator = string.IsNullOrWhiteSpace(book.Narrator) ? m.Narrator : book.Narrator,
+            Description = string.IsNullOrWhiteSpace(book.Description) ? m.Description : book.Description,
+            Series = string.IsNullOrWhiteSpace(book.Series) ? m.Series : book.Series,
+            Genre = string.IsNullOrWhiteSpace(book.Genre) ? m.Genre : book.Genre,
+            CoverImageUrl = string.IsNullOrWhiteSpace(book.CoverImageUrl) ? m.CoverImageUrl : book.CoverImageUrl
+        };
+    }
+
     public async Task ImportAudiobookAsync(string fileName, Stream source, CancellationToken cancellationToken = default)
     {
         if (_audiobookFileImportService is null)
@@ -1381,6 +1415,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 FileSizeBytes = imported.FileSizeBytes,
                 Chapters = imported.Chapters
             };
+            book = EnrichFromAudibleCatalogue(book);
             await _repository.UpsertAsync(book, cancellationToken);
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);

@@ -1920,13 +1920,81 @@ public partial class MainView : UserControl
         if (provider is null) return;
         var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Import an audiobook",
-            AllowMultiple = false,
+            Title = "Import audiobooks",
+            AllowMultiple = true,
             FileTypeFilter = [AudioFileType]
         });
-        if (files.Count == 0) return;
-        await using var stream = await files[0].OpenReadAsync();
-        await _viewModel.ImportAudiobookAsync(files[0].Name, stream);
+        await ImportStorageFilesAsync(files.Cast<IStorageItem>().ToList());
+    }
+
+    private async void ImportFolderClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (provider is null) return;
+        var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Choose a folder of audiobooks",
+            AllowMultiple = false
+        });
+        if (folders.Count == 0) return;
+        _viewModel.SetImportingAudio(true);
+        _viewModel.ReportAudioStatus("Looking for audiobooks in the folder…");
+        var found = new List<IStorageItem>();
+        try { await CollectAudioFilesAsync(folders[0], found, 0); }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Folder scan failed: {ex}");
+        }
+        await ImportStorageFilesAsync(found);
+    }
+
+    private static async Task CollectAudioFilesAsync(IStorageFolder folder, List<IStorageItem> found, int depth)
+    {
+        await foreach (var item in folder.GetItemsAsync())
+        {
+            if (item is IStorageFolder sub)
+            {
+                if (depth < 4) await CollectAudioFilesAsync(sub, found, depth + 1);
+            }
+            else if (item is IStorageFile file && IsAudioFileName(file.Name))
+                found.Add(file);
+        }
+    }
+
+    private static bool IsAudioFileName(string name)
+    {
+        var ext = Path.GetExtension(name).ToLowerInvariant();
+        return ext is ".mp3" or ".m4a" or ".m4b" or ".aac" or ".flac" or ".ogg" or ".opus" or ".wav";
+    }
+
+    private async Task ImportStorageFilesAsync(List<IStorageItem> items)
+    {
+        var files = items.OfType<IStorageFile>().ToList();
+        if (files.Count == 0)
+        {
+            _viewModel.SetImportingAudio(false);
+            _viewModel.ReportAudioStatus("No audiobook files were found.");
+            return;
+        }
+
+        _viewModel.SetImportingAudio(true);
+        try
+        {
+            for (var i = 0; i < files.Count; i++)
+            {
+                _viewModel.ReportAudioStatus(files.Count == 1
+                    ? $"Importing {files[0].Name}…"
+                    : $"Importing audiobook {i + 1} of {files.Count}: {files[i].Name}");
+                await using var stream = await files[i].OpenReadAsync();
+                await _viewModel.ImportAudiobookAsync(files[i].Name, stream);
+            }
+            if (files.Count > 1)
+                _viewModel.ReportAudioStatus($"Imported {files.Count} audiobooks.");
+        }
+        finally
+        {
+            _viewModel.SetImportingAudio(false);
+        }
     }
 
     private async void ImportAudioClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
