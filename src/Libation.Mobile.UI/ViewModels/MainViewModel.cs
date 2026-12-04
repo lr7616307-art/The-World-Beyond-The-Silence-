@@ -377,11 +377,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool MenuCanScan => !IsScanningInfo && LacksInfo(_menuBook);
     public bool IsDetailLocalBook => _detailBook is not null && !_detailBook.IsProviderCatalogueEntry;
     public bool CanEditDetailBook => IsDetailLocalBook;
-    public bool CanExportDetailM4b =>
-        _detailBook is not null &&
-        !string.IsNullOrWhiteSpace(_detailBook.AudioFilePath) &&
-        File.Exists(_detailBook.AudioFilePath) &&
-        LocalAudioConversionPolicy.IsSupportedUnprotectedInput(_detailBook.AudioFilePath);
     public string DetailMetadataStatus
     {
         get => _detailMetadataStatus;
@@ -480,7 +475,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(DetailCanPlay));
         OnPropertyChanged(nameof(DetailCanDownload));
         OnPropertyChanged(nameof(CanEditDetailBook));
-        OnPropertyChanged(nameof(CanExportDetailM4b));
         OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
         OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
         OnPropertyChanged(nameof(HasPlayableDetailAudio));
@@ -514,7 +508,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(DetailCanPlay));
             OnPropertyChanged(nameof(DetailCanDownload));
             OnPropertyChanged(nameof(HasProtectedDetailDownload));
-            OnPropertyChanged(nameof(CanExportDetailM4b));
             OnPropertyChanged(nameof(DetailFileSizeLabel));
             OnPropertyChanged(nameof(DetailDurationLabel));
         }
@@ -817,7 +810,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     public bool HasNowPlayingBook => NowPlayingBook is not null;
-    public bool HasMiniPlayer => HasNowPlayingBook && !IsFullPlayerVisible && !IsChaptersVisible && _selectedTabIndex == 0;
+    public bool HasMiniPlayer => HasNowPlayingBook && !IsFullPlayerVisible && !IsChaptersVisible && (_selectedTabIndex == 0 || _isBookDetailsVisible);
 
     /// <summary>Handles one Android system Back press without tearing down the activity or player.</summary>
     public bool TryNavigateBack()
@@ -865,7 +858,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _isHomeSearchVisible = false;
         _isFullPlayerVisible = false;
         _isChaptersVisible = false;
+        // Leaving for another section also leaves any open details/info page.
+        _isBookDetailsVisible = false;
+        _isInfoVisible = false;
+        _isBookMenuVisible = false;
         RaiseNavigationState();
+        OnPropertyChanged(nameof(IsInfoVisible));
+        OnPropertyChanged(nameof(IsBookMenuVisible));
     }
     public void OpenDownloadsPage()
     {
@@ -923,6 +922,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         if (NowPlayingBook is null) return;
         _isFullPlayerVisible = false;
+        _isBookDetailsVisible = false; // the chapter list must never share the screen with a details page
         _isChaptersVisible = true;
         RaiseNavigationState();
     }
@@ -1135,7 +1135,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private bool IsActiveItemPaused => false;
     public string? ActiveDownloadAudiobookId => ActiveQueueItem?.AudiobookId;
     public bool HasActiveDownloadProgress => ActiveQueueItem is not null;
-    public bool ShowQueueActionButton => !HasActiveDownloadProgress;
+    public bool ShowQueueActionButton => true;
     public string ActiveDownloadToggleLabel => IsActiveItemPaused ? "Resume" : "Pause";
     public string ActiveDownloadProgressTitle => ActiveQueueItem?.DisplayTitle
         ?? (_activeDownloadProgress is null ? string.Empty : "Downloading audiobook");

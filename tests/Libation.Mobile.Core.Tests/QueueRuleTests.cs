@@ -66,7 +66,7 @@ public sealed class QueueRuleTests
     {
         Assert.True(Item("p", DownloadStatus.Paused, 0).ShowInQueueList);
         Assert.True(Item("q", DownloadStatus.Queued, 0).ShowInQueueList);
-        Assert.False(Item("d", DownloadStatus.Downloading, 0).ShowInQueueList);
+        Assert.True(Item("d", DownloadStatus.Downloading, 0).ShowInQueueList);
     }
 
     [Fact]

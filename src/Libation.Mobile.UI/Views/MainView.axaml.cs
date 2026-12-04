@@ -317,72 +317,6 @@ public partial class MainView : UserControl
             await PlayAudiobookAsync(book);
     }
 
-    private async void ExportM4bClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (_viewModel.DetailBook is not { } book ||
-            string.IsNullOrWhiteSpace(book.AudioFilePath) ||
-            !_viewModel.CanExportDetailM4b)
-        {
-            _viewModel.ReportAudioStatus("Choose an existing, unprotected local audio file before exporting M4B.");
-            return;
-        }
-
-        if (!LocalAudioConversionPolicy.IsSupportedUnprotectedInput(book.AudioFilePath))
-        {
-            _viewModel.ReportAudioStatus(
-                "M4B export accepts unprotected local audio only. Protected Audible AAX/AAXC files are not converted.");
-            return;
-        }
-
-        var converter = PlatformUnprotectedAudioConverterFactory?.Invoke();
-        if (converter is null || _downloadCompletionHandler is null)
-        {
-            _viewModel.ReportAudioStatus("The local M4B exporter is unavailable in this Android build.");
-            return;
-        }
-
-        var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var exportDirectory = Path.Combine(dataDirectory, "m4b-export-staging");
-        var outputPath = Path.Combine(exportDirectory, Guid.NewGuid().ToString("N") + ".m4b");
-        try
-        {
-            _viewModel.ReportAudioStatus("Converting unprotected audio to an AAC/M4B-compatible file…");
-            _viewModel.ReportDownloadSettingsStatus("M4B export is running. Keep VØRATH open until it finishes.");
-            await converter.ConvertToM4bAsync(book.AudioFilePath, outputPath);
-
-            var now = DateTimeOffset.UtcNow;
-            var queueItem = new DownloadQueueItem(
-                book.Id, DownloadStatus.Queued, now, now,
-                DisplayTitle: book.Title);
-            await _downloadCompletionHandler.PublishAsync(queueItem, outputPath);
-            await _viewModel.RefreshAudiobookStateAsync(book.Id);
-
-            _viewModel.ReportAudioStatus(
-                "M4B export complete. The unprotected AAC audio was saved to your selected download folder and added to VØRATH's playable library. Existing VØRATH chapter markers remain in the catalogue; this export does not embed chapter atoms in the file.");
-            _viewModel.ReportDownloadSettingsStatus("Playable M4B export completed successfully.");
-        }
-        catch (OperationCanceledException)
-        {
-            _viewModel.ReportAudioStatus("M4B export was cancelled. The original audio was not changed.");
-            _viewModel.ReportDownloadSettingsStatus("M4B export cancelled.");
-        }
-        catch (Exception exception)
-        {
-            System.Diagnostics.Debug.WriteLine($"Unprotected M4B export failed: {exception}");
-            _viewModel.ReportAudioStatus(
-                exception is NotSupportedException
-                    ? exception.Message
-                    : "M4B export failed. The original audio was kept unchanged; check the source format and selected download folder.");
-            _viewModel.ReportDownloadSettingsStatus("M4B export failed. No completed export was reported.");
-        }
-        finally
-        {
-            try { if (File.Exists(outputPath)) File.Delete(outputPath); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-    }
-
     private async Task PlayAudiobookAsync(Audiobook book)
     {
         if (string.IsNullOrWhiteSpace(book.AudioFilePath))
@@ -465,6 +399,7 @@ public partial class MainView : UserControl
             _viewModel.ReportAudioStatus("Start an audiobook before setting a sleep timer.");
             return;
         }
+        DiagnosticLog.Write("sleep timer sheet opened");
         SleepTimerSheet.IsVisible = true;
     }
 
@@ -2080,20 +2015,34 @@ public partial class MainView : UserControl
 
     public async void ActiveDownloadToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_downloadRunCts is not null)
-        {
-            await PauseDownloadQueueAsync();
-            return;
-        }
-
         if (_viewModel.ActiveDownloadAudiobookId is { } id)
-            await ResumeItemAsync(id);
+        {
+            if (_downloadRunCts is not null) await PauseOneDownloadAsync(id);
+            else await ResumeItemAsync(id);
+        }
     }
 
     private void ActiveDownloadRemoveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_viewModel.ActiveDownloadAudiobookId is { } id)
             _viewModel.RequestQueueRemoval(id, _viewModel.ActiveDownloadProgressTitle);
+    }
+
+    /// <summary>Pauses just one running book; the others keep downloading.</summary>
+    private async Task PauseOneDownloadAsync(string audiobookId, bool quiet = false)
+    {
+        if (_downloadWorker is null || !_downloadWorker.PauseItem(audiobookId))
+            return;
+        // Wait (briefly) until the book has really stopped and been marked Paused.
+        for (var i = 0; i < 100 && _downloadQueue is not null; i++)
+        {
+            var item = (await _downloadQueue.GetItemsAsync()).FirstOrDefault(x => x.AudiobookId == audiobookId);
+            if (item is null || item.Status != DownloadStatus.Downloading) break;
+            await Task.Delay(100);
+        }
+        await _viewModel.RefreshDownloadQueueAsync();
+        if (!quiet)
+            _viewModel.ReportDownloadSettingsStatus("Download paused. Partial bytes are saved and will be used when you resume.");
     }
 
     private async Task PauseDownloadQueueAsync()
@@ -2149,10 +2098,7 @@ public partial class MainView : UserControl
             var pendingItem = (await _downloadQueue.GetItemsAsync())
                 .FirstOrDefault(item => item.AudiobookId == pendingId);
             if (pendingItem?.Status == DownloadStatus.Downloading)
-            {
-                _pauseForRemoval = true;
-                await PauseDownloadQueueAsync();
-            }
+                await PauseOneDownloadAsync(pendingId, quiet: true);
         }
 
         await _viewModel.ConfirmQueueRemovalAsync();
@@ -2255,12 +2201,9 @@ public partial class MainView : UserControl
 
             _viewModel.ReportDownloadSettingsStatus("Download queue started.");
             PlatformDownloadNotificationStartAction?.Invoke("VØRATH · Audiobook downloads");
-            var lastNotificationBytes = 0L;
-            var lastNotificationAt = DateTimeOffset.UtcNow;
-            var lastNotificationPercent = -1;
-            var smoothedSpeed = 0d;
+            var perBook = new Dictionary<string, (long Bytes, DateTimeOffset At, double Speed, int? Percent, string Stage)>();
+            var lastNotificationAt = DateTimeOffset.MinValue;
             string? lastStage = null;
-            string? lastBookId = null;
             var progress = new Progress<DownloadQueueProgress>(value =>
             {
                 if (!_viewModel.IsDownloadQueueRunning)
@@ -2268,50 +2211,68 @@ public partial class MainView : UserControl
                 _viewModel.ReportDownloadProgress(value);
                 var now = DateTimeOffset.UtcNow;
                 var percent = value.Percentage is { } p ? (int)Math.Clamp(Math.Round(p), 0, 100) : (int?)null;
-                var stageChanged = value.Stage != lastStage;
-                var bookChanged = value.AudiobookId != lastBookId;
-                if (bookChanged)
+                var stageText = value.Stage ?? "Downloading";
+
+                // Track every running book separately so one notification can describe them all.
+                var isNew = !perBook.TryGetValue(value.AudiobookId, out var previous);
+                var speed = previous.Speed;
+                if (!isNew && stageText == "Downloading")
                 {
-                    lastBookId = value.AudiobookId;
-                    lastNotificationBytes = value.BytesReceived;
-                    lastNotificationAt = now;
-                    smoothedSpeed = 0;
+                    var elapsed = Math.Max(0.1, (now - previous.At).TotalSeconds);
+                    var instant = Math.Max(0, value.BytesReceived - previous.Bytes) / elapsed;
+                    speed = speed <= 0 ? instant : speed * 0.6 + instant * 0.4;
                 }
-                if (stageChanged && value.Stage is not null)
+                var stageChanged = isNew || previous.Stage != stageText;
+                perBook[value.AudiobookId] = (value.BytesReceived, now, speed, percent, stageText);
+
+                if (value.Stage is not null && value.Stage != lastStage)
                 {
                     lastStage = value.Stage;
                     _viewModel.ReportDownloadSettingsStatus(value.Stage + "…");
                 }
-                if (_viewModel.ActiveDownloadAudiobookId is { } leadId && leadId != value.AudiobookId)
-                    return; // notification follows one book when several download at once
-                if (!stageChanged && !bookChanged && now - lastNotificationAt < TimeSpan.FromSeconds(1))
+                if (!stageChanged && now - lastNotificationAt < TimeSpan.FromSeconds(1))
                     return;
+                lastNotificationAt = now;
 
-                var title = _viewModel.QueueItems.FirstOrDefault(item => item.AudiobookId == value.AudiobookId)?.DisplayTitle
-                    ?? "Downloading audiobook";
-                var stage = value.Stage ?? "Downloading";
-                string sizeText = string.Empty, speedText = string.Empty, etaText = string.Empty;
-                if (stage == "Downloading")
+                var runningIds = _viewModel.QueueItems
+                    .Where(item => item.Status == DownloadStatus.Downloading)
+                    .Select(item => item.AudiobookId)
+                    .Where(perBook.ContainsKey)
+                    .ToList();
+                if (!runningIds.Contains(value.AudiobookId))
+                    runningIds.Add(value.AudiobookId);
+
+                if (runningIds.Count <= 1)
                 {
-                    var elapsed = Math.Max(0.1, (now - lastNotificationAt).TotalSeconds);
-                    var instant = Math.Max(0, value.BytesReceived - lastNotificationBytes) / elapsed;
-                    smoothedSpeed = smoothedSpeed <= 0 ? instant : smoothedSpeed * 0.6 + instant * 0.4;
-                    lastNotificationBytes = value.BytesReceived;
-                    lastNotificationAt = now;
-                    sizeText = value.TotalBytes is > 0
-                        ? $"{FormatTransferBytes(value.BytesReceived)} of {FormatTransferBytes(value.TotalBytes.Value)}"
-                        : $"{FormatTransferBytes(value.BytesReceived)} downloaded";
-                    speedText = smoothedSpeed >= 1 ? $"{FormatTransferBytes((long)smoothedSpeed)}/s" : string.Empty;
-                    if (smoothedSpeed >= 1 && value.TotalBytes is > 0 && value.TotalBytes.Value > value.BytesReceived)
-                        etaText = FormatTransferEta(TimeSpan.FromSeconds((value.TotalBytes.Value - value.BytesReceived) / smoothedSpeed)) + " left";
+                    var title = _viewModel.QueueItems.FirstOrDefault(item => item.AudiobookId == value.AudiobookId)?.DisplayTitle
+                        ?? "Downloading audiobook";
+                    string sizeText = string.Empty, speedText = string.Empty, etaText = string.Empty;
+                    if (stageText == "Downloading")
+                    {
+                        sizeText = value.TotalBytes is > 0
+                            ? $"{FormatTransferBytes(value.BytesReceived)} of {FormatTransferBytes(value.TotalBytes.Value)}"
+                            : $"{FormatTransferBytes(value.BytesReceived)} downloaded";
+                        speedText = speed >= 1 ? $"{FormatTransferBytes((long)speed)}/s" : string.Empty;
+                        if (speed >= 1 && value.TotalBytes is > 0 && value.TotalBytes.Value > value.BytesReceived)
+                            etaText = FormatTransferEta(TimeSpan.FromSeconds((value.TotalBytes.Value - value.BytesReceived) / speed)) + " left";
+                    }
+                    PlatformDownloadNotificationUpdateAction?.Invoke(
+                        new DownloadNotificationInfo(title, stageText, percent, sizeText, speedText, etaText));
+                    return;
                 }
-                else
-                {
-                    lastNotificationAt = now;
-                }
-                lastNotificationPercent = percent ?? -1;
-                PlatformDownloadNotificationUpdateAction?.Invoke(
-                    new DownloadNotificationInfo(title, stage, percent, sizeText, speedText, etaText));
+
+                // Several books at once: one notification with the average progress and total speed.
+                var states = runningIds.Select(id => perBook[id]).ToList();
+                var known = states.Where(x => x.Percent.HasValue).Select(x => x.Percent!.Value).ToList();
+                int? average = known.Count == states.Count ? (int)Math.Round(known.Average()) : null;
+                var totalSpeed = states.Sum(x => x.Speed);
+                PlatformDownloadNotificationUpdateAction?.Invoke(new DownloadNotificationInfo(
+                    $"Downloading {runningIds.Count} audiobooks",
+                    "Downloading",
+                    average,
+                    string.Empty,
+                    totalSpeed >= 1 ? $"{FormatTransferBytes((long)totalSpeed)}/s" : string.Empty,
+                    string.Empty));
             });
 
             // Several loops share one cancellation token: each takes the next queued book as
@@ -2520,9 +2481,7 @@ public partial class MainView : UserControl
 
         if (currentItem.Status == DownloadStatus.Downloading)
         {
-            await PauseDownloadQueueAsync();
-            _viewModel.ReportDownloadSettingsStatus(
-                "Audible protected download paused. Partial bytes are retained for resume.");
+            await PauseOneDownloadAsync(currentItem.AudiobookId);
             return;
         }
 

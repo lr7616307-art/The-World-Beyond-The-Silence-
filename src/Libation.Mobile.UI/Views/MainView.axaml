@@ -267,10 +267,6 @@
                 <Button Content="Download" HorizontalAlignment="Stretch" FontSize="17" Padding="14,12"
                         IsVisible="{Binding DetailCanDownload}"
                         Click="DownloadAudibleBookFromDetailClicked"/>
-                <Button Content="Export playable M4B"
-                        IsVisible="{Binding CanExportDetailM4b}"
-                        HorizontalAlignment="Stretch"
-                        Click="ExportM4bClicked"/>
               </StackPanel>
             </Border>
             <Border CornerRadius="18" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
@@ -690,18 +686,19 @@
 
       <Border x:Name="SleepTimerSheet" Grid.RowSpan="7" IsVisible="False" Background="#CC000000" ZIndex="30"
               Tapped="CloseSleepSheetClicked">
-        <Border Background="#211A2D" CornerRadius="22,22,0,0" Padding="18,16,18,22" VerticalAlignment="Bottom"
-                BorderBrush="#69568D" BorderThickness="1,1,1,0" Tapped="SleepSheetBodyTapped">
+        <Border Background="#211A2D" CornerRadius="18" Margin="10,0,10,10" Padding="18,16,18,18"
+                VerticalAlignment="Bottom" BorderBrush="#69568D" BorderThickness="1"
+                Tapped="SleepSheetBodyTapped">
           <StackPanel Spacing="10">
             <TextBlock Text="Stop playing after" FontSize="18" FontWeight="Bold"/>
-            <UniformGrid Columns="3">
-              <Button Content="5 min" Tag="5" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
-              <Button Content="10 min" Tag="10" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
-              <Button Content="15 min" Tag="15" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
-              <Button Content="30 min" Tag="30" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
-              <Button Content="45 min" Tag="45" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
-              <Button Content="60 min" Tag="60" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
-            </UniformGrid>
+            <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto">
+              <Button Grid.Row="0" Grid.Column="0" Content="5 min" Tag="5" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Grid.Row="0" Grid.Column="1" Content="10 min" Tag="10" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Grid.Row="0" Grid.Column="2" Content="15 min" Tag="15" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Grid.Row="1" Grid.Column="0" Content="30 min" Tag="30" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Grid.Row="1" Grid.Column="1" Content="45 min" Tag="45" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Grid.Row="1" Grid.Column="2" Content="60 min" Tag="60" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+            </Grid>
             <Button Content="End of this chapter" Tag="chapter" Click="SleepOptionClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12"/>
             <Button Content="End of the book" Tag="book" Click="SleepOptionClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12"/>
             <Button Content="Turn timer off" Tag="off" Click="SleepOptionClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="12" Foreground="#F0C6A8"/>

@@ -65,6 +65,15 @@ public sealed class DownloadQueueWorker
     private readonly IDirectAudiobookFetcher? _directFetcher;
     private readonly Func<AudibleDownloadQuality>? _quality;
     private readonly SemaphoreSlim _runGate = new(1, 1);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _itemTokens = new();
+
+    /// <summary>Stops one running book (it becomes Paused) without touching the others.</summary>
+    public bool PauseItem(string audiobookId)
+    {
+        if (!_itemTokens.TryGetValue(audiobookId, out var source)) return false;
+        try { Task.Run(() => source.Cancel()); } catch (ObjectDisposedException) { return false; }
+        return true;
+    }
 
     public DownloadQueueWorker(
         IDownloadQueue queue,
@@ -131,6 +140,9 @@ public sealed class DownloadQueueWorker
             progress?.Report(new DownloadQueueProgress(
                 item.AudiobookId, item.BytesReceived, item.TotalBytes, item.ProgressPercentage));
 
+            using var itemSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _itemTokens[item.AudiobookId] = itemSource;
+            var itemToken = itemSource.Token;
             AuthorizedAudioDownload? target = null;
             QueueProgressReporter? transferProgress = null;
             string? directPath = null;
@@ -147,7 +159,7 @@ public sealed class DownloadQueueWorker
                     DiagnosticLog.Write($"worker start book={item.AudiobookId}");
                     directPath = await Task.Run(async () =>
                     {
-                        var path = await fetcher.FetchAsync(item, quality, directProgress, cancellationToken)
+                        var path = await fetcher.FetchAsync(item, quality, directProgress, itemToken)
                             .ConfigureAwait(false);
                         await directProgress.FlushAsync().ConfigureAwait(false);
                         if (_completionHandler is not null)
@@ -156,7 +168,7 @@ public sealed class DownloadQueueWorker
                                 item.AudiobookId, 0, null, 100, "Saving"));
                             try
                             {
-                                await _completionHandler.PublishAsync(item, path, cancellationToken)
+                                await _completionHandler.PublishAsync(item, path, itemToken)
                                     .ConfigureAwait(false);
                             }
                             catch (DownloadFailureException) { throw; }
@@ -172,7 +184,7 @@ public sealed class DownloadQueueWorker
                     DiagnosticLog.Write("worker marking completed");
                     await _queue.UpdateStatusAsync(
                         item.AudiobookId, DownloadStatus.Completed,
-                        cancellationToken: cancellationToken);
+                        cancellationToken: itemToken);
                     DiagnosticLog.Phase = "idle";
                     DiagnosticLog.Write("worker completed");
                     return true;
@@ -182,7 +194,7 @@ public sealed class DownloadQueueWorker
                 // underlying licence request. Race the await against cancellation so
                 // Pause responds immediately even when provider resolution is pending.
                 target = await AwaitWithCancellationAsync(
-                    _source.ResolveAsync(item, cancellationToken), cancellationToken);
+                    _source.ResolveAsync(item, itemToken), itemToken);
                 if (target is null)
                     throw new InvalidOperationException("The audio provider returned no download target.");
 
@@ -191,7 +203,7 @@ public sealed class DownloadQueueWorker
                     target.DownloadUri,
                     target.DestinationPath,
                     transferProgress,
-                    cancellationToken,
+                    itemToken,
                     target.RequestHeaders);
                 await transferProgress.FlushAsync();
 
@@ -202,30 +214,32 @@ public sealed class DownloadQueueWorker
                             "Audible granted protected media, but this build has no protected-file publisher.");
 
                     await protectedPublisher.PublishProtectedAsync(
-                        item, result.FilePath, target.Protection, cancellationToken);
+                        item, result.FilePath, target.Protection, itemToken);
                     await _queue.UpdateStatusAsync(
                         item.AudiobookId, DownloadStatus.Protected,
-                        cancellationToken: cancellationToken);
+                        cancellationToken: itemToken);
                 }
                 else
                 {
                     if (_completionHandler is not null)
-                        await _completionHandler.PublishAsync(item, result.FilePath, cancellationToken);
+                        await _completionHandler.PublishAsync(item, result.FilePath, itemToken);
 
                     await _queue.UpdateStatusAsync(
                         item.AudiobookId, DownloadStatus.Completed,
-                        cancellationToken: cancellationToken);
+                        cancellationToken: itemToken);
                 }
                 return true;
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (itemToken.IsCancellationRequested)
             {
                 if (transferProgress is not null)
                     await transferProgress.FlushAsync();
                 await _queue.UpdateStatusAsync(
                     item.AudiobookId, DownloadStatus.Paused,
                     cancellationToken: CancellationToken.None);
-                throw;
+                if (cancellationToken.IsCancellationRequested)
+                    throw; // the whole run was paused
+                return true; // only this book was paused; keep serving the queue
             }
             catch (Exception exception)
             {
@@ -241,6 +255,7 @@ public sealed class DownloadQueueWorker
             }
             finally
             {
+                _itemTokens.TryRemove(item.AudiobookId, out _);
                 // The app's completion handler copies into SAF and app-private storage.
                 // Do not retain staging copies after publication or a failed attempt.
                 if (_completionHandler is not null && target is not null)

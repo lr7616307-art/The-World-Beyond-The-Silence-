@@ -24,6 +24,14 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
     {
         base.OnCreate();
 
+        // Record any crash so Settings → Diagnostics shows why the app closed.
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            Libation.Mobile.Core.DiagnosticLog.WriteFatal("UnhandledException: " + args.ExceptionObject);
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+            Libation.Mobile.Core.DiagnosticLog.WriteFatal("UnobservedTask: " + args.Exception);
+        global::Android.Runtime.AndroidEnvironment.UnhandledExceptionRaiser += (_, args) =>
+            Libation.Mobile.Core.DiagnosticLog.WriteFatal("AndroidUnhandled: " + args.Exception);
+
         // One shared queue instance and file, so status/progress cannot race.
         var queuePath = Path.Combine(
             global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.LocalApplicationData),

@@ -45,6 +45,17 @@ public static class DiagnosticLog
         Pending.TryAdd(line);
     }
 
+    /// <summary>Writes straight to the file (no queue) so a line survives a dying process.</summary>
+    public static void WriteFatal(string message)
+    {
+        try
+        {
+            File.AppendAllText(FilePath, string.Create(CultureInfo.InvariantCulture,
+                $"{DateTime.Now:HH:mm:ss.fff} FATAL {message}{Environment.NewLine}"));
+        }
+        catch (Exception) { }
+    }
+
     private static void EnsureStarted()
     {
         if (_started) return;

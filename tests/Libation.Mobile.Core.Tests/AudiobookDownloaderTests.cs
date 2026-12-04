@@ -67,7 +67,10 @@ public sealed class AudiobookDownloaderTests : IDisposable
         });
         var downloader = new RustAudiobookDownloader(
             bridge, accounts, decryptor, Path.Combine(_folder, "db.sqlite"), _folder,
-            new FixedClock(Now), pollInterval: TimeSpan.FromMilliseconds(5));
+            new FixedClock(Now), pollInterval: TimeSpan.FromMilliseconds(5))
+        {
+            NetworkPatience = TimeSpan.FromMilliseconds(50)
+        };
         return (downloader, bridge, decryptor);
     }
 

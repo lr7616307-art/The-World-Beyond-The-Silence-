@@ -285,6 +285,9 @@ public sealed partial class RustAudiobookDownloader(
             headers);
     }
 
+    /// <summary>How long a transfer may keep failing (no network) before the book is marked failed.</summary>
+    public TimeSpan NetworkPatience { get; init; } = TimeSpan.FromMinutes(2);
+
     private async Task DownloadEncryptedFileAsync(
         AudiobookLicense license,
         AudiobookMetadata metadata,
@@ -352,6 +355,10 @@ public sealed partial class RustAudiobookDownloader(
                 cancellationToken).ConfigureAwait(false);
 
             progress?.Report(new AudiobookDownloadProgress(DownloadStage.Downloading, 0, 0, license.TotalBytes > 0 ? license.TotalBytes : null));
+            // A weak or dropped network makes the transfer report "failed" almost at once. Instead of
+            // giving up, keep re-trying for up to two minutes without any new bytes arriving.
+            DateTimeOffset? failingSince = null;
+            long lastReceived = -1;
             while (true)
             {
                 await Task.Delay(_pollInterval, cancellationToken).ConfigureAwait(false);
@@ -376,11 +383,30 @@ public sealed partial class RustAudiobookDownloader(
                         progress?.Report(new AudiobookDownloadProgress(DownloadStage.Downloading, 100, info.Length, info.Length));
                         return;
                     case "failed":
-                        // The Rust error text can include signed URLs, so it is not surfaced.
-                        throw new HttpRequestException("The download failed.");
+                        if (received > lastReceived) { failingSince = null; lastReceived = received; }
+                        failingSince ??= DateTimeOffset.UtcNow;
+                        if (DateTimeOffset.UtcNow - failingSince.Value > NetworkPatience)
+                            // The Rust error text can include signed URLs, so it is not surfaced.
+                            throw new HttpRequestException("The download failed.");
+                        progress?.Report(new AudiobookDownloadProgress(
+                            DownloadStage.Downloading,
+                            total > 0 ? Math.Min(100d, received * 100d / total) : null,
+                            received,
+                            total > 0 ? total : null));
+                        DiagnosticLog.Write("transfer failed; waiting for the network and retrying");
+                        await Task.Delay(NetworkPatience > TimeSpan.FromSeconds(10) ? TimeSpan.FromSeconds(4) : TimeSpan.Zero, cancellationToken).ConfigureAwait(false);
+                        await bridge.CallAsync("ResumeDownload", new JsonObject
+                        {
+                            ["db_path"] = databasePath,
+                            ["task_id"] = taskId
+                        }, cancellationToken).ConfigureAwait(false);
+                        await bridge.CallAsync("StartPendingDownloads", new JsonObject { ["db_path"] = databasePath },
+                            cancellationToken).ConfigureAwait(false);
+                        break;
                     case "cancelled":
                         throw new OperationCanceledException("The download was cancelled.");
                     default:
+                        if (received > lastReceived) { failingSince = null; lastReceived = received; }
                         progress?.Report(new AudiobookDownloadProgress(
                             DownloadStage.Downloading,
                             total > 0 ? Math.Min(100d, received * 100d / total) : null,
