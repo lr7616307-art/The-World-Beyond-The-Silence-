@@ -50,8 +50,7 @@ public partial class MainView : UserControl
     private readonly DispatcherTimer _playbackCheckpointTimer = new() { Interval = TimeSpan.FromSeconds(15) };
     private readonly DispatcherTimer _sleepTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private DateTimeOffset? _sleepTimerEndsAt;
-    private static readonly int[] SleepTimerMinutes = [15, 30, 45, 60];
-    private int _sleepTimerSelection = -1;
+    private bool _sleepAtBookEnd;
     private long? _sleepAtPositionMilliseconds;
     private bool _isSavingPlaybackPosition;
     private bool _isUpdatingPlaybackSlider;
@@ -283,9 +282,6 @@ public partial class MainView : UserControl
 
         _sleepTimerEndsAt = snapshot.Deadline;
         _sleepAtPositionMilliseconds = snapshot.ChapterPositionMilliseconds;
-        // A restored timer can be cancelled with the next tap. Its original
-        // preset is intentionally not guessed from the remaining duration.
-        _sleepTimerSelection = SleepTimerMinutes.Length;
         _sleepTimer.Start();
         UpdateSleepTimerButton();
     }
@@ -469,45 +465,63 @@ public partial class MainView : UserControl
             _viewModel.ReportAudioStatus("Start an audiobook before setting a sleep timer.");
             return;
         }
+        SleepTimerSheet.IsVisible = true;
+    }
 
-        _sleepTimerSelection++;
-        if (_sleepTimerSelection < SleepTimerMinutes.Length)
+    private void SleepSheetBodyTapped(object? sender, Avalonia.Input.TappedEventArgs e) => e.Handled = true;
+
+    private void CloseSleepSheetClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => SleepTimerSheet.IsVisible = false;
+
+    private void SleepOptionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        SleepTimerSheet.IsVisible = false;
+        if (sender is not Button { Tag: string option } || _localAudioPlayer is null || _playingAudiobookId is null)
+            return;
+
+        if (option == "off")
         {
-            var minutes = SleepTimerMinutes[_sleepTimerSelection];
-            _sleepAtPositionMilliseconds = null;
-            _sleepTimerEndsAt = DateTimeOffset.UtcNow.AddMinutes(minutes);
-            if (_localAudioPlayer is ISleepTimerAudioPlayer timerPlayer)
-                timerPlayer.SetSleepTimer(_sleepTimerEndsAt, null);
-            _sleepTimer.Start();
-            UpdateSleepTimerButton();
-            _viewModel.ReportAudioStatus($"Sleep timer set for {minutes} minutes.");
+            CancelSleepTimer();
+            _viewModel.ReportAudioStatus("Sleep timer is off.");
             return;
         }
 
-        if (_sleepTimerSelection == SleepTimerMinutes.Length)
+        var timerPlayer = _localAudioPlayer as ISleepTimerAudioPlayer;
+        if (int.TryParse(option, out var minutes))
+        {
+            _sleepAtPositionMilliseconds = null;
+            _sleepTimerEndsAt = DateTimeOffset.UtcNow.AddMinutes(minutes);
+            timerPlayer?.SetSleepTimer(_sleepTimerEndsAt, null);
+            _sleepTimer.Start();
+            UpdateSleepTimerButton();
+            _viewModel.ReportAudioStatus($"Playback will stop in {minutes} minutes.");
+            return;
+        }
+
+        long? target = null;
+        if (option == "chapter")
         {
             var book = _viewModel.LocalAudioBooks.FirstOrDefault(item => item.Id == _playingAudiobookId);
             var chapters = AudiobookChapterService.Normalize(book?.Chapters, _localAudioPlayer.DurationMilliseconds);
-            var nextChapter = AudiobookChapterService.GetNextChapterPosition(chapters, _localAudioPlayer.PositionMilliseconds);
-            if (chapters.Count == 0 || nextChapter is null)
-            {
-                _sleepTimerSelection = SleepTimerMinutes.Length;
-                _viewModel.ReportAudioStatus("Add a following chapter marker to use end-of-chapter sleep. Tap again to cancel.");
-                return;
-            }
-
-            _sleepAtPositionMilliseconds = nextChapter.Value;
-            _sleepTimerEndsAt = null;
-            if (_localAudioPlayer is ISleepTimerAudioPlayer timerPlayer)
-                timerPlayer.SetSleepTimer(null, _sleepAtPositionMilliseconds);
-            _sleepTimer.Start();
-            UpdateSleepTimerButton();
-            _viewModel.ReportAudioStatus("Sleep timer will pause at the end of this chapter.");
-            return;
+            target = AudiobookChapterService.GetNextChapterPosition(chapters, _localAudioPlayer.PositionMilliseconds);
+            if (target is null) // the last chapter, or no chapter list: this runs to the end of the book
+                target = Math.Max(0, _localAudioPlayer.DurationMilliseconds - 300);
         }
+        else if (option == "book")
+        {
+            target = Math.Max(0, _localAudioPlayer.DurationMilliseconds - 300);
+        }
+        if (target is null) return;
 
-        CancelSleepTimer();
-        _viewModel.ReportAudioStatus("Sleep timer cancelled.");
+        _sleepTimerEndsAt = null;
+        _sleepAtPositionMilliseconds = target;
+        _sleepAtBookEnd = option == "book";
+        timerPlayer?.SetSleepTimer(null, target);
+        _sleepTimer.Start();
+        UpdateSleepTimerButton();
+        _viewModel.ReportAudioStatus(option == "book"
+            ? "Playback will stop at the end of the book."
+            : "Playback will stop at the end of this chapter.");
     }
 
     private void CancelSleepTimer()
@@ -515,11 +529,10 @@ public partial class MainView : UserControl
         _sleepTimer.Stop();
         _sleepTimerEndsAt = null;
         _sleepAtPositionMilliseconds = null;
-        _sleepTimerSelection = -1;
+        _sleepAtBookEnd = false;
         if (_localAudioPlayer is ISleepTimerAudioPlayer timerPlayer)
             timerPlayer.CancelSleepTimer();
-        if (SleepTimerButton is not null)
-            SleepTimerButton.Content = "Sleep timer · Off";
+        UpdateSleepTimerButton();
     }
 
     private void UpdateSleepTimerButton()
@@ -529,75 +542,59 @@ public partial class MainView : UserControl
 
         if (_sleepAtPositionMilliseconds is not null)
         {
-            SleepTimerButton.Content = "Sleep timer · End of chapter";
+            SleepTimerButton.Content = _sleepAtBookEnd ? "⏱ End of book" : "⏱ End of chapter";
             return;
         }
 
         if (_sleepTimerEndsAt is not { } endsAt)
         {
-            SleepTimerButton.Content = "Sleep timer · Off";
+            SleepTimerButton.Content = "⏱ Timer";
             return;
         }
 
         var remaining = endsAt - DateTimeOffset.UtcNow;
         if (remaining <= TimeSpan.Zero)
         {
-            SleepTimerButton.Content = "Sleep timer · Finishing…";
+            SleepTimerButton.Content = "⏱ Stopping…";
             return;
         }
 
         var totalSeconds = (int)Math.Ceiling(remaining.TotalSeconds);
-        SleepTimerButton.Content = $"Sleep timer · {totalSeconds / 60:D2}:{totalSeconds % 60:D2}";
+        SleepTimerButton.Content = totalSeconds >= 3600
+            ? $"⏱ {totalSeconds / 3600}:{totalSeconds % 3600 / 60:D2}:{totalSeconds % 60:D2}"
+            : $"⏱ {totalSeconds / 60:D2}:{totalSeconds % 60:D2}";
     }
 
     private async void SleepTimerTick(object? sender, EventArgs e)
     {
-        var shouldPause = false;
-        if (_sleepAtPositionMilliseconds is { } chapterEnd)
-        {
-            shouldPause = _localAudioPlayer is not null && _localAudioPlayer.PositionMilliseconds >= chapterEnd;
-            if (!shouldPause)
-            {
-                UpdateSleepTimerButton();
-                return;
-            }
-        }
+        var reached = false;
+        if (_sleepAtPositionMilliseconds is { } target)
+            reached = _localAudioPlayer is not null && _localAudioPlayer.PositionMilliseconds >= target;
         else if (_sleepTimerEndsAt is { } endsAt)
-        {
-            if (DateTimeOffset.UtcNow < endsAt)
-            {
-                UpdateSleepTimerButton();
-                return;
-            }
-            shouldPause = true;
-        }
+            reached = DateTimeOffset.UtcNow >= endsAt;
         else
         {
-            CancelSleepTimer();
+            _sleepTimer.Stop();
+            UpdateSleepTimerButton();
             return;
         }
 
-        if (!shouldPause)
-            return;
-
-        _sleepTimer.Stop();
-        _sleepTimerEndsAt = null;
-        _sleepAtPositionMilliseconds = null;
-        _sleepTimerSelection = -1;
-        if (SleepTimerButton is not null)
-            SleepTimerButton.Content = "Sleep timer · Off";
-
-        if (_localAudioPlayer is null || _playingAudiobookId is null)
+        if (!reached)
         {
-            _viewModel.ReportAudioStatus("Sleep timer ended; no active audiobook was playing.");
+            UpdateSleepTimerButton();
             return;
         }
+
+        var playerToStop = _localAudioPlayer;
+        var bookId = _playingAudiobookId;
+        CancelSleepTimer();
+        if (playerToStop is null || bookId is null)
+            return;
 
         try
         {
-            _localAudioPlayer.Pause();
-            // Keep UI polling active while paused so notification controls stay in sync.
-            await _viewModel.SavePlaybackPositionAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds);
+            playerToStop.Pause();
+            await _viewModel.SavePlaybackPositionAsync(bookId, playerToStop.PositionMilliseconds);
             UpdatePlaybackProgressUi();
             _viewModel.ReportAudioStatus("Sleep timer finished. Playback paused and position saved.");
         }

@@ -109,17 +109,17 @@ public sealed class MainViewModelTests
             downloadSettingsStore: settingsStore);
 
         await vm.InitializeAsync();
-        Assert.Equal("High quality", vm.AudibleDownloadQualityLabel);
-
-        await vm.CycleAudibleDownloadQualityAsync();
-
-        Assert.Equal(AudibleDownloadQuality.Normal, (await settingsStore.GetAsync()).AudibleQuality);
         Assert.Equal("Normal quality", vm.AudibleDownloadQualityLabel);
 
         await vm.CycleAudibleDownloadQualityAsync();
 
         Assert.Equal(AudibleDownloadQuality.High, (await settingsStore.GetAsync()).AudibleQuality);
         Assert.Equal("High quality", vm.AudibleDownloadQualityLabel);
+
+        await vm.CycleAudibleDownloadQualityAsync();
+
+        Assert.Equal(AudibleDownloadQuality.Normal, (await settingsStore.GetAsync()).AudibleQuality);
+        Assert.Equal("Normal quality", vm.AudibleDownloadQualityLabel);
     }
 
     [Fact]

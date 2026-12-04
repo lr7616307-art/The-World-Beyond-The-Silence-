@@ -37,7 +37,7 @@ public sealed class JsonDownloadSettingsStoreTests
 
         Assert.False(loaded.HasSelectedDirectory);
         Assert.Equal(DownloadFolderOrganization.AuthorBook, loaded.FolderOrganization);
-        Assert.Equal(AudibleDownloadQuality.High, loaded.AudibleQuality);
+        Assert.Equal(AudibleDownloadQuality.Normal, loaded.AudibleQuality);
         Assert.Equal("Author / Book", loaded.FolderOrganizationLabel);
     }
 
@@ -55,7 +55,7 @@ public sealed class JsonDownloadSettingsStoreTests
         Assert.Null(loaded.DirectoryName);
         Assert.False(loaded.HasSelectedDirectory);
         Assert.Equal(DownloadFolderOrganization.AuthorBook, loaded.FolderOrganization);
-        Assert.Equal(AudibleDownloadQuality.High, loaded.AudibleQuality);
+        Assert.Equal(AudibleDownloadQuality.Normal, loaded.AudibleQuality);
     }
 
     [Fact]

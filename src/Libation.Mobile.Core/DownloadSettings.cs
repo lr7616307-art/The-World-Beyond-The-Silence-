@@ -19,7 +19,7 @@ public sealed record DownloadSettings(
     string? DirectoryBookmark = null,
     string? DirectoryName = null,
     DownloadFolderOrganization FolderOrganization = DownloadFolderOrganization.AuthorBook,
-    AudibleDownloadQuality AudibleQuality = AudibleDownloadQuality.High,
+    AudibleDownloadQuality AudibleQuality = AudibleDownloadQuality.Normal,
     bool SaveCoverImage = true)
 {
     public bool HasSelectedDirectory => !string.IsNullOrWhiteSpace(DirectoryBookmark);
@@ -51,7 +51,7 @@ public sealed record DownloadSettings(
             : DownloadFolderOrganization.AuthorBook;
         var audibleQuality = Enum.IsDefined(AudibleQuality)
             ? AudibleQuality
-            : AudibleDownloadQuality.High;
+            : AudibleDownloadQuality.Normal;
         var name = string.IsNullOrWhiteSpace(DirectoryName)
             ? null
             : DirectoryName.Trim();
