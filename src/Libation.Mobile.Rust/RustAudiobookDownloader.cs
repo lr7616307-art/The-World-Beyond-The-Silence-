@@ -39,7 +39,7 @@ public sealed partial class RustAudiobookDownloader(
 
         Directory.CreateDirectory(workDirectory);
         DiagnosticLog.Phase = "licence";
-        DiagnosticLog.Write($"download start asin={metadata.Asin} {DiagnosticLog.Memory()}");
+        DiagnosticLog.Write($"download start asin={metadata.Asin} {DiagnosticLog.Memory()} {DiagnosticLog.FreeSpace(workDirectory)}");
         progress?.Report(new AudiobookDownloadProgress(DownloadStage.Licensing, null));
 
         var account = await LoadFreshAccountAsync(cancellationToken).ConfigureAwait(false);

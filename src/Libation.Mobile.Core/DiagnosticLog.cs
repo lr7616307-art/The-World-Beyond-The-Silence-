@@ -151,6 +151,17 @@ public static class DiagnosticLog
         catch (Exception) { return "mem n/a"; }
     }
 
+    /// <summary>Free storage next to the given path, so a nearly full phone shows up in the trace.</summary>
+    public static string FreeSpace(string path)
+    {
+        try
+        {
+            var root = Path.GetPathRoot(Path.GetFullPath(path)) ?? "/";
+            return $"free={new DriveInfo(root).AvailableFreeSpace / 1048576}MB";
+        }
+        catch (Exception) { return "free=n/a"; }
+    }
+
     public static string ReadTail(int maxLines = 120)
     {
         try
