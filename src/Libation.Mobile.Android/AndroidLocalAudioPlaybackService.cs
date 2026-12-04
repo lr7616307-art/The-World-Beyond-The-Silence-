@@ -268,7 +268,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private void StartPlayback(Intent intent)
     {
         var path = intent.GetStringExtra(ExtraFilePath);
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        if (!Libation.Mobile.Core.AudioPath.Exists(path))
             throw new FileNotFoundException("Audiobook audio file was not found.", path);
 
         DismissPlaybackNotification();
@@ -293,7 +293,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
         _player = new ExoPlayerBuilder(this).Build();
         _player.AddListener(this);
-        var mediaUri = global::Android.Net.Uri.FromFile(new Java.IO.File(path));
+        var mediaUri = Libation.Mobile.Core.AudioPath.IsReference(path)
+            ? global::Android.Net.Uri.Parse(path)!
+            : global::Android.Net.Uri.FromFile(new Java.IO.File(path))!;
         _player.SetMediaItem(MediaItem.FromUri(mediaUri));
         var position = Math.Max(0L, intent.GetLongExtra(ExtraPosition, 0));
         if (position > 0) _player.SeekTo(position);
@@ -519,7 +521,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     {
         var snapshot = PlaybackRecoveryStore.Load(this);
         if (snapshot is null) return;
-        if (!File.Exists(snapshot.FilePath))
+        if (!Libation.Mobile.Core.AudioPath.Exists(snapshot.FilePath))
         {
             PlaybackRecoveryStore.Clear(this);
             return;

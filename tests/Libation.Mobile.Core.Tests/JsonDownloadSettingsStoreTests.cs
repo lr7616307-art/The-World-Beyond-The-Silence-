@@ -9,8 +9,8 @@ public sealed class JsonDownloadSettingsStoreTests
     [Theory]
     [InlineData(0, 1)]
     [InlineData(2, 2)]
-    [InlineData(9, 3)]
-    public void Normalize_KeepsParallelDownloadsBetweenOneAndThree(int requested, int expected)
+    [InlineData(9, 5)]
+    public void Normalize_KeepsParallelDownloadsBetweenOneAndFive(int requested, int expected)
         => Assert.Equal(expected, new DownloadSettings(MaxParallelDownloads: requested).Normalize().MaxParallelDownloads);
 
     [Fact]

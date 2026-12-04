@@ -256,8 +256,14 @@
                       <TextBlock Text="Play" VerticalAlignment="Center"/>
                     </StackPanel>
                   </Button>
-                  <Button Grid.Column="1" Content="⋮" FontSize="22" Click="DetailBookMenuClicked"/>
                 </Grid>
+                <Button Content="Scan" HorizontalAlignment="Stretch" Padding="14,12"
+                        IsVisible="{Binding DetailCanScan}" Click="ScanDetailBookClicked"/>
+                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center"
+                            IsVisible="{Binding IsScanningInfo}">
+                  <ProgressBar IsIndeterminate="True" Width="90" Height="4"/>
+                  <TextBlock Text="Searching Audible…" FontSize="12" Opacity="0.8"/>
+                </StackPanel>
                 <Button Content="Download" HorizontalAlignment="Stretch" FontSize="17" Padding="14,12"
                         IsVisible="{Binding DetailCanDownload}"
                         Click="DownloadAudibleBookFromDetailClicked"/>
@@ -747,6 +753,7 @@
                   </StackPanel>
                 </Button>
                 <Button Content="Edit" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="EditImportedBookClicked"/>
+                <Button Content="Scan" HorizontalContentAlignment="Left" IsVisible="{Binding MenuCanScan}" Click="ScanMenuBookClicked"/>
                 <Button Content="Info" HorizontalContentAlignment="Left" Click="BookInfoClicked"/>
                 <Button Content="Remove" Foreground="#FF7B83" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="RemoveImportedBookClicked"/>
                 <Button Content="Select multiple audiobooks" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="BeginSelectionClicked"/>

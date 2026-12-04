@@ -1939,6 +1939,7 @@ public partial class MainView : UserControl
         if (folders.Count == 0) return;
         _viewModel.SetImportingAudio(true);
         _viewModel.ReportAudioStatus("Looking for audiobooks in the folder…");
+        try { await folders[0].SaveBookmarkAsync(); } catch (Exception) { /* access still works for this session */ }
         var found = new List<IStorageItem>();
         try { await CollectAudioFilesAsync(folders[0], found, 0); }
         catch (Exception ex)
@@ -1985,8 +1986,20 @@ public partial class MainView : UserControl
                 _viewModel.ReportAudioStatus(files.Count == 1
                     ? $"Importing {files[0].Name}…"
                     : $"Importing audiobook {i + 1} of {files.Count}: {files[i].Name}");
+                string? reference = null;
+                try
+                {
+                    // Keep access to the file where it is instead of copying it into the app.
+                    var bookmark = await files[i].SaveBookmarkAsync();
+                    if (AudioPath.IsReference(bookmark)) reference = bookmark;
+                    else if (AudioPath.IsReference(files[i].Path.AbsoluteUri)) reference = files[i].Path.AbsoluteUri;
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Bookmark failed, copying instead: {ex.Message}");
+                }
                 await using var stream = await files[i].OpenReadAsync();
-                await _viewModel.ImportAudiobookAsync(files[i].Name, stream);
+                await _viewModel.ImportAudiobookAsync(files[i].Name, stream, default, reference);
             }
             if (files.Count > 1)
                 _viewModel.ReportAudioStatus($"Imported {files.Count} audiobooks.");
@@ -2136,13 +2149,18 @@ public partial class MainView : UserControl
             var pendingItem = (await _downloadQueue.GetItemsAsync())
                 .FirstOrDefault(item => item.AudiobookId == pendingId);
             if (pendingItem?.Status == DownloadStatus.Downloading)
+            {
+                _pauseForRemoval = true;
                 await PauseDownloadQueueAsync();
+            }
         }
 
         await _viewModel.ConfirmQueueRemovalAsync();
     }
 
     private string? _preferredNextDownloadId;
+    private Action? _spawnExtraDownloadSlot;
+    private bool _pauseForRemoval;
 
     private async Task StartPendingDownloadsAsync(string? preferredId = null)
     {
@@ -2162,6 +2180,7 @@ public partial class MainView : UserControl
         CancellationTokenSource? cancellation = null;
         TaskCompletionSource? completion = null;
         Task? previousCompletion = null;
+        Action? spawnExtraSlot = null;
 
         // Reserve the runner before the first queue I/O. A second Start tap now
         // sees the active runner immediately; a Pause tap can cancel it even
@@ -2177,10 +2196,12 @@ public partial class MainView : UserControl
                     // observed an empty queue. The current loop will process it if
                     // possible; request one safe follow-up check after it exits.
                     _downloadQueueRestartRequested = true;
-                    return;
+                    spawnExtraSlot = _spawnExtraDownloadSlot;
                 }
-
-                previousCompletion = _downloadRunCompletion?.Task;
+                else
+                {
+                    previousCompletion = _downloadRunCompletion?.Task;
+                }
             }
             else
             {
@@ -2195,6 +2216,15 @@ public partial class MainView : UserControl
         {
             _downloadRunGate.Release();
         }
+
+        // A run is already going: if a download slot is free, start the new book in it now.
+        if (spawnExtraSlot is not null)
+        {
+            spawnExtraSlot();
+            return;
+        }
+        if (cancellation is null && previousCompletion is null)
+            return; // an active run exists but cannot take another slot; it will restart-check on exit
 
         // A previous paused run is still unwinding. Wait outside the gate so its
         // finally block can clear the old run, then compete safely for a new one.
@@ -2285,19 +2315,50 @@ public partial class MainView : UserControl
             });
 
             // Several loops share one cancellation token: each takes the next queued book as
-            // soon as its own book finishes, so a free slot is refilled automatically.
-            var slots = Math.Clamp(_viewModel.CurrentDownloadSettings.MaxParallelDownloads, 1, 3);
+            // soon as its own book finishes, so a free slot is refilled automatically. A book
+            // added or resumed while the run is active gets its own loop if a slot is free.
+            var maxSlots = Math.Clamp(_viewModel.CurrentDownloadSettings.MaxParallelDownloads, 1, 5);
             var worker = _downloadWorker;
-            var slotTasks = Enumerable.Range(0, slots).Select(async _ =>
+            var slotTasks = new List<Task>();
+            var activeSlots = 0;
+            async Task SlotLoopAsync()
             {
-                while (await worker.ProcessNextAsync(
-                    progress, cancellation.Token, Interlocked.Exchange(ref _preferredNextDownloadId, null)))
+                try
                 {
-                    await _viewModel.RefreshDownloadQueueAsync(cancellation.Token);
-                    await _viewModel.RefreshLibraryAfterDownloadAsync(cancellation.Token);
+                    while (await worker.ProcessNextAsync(
+                        progress, cancellation.Token, Interlocked.Exchange(ref _preferredNextDownloadId, null)))
+                    {
+                        await _viewModel.RefreshDownloadQueueAsync(cancellation.Token);
+                        await _viewModel.RefreshLibraryAfterDownloadAsync(cancellation.Token);
+                    }
                 }
-            }).ToArray();
-            await Task.WhenAll(slotTasks);
+                finally
+                {
+                    Interlocked.Decrement(ref activeSlots);
+                }
+            }
+            void StartSlot()
+            {
+                Interlocked.Increment(ref activeSlots);
+                lock (slotTasks) slotTasks.Add(SlotLoopAsync());
+            }
+            _spawnExtraDownloadSlot = () =>
+            {
+                if (cancellation.IsCancellationRequested || Volatile.Read(ref activeSlots) >= maxSlots)
+                    return;
+                StartSlot();
+            };
+            for (var slot = 0; slot < maxSlots; slot++) StartSlot();
+            while (true)
+            {
+                Task[] snapshot;
+                lock (slotTasks) snapshot = slotTasks.Where(t => !t.IsCompleted).ToArray();
+                if (snapshot.Length == 0) break;
+                await Task.WhenAny(snapshot);
+            }
+            Task[] all;
+            lock (slotTasks) all = slotTasks.ToArray();
+            await Task.WhenAll(all);
 
             await _viewModel.RefreshDownloadQueueAsync(CancellationToken.None);
             await _viewModel.RefreshLibraryAfterDownloadAsync(CancellationToken.None);
@@ -2324,7 +2385,13 @@ public partial class MainView : UserControl
         finally
         {
             _viewModel.ReportDownloadProgress(null);
-            if (cancellation.IsCancellationRequested)
+            if (cancellation.IsCancellationRequested && _pauseForRemoval)
+            {
+                // The book was removed on purpose; do not leave a "paused" notification behind.
+                _pauseForRemoval = false;
+                PlatformDownloadNotificationFinishAction?.Invoke();
+            }
+            else if (cancellation.IsCancellationRequested)
                 PlatformDownloadNotificationPausedAction?.Invoke();
             else
             {
@@ -2368,6 +2435,7 @@ public partial class MainView : UserControl
                 {
                     _downloadRunCts = null;
                     _downloadRunCompletion = null;
+                    _spawnExtraDownloadSlot = null;
                     _viewModel.SetDownloadQueueRunning(false);
                     restartRequested = _downloadQueueRestartRequested && !cancellation.IsCancellationRequested;
                     _downloadQueueRestartRequested = false;
@@ -2577,6 +2645,18 @@ public partial class MainView : UserControl
     private void DetailBookMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_viewModel.SelectedBook is { } book) _viewModel.OpenBookMenu(book.Id);
+    }
+
+    private async void ScanDetailBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.DetailBook is { } book) await _viewModel.ScanBookInfoAsync(book.Id);
+    }
+
+    private async void ScanMenuBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.MenuBook is not { } book) return;
+        _viewModel.CloseBookMenu();
+        await _viewModel.ScanBookInfoAsync(book.Id);
     }
 
     private void BookOverflowClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

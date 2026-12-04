@@ -91,7 +91,7 @@ public sealed class AndroidLocalAudioPlayer : ILocalAudioPlayer, ILocalAudioPlay
     public void Play(string filePath, long startPositionMilliseconds = 0, string? title = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        if (!Libation.Mobile.Core.AudioPath.Exists(filePath))
             throw new FileNotFoundException("Imported audiobook audio was not found.", filePath);
         var intent = CreateIntent(AndroidLocalAudioPlaybackService.ActionPlay);
         intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraFilePath, filePath);

@@ -65,7 +65,7 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
         ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
         ArgumentException.ThrowIfNullOrWhiteSpace(audioPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(fallbackTitle);
-        if (!File.Exists(audioPath))
+        if (!AudioPath.Exists(audioPath) || AudioPath.IsReference(audioPath))
             throw new FileNotFoundException("Imported audiobook audio was not found.", audioPath);
 
         return Task.Run(() => ReadMetadata(audiobookId, audioPath, fallbackTitle), cancellationToken);
@@ -77,9 +77,71 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
         catch (Exception) { /* Cleanup is best-effort; the import still reports failure. */ }
     }
 
-    private AudiobookImportResult ReadMetadata(string id, string audioPath, string fallbackTitle)
+    /// <summary>
+    /// Registers an audiobook that stays where it is (the user's folder). Only its embedded
+    /// metadata is read; the audio is never copied into the app. The reference (a content://
+    /// address) becomes the book's audio path.
+    /// </summary>
+    public async Task<AudiobookImportResult> ImportReferenceAsync(
+        string audiobookId,
+        string fileName,
+        string reference,
+        Stream source,
+        CancellationToken cancellationToken = default)
     {
-        var track = new Track(audioPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reference);
+        var fallbackTitle = Path.GetFileNameWithoutExtension(fileName);
+        return await Task.Run(() =>
+        {
+            if (source.CanSeek)
+            {
+                try
+                {
+                    source.Position = 0;
+                    return ReadMetadata(audiobookId, reference, fallbackTitle,
+                        new Track(source, MimeFor(fileName)), source.Length);
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    source.Position = 0; // fall through to the temporary-file route
+                }
+            }
+
+            // Some providers give a non-seekable stream. Read the tags from a short-lived
+            // temporary copy, then delete it. The audio itself stays in the user's folder.
+            var temporary = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + Path.GetExtension(fileName));
+            try
+            {
+                using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
+                    source.CopyTo(output, 64 * 1024);
+                return ReadMetadata(audiobookId, reference, fallbackTitle,
+                    new Track(temporary), new FileInfo(temporary).Length);
+            }
+            finally
+            {
+                try { File.Delete(temporary); } catch (Exception) { }
+            }
+        }, cancellationToken);
+    }
+
+    private static string MimeFor(string fileName) => Path.GetExtension(fileName).ToLowerInvariant() switch
+    {
+        ".mp3" => "audio/mpeg",
+        ".m4a" or ".m4b" => "audio/mp4",
+        ".aac" => "audio/aac",
+        ".flac" => "audio/flac",
+        ".ogg" or ".opus" => "audio/ogg",
+        ".wav" => "audio/wav",
+        _ => "audio/mpeg"
+    };
+
+    private AudiobookImportResult ReadMetadata(string id, string audioPath, string fallbackTitle)
+        => ReadMetadata(id, audioPath, fallbackTitle, new Track(audioPath), new FileInfo(audioPath).Length);
+
+    private AudiobookImportResult ReadMetadata(
+        string id, string audioPath, string fallbackTitle, Track track, long fileSizeBytes)
+    {
         var title = FirstNonEmpty(track.Title, track.Album, fallbackTitle);
         var author = FirstNonEmpty(track.Artist, track.AlbumArtist, track.Composer);
         var narrator = track.AdditionalFields
@@ -98,7 +160,6 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
                 pair.Key.Contains("comment", StringComparison.OrdinalIgnoreCase))
             .Select(pair => pair.Value)
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
-        var fileSizeBytes = new FileInfo(audioPath).Length;
 
         var chapters = track.Chapters
             .Where(chapter => !string.IsNullOrWhiteSpace(chapter.Title) && chapter.StartTime >= 0)

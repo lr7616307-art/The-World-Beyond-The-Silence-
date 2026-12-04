@@ -65,7 +65,7 @@ public sealed record DownloadSettings(
             DirectoryName = name,
             FolderOrganization = organization,
             AudibleQuality = audibleQuality,
-            MaxParallelDownloads = Math.Clamp(MaxParallelDownloads, 1, 3)
+            MaxParallelDownloads = Math.Clamp(MaxParallelDownloads, 1, 5)
         };
     }
 }

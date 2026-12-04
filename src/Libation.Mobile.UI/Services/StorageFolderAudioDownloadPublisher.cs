@@ -67,8 +67,20 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         DiagnosticLog.Phase = "export";
         try
         {
-            await ExportToSelectedFolderAsync(book, staging, extension, localPath, cancellationToken);
+            var reference = await ExportToSelectedFolderAsync(book, staging, extension, localPath, cancellationToken);
             DiagnosticLog.Write("export to folder done");
+            if (AudioPath.IsReference(reference))
+            {
+                // One file only: play the copy in the user's folder and drop the private one.
+                await _repository.UpsertAsync(book with
+                {
+                    AudioFilePath = reference,
+                    FileSizeBytes = staging.Length,
+                    Status = "Downloaded"
+                }, cancellationToken);
+                try { File.Delete(localPath); } catch (Exception) { /* leftover is harmless */ }
+                DiagnosticLog.Write("book now plays from the folder; private copy removed");
+            }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -80,7 +92,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         }
     }
 
-    private async Task ExportToSelectedFolderAsync(
+    private async Task<string?> ExportToSelectedFolderAsync(
         Audiobook book, FileInfo staging, string extension, string stagingFilePath,
         CancellationToken cancellationToken)
     {
@@ -98,6 +110,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
 
         var openedFolders = new List<IStorageFolder> { root };
         IStorageFile? outputFile = null;
+        string? exportedReference = null;
         var published = false;
         try
         {
@@ -141,6 +154,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
                 await TryWriteCoverFileAsync(destination, book, fileName, settings.FolderOrganization, cancellationToken);
 
             published = true;
+            exportedReference = outputFile.Path.AbsoluteUri;
         }
         finally
         {
@@ -151,6 +165,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
 
         if (!published)
             throw new IOException("The audiobook could not be published to the selected folder.");
+        return exportedReference;
     }
 
     public async Task PublishProtectedAsync(

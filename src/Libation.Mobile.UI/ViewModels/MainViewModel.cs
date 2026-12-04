@@ -172,7 +172,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public async Task CycleParallelDownloadsAsync(CancellationToken cancellationToken = default)
     {
-        var next = _downloadSettings.MaxParallelDownloads >= 3 ? 1 : _downloadSettings.MaxParallelDownloads + 1;
+        var next = _downloadSettings.MaxParallelDownloads >= 5 ? 1 : _downloadSettings.MaxParallelDownloads + 1;
         _downloadSettings = (_downloadSettings with { MaxParallelDownloads = next }).Normalize();
         if (_downloadSettingsStore is not null)
             await _downloadSettingsStore.SaveAsync(_downloadSettings, cancellationToken);
@@ -287,6 +287,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return false;
         if (AudiobookChapterService.Normalize(book.Chapters).Count > 0)
             return true;
+        if (AudioPath.IsReference(book.AudioFilePath))
+            return false; // the audio stays in the user's folder; chapters were read when it was added
         if (_audiobookFileImportService is null)
         {
             AudioImportStatus = "Chapter metadata reading is unavailable on this platform.";
@@ -313,7 +315,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (_detailBook?.Id == audiobookId)
             {
                 _detailBook = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
-                OnPropertyChanged(nameof(DetailBook));
+                OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
                 OnPropertyChanged(nameof(DetailChapterLabel));
                 OnPropertyChanged(nameof(HasDetailBookChapters));
                 OnPropertyChanged(nameof(HasNoDetailBookChapters));
@@ -366,6 +368,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool DetailCanPlay => _detailBook?.HasPlayableAudio == true;
     public bool DetailCanDownload => IsDetailProviderBook && !DetailCanPlay;
     public bool IsDetailProviderBook => _detailBook?.IsProviderCatalogueEntry == true;
+    private bool _isScanningInfo;
+    public bool IsScanningInfo { get => _isScanningInfo; private set { if (_isScanningInfo == value) return; _isScanningInfo = value; OnPropertyChanged(); OnPropertyChanged(nameof(DetailCanScan)); OnPropertyChanged(nameof(MenuCanScan)); } }
+    private static bool LacksInfo(Audiobook? b) => b is not null && !b.IsProviderCatalogueEntry &&
+        (string.IsNullOrWhiteSpace(b.Description) || string.IsNullOrWhiteSpace(b.Author) ||
+         (string.IsNullOrWhiteSpace(b.CoverImagePath) && string.IsNullOrWhiteSpace(b.CoverImageUrl)));
+    public bool DetailCanScan => !IsScanningInfo && LacksInfo(_detailBook);
+    public bool MenuCanScan => !IsScanningInfo && LacksInfo(_menuBook);
     public bool IsDetailLocalBook => _detailBook is not null && !_detailBook.IsProviderCatalogueEntry;
     public bool CanEditDetailBook => IsDetailLocalBook;
     public bool CanExportDetailM4b =>
@@ -462,7 +471,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         RaiseNavigationState();
         OnPropertyChanged(nameof(IsBookMenuVisible));
         OnPropertyChanged(nameof(IsInfoVisible));
-        OnPropertyChanged(nameof(DetailBook));
+        OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
         OnPropertyChanged(nameof(DetailMetadataStatus));
         OnPropertyChanged(nameof(DetailChapterEmptyMessage));
         OnPropertyChanged(nameof(IsBookDetailsVisible));
@@ -498,7 +507,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (_detailBook?.Id == audiobookId)
         {
             _detailBook = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
-            OnPropertyChanged(nameof(DetailBook));
+            OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
             OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
             OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
             OnPropertyChanged(nameof(HasPlayableDetailAudio));
@@ -562,7 +571,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (_detailBook?.Id == audiobookId)
             {
                 _detailBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
-                OnPropertyChanged(nameof(DetailBook));
+                OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
                 OnPropertyChanged(nameof(DetailFileSizeLabel));
                 OnPropertyChanged(nameof(DetailChapterLabel));
                 OnPropertyChanged(nameof(HasDetailBookChapters));
@@ -636,7 +645,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             RaiseNavigationState();
             OnPropertyChanged(nameof(IsEditVisible));
             OnPropertyChanged(nameof(IsBookDetailsVisible));
-            OnPropertyChanged(nameof(DetailBook));
+            OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
             OnPropertyChanged(nameof(DetailBookDescription));
             OnPropertyChanged(nameof(DetailDurationLabel));
             OnPropertyChanged(nameof(DetailChapterLabel));
@@ -678,7 +687,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _menuBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId &&
             (!book.Id.StartsWith("provider:", StringComparison.Ordinal) || book.HasPlayableAudio));
         _isBookMenuVisible = _menuBook is not null;
-        OnPropertyChanged(nameof(MenuBook));
+        OnPropertyChanged(nameof(MenuBook)); OnPropertyChanged(nameof(MenuCanScan));
         OnPropertyChanged(nameof(IsMenuBookOwned));
         OnPropertyChanged(nameof(IsBookMenuVisible));
         OnPropertyChanged(nameof(MenuBookDescription));
@@ -1334,7 +1343,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 _detailBook = null;
                 _isBookDetailsVisible = false;
                 _isEditVisible = false;
-                OnPropertyChanged(nameof(DetailBook));
+                OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
                 OnPropertyChanged(nameof(IsBookDetailsVisible));
                 OnPropertyChanged(nameof(DetailBookDescription));
             }
@@ -1343,7 +1352,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 _menuBook = null;
                 _isBookMenuVisible = false;
                 _isInfoVisible = false;
-                OnPropertyChanged(nameof(MenuBook));
+                OnPropertyChanged(nameof(MenuBook)); OnPropertyChanged(nameof(MenuCanScan));
                 OnPropertyChanged(nameof(IsBookMenuVisible));
                 OnPropertyChanged(nameof(IsInfoVisible));
             }
@@ -1392,7 +1401,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         };
     }
 
-    public async Task ImportAudiobookAsync(string fileName, Stream source, CancellationToken cancellationToken = default)
+    public async Task ImportAudiobookAsync(
+        string fileName, Stream source, CancellationToken cancellationToken = default, string? reference = null)
     {
         if (_audiobookFileImportService is null)
         {
@@ -1400,11 +1410,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
             return;
         }
 
+        if (reference is not null && _allBooks.Any(x => string.Equals(x.AudioFilePath, reference, StringComparison.Ordinal)))
+        {
+            AudioImportStatus = $"{Path.GetFileNameWithoutExtension(fileName)} is already in your library.";
+            return;
+        }
+
         var id = Guid.NewGuid().ToString("N");
         try
         {
             AudioImportStatus = "Importing audiobook and reading its embedded metadata…";
-            var imported = await _audiobookFileImportService.ImportAsync(id, fileName, source, cancellationToken);
+            var imported = reference is not null
+                ? await _audiobookFileImportService.ImportReferenceAsync(id, fileName, reference, source, cancellationToken)
+                : await _audiobookFileImportService.ImportAsync(id, fileName, source, cancellationToken);
             var title = string.IsNullOrWhiteSpace(imported.Title)
                 ? Path.GetFileNameWithoutExtension(fileName) : imported.Title;
             var book = new Audiobook(id, title, imported.Author, imported.Narrator, imported.Length, "Imported")
@@ -1453,6 +1471,75 @@ public sealed class MainViewModel : INotifyPropertyChanged
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { AudioImportStatus = "Audio import cancelled."; }
         catch (Exception) { AudioImportStatus = "Could not import this audio file. Choose a supported audio file and try again."; }
     }
+    private static readonly HttpClient ScanHttp = new() { Timeout = TimeSpan.FromSeconds(20) };
+
+    /// <summary>
+    /// Fills in missing summary, author, narrator, series and cover for a local book from
+    /// Audible. Only fields that are empty are filled; if no clear match is found nothing changes.
+    /// </summary>
+    public async Task ScanBookInfoAsync(string audiobookId, CancellationToken cancellationToken = default)
+    {
+        var book = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
+        if (book is null || IsScanningInfo) return;
+        IsScanningInfo = true;
+        AudioImportStatus = "Searching Audible for " + book.Title + "…";
+        try
+        {
+            var lookup = new AudibleCatalogLookup(ScanHttp);
+            var match = await lookup.FindAsync(book.Title, book.Author, cancellationToken);
+            if (match is null)
+            {
+                AudioImportStatus = "No clear match was found on Audible. Nothing was changed.";
+                return;
+            }
+
+            var updated = book with
+            {
+                Author = string.IsNullOrWhiteSpace(book.Author) ? match.Author : book.Author,
+                Narrator = string.IsNullOrWhiteSpace(book.Narrator) ? match.Narrator : book.Narrator,
+                Description = string.IsNullOrWhiteSpace(book.Description) ? match.Description : book.Description,
+                Series = string.IsNullOrWhiteSpace(book.Series) ? match.Series : book.Series
+            };
+            if (string.IsNullOrWhiteSpace(book.CoverImagePath) && string.IsNullOrWhiteSpace(book.CoverImageUrl) &&
+                match.CoverUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var bytes = await ScanHttp.GetByteArrayAsync(match.CoverUrl, cancellationToken);
+                    if (_coverArtImportService is not null && bytes.Length > 0)
+                    {
+                        using var ms = new MemoryStream(bytes);
+                        var path = await _coverArtImportService.ImportAsync(audiobookId, "cover.jpg", ms, cancellationToken);
+                        updated = updated with { CoverImagePath = path };
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                catch (Exception) { /* keep the text info even if the picture fails */ }
+            }
+
+            await _repository.UpsertAsync(updated, cancellationToken);
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            ApplyFilter(_allBooks);
+            RefreshFilteredLocalAudioBooks();
+            if (SelectedBook?.Id == audiobookId) SelectBook(audiobookId);
+            if (_detailBook?.Id == audiobookId)
+                _detailBook = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
+            if (_menuBook?.Id == audiobookId)
+                _menuBook = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
+            OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
+            OnPropertyChanged(nameof(MenuBook)); OnPropertyChanged(nameof(MenuCanScan));
+            AudioImportStatus = "Book info updated from Audible.";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { AudioImportStatus = "Scan cancelled."; }
+        catch (Exception) { AudioImportStatus = "Could not reach Audible. Check your connection and try again."; }
+        finally
+        {
+            IsScanningInfo = false;
+            OnPropertyChanged(nameof(DetailCanScan));
+            OnPropertyChanged(nameof(MenuCanScan));
+        }
+    }
+
     public async Task ImportCoverArtAsync(string audiobookId, string fileName, Stream source, CancellationToken cancellationToken = default)
     {
         if (_coverArtImportService is null) { AudioImportStatus = "Cover artwork import is unavailable."; return; }
@@ -1718,7 +1805,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             string.Equals(_detailBook.Id, audiobookId, StringComparison.Ordinal))
         {
             _detailBook = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
-            OnPropertyChanged(nameof(DetailBook));
+            OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
             OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
             OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
             OnPropertyChanged(nameof(HasProtectedDetailDownload));
@@ -1747,7 +1834,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             string.Equals(_detailBook.Id, audiobookId, StringComparison.Ordinal))
         {
             _detailBook = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
-            OnPropertyChanged(nameof(DetailBook));
+            OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
             OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
             OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
             OnPropertyChanged(nameof(HasProtectedDetailDownload));
@@ -1780,7 +1867,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (_detailBook is not null && changedIds.Contains(_detailBook.Id))
         {
             _detailBook = _allBooks.FirstOrDefault(book => book.Id == _detailBook.Id);
-            OnPropertyChanged(nameof(DetailBook));
+            OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
             OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
             OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
             OnPropertyChanged(nameof(HasProtectedDetailDownload));
@@ -1795,7 +1882,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (_detailBook is not null)
         {
             _detailBook = _allBooks.FirstOrDefault(book => book.Id == _detailBook.Id);
-            OnPropertyChanged(nameof(DetailBook));
+            OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
             OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
             OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
             OnPropertyChanged(nameof(HasPlayableDetailAudio));
