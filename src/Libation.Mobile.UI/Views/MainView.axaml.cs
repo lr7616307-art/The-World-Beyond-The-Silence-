@@ -1740,6 +1740,13 @@ public partial class MainView : UserControl
             await vm.BeginSignInAsync();
             if (!vm.HasConnectedAccount)
                 UpdateAudibleAccountSummary();
+            else
+            {
+                // A fresh sign-in loads the library straight away; nothing else to tap.
+                _viewModel.ReportSyncStatus("Signed in. Loading your Audible library…");
+                await SyncLibraryAndUpdateAccountAsync();
+                return;
+            }
             // BeginSignInAsync owns the final status (including the provider error).
             // Reloading here would overwrite a useful failure message with generic
             // "sign-in required" state when the account is not yet connected.

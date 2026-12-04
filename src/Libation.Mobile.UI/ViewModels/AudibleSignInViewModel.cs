@@ -68,6 +68,9 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
     public bool CanRefreshAndroidRegistration =>
         HasConnectedAccount && RequiresAndroidRegistrationRefresh && !IsBusy;
     public bool CanAddAccount => !HasConnectedAccount && !IsBusy;
+    public bool NoAccountConnected => !HasConnectedAccount;
+    /// <summary>Two-letter marketplace code shown in the account avatar.</summary>
+    public string AccountBadge => HasConnectedAccount ? Marketplace.Trim().ToUpperInvariant() : "＋";
     public bool CanSyncLibrary => HasConnectedAccount && !IsBusy;
     public string ConnectionStatusLabel => _lastState?.Status switch
     {
@@ -76,7 +79,7 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
         AccountConnectionStatus.ReauthenticationRequired => "Sign-in required",
         _ => "Not connected"
     };
-    public string AccountDisplayName => HasConnectedAccount ? "Audible account" : "No Audible account connected";
+    public string AccountDisplayName => HasConnectedAccount ? "Audible account" : "No account connected";
     public string AccountIdLabel
     {
         get
@@ -142,6 +145,8 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanRefreshAndroidRegistration));
         OnPropertyChanged(nameof(CanAddAccount));
         OnPropertyChanged(nameof(CanSyncLibrary));
+        OnPropertyChanged(nameof(NoAccountConnected));
+        OnPropertyChanged(nameof(AccountBadge));
         OnPropertyChanged(nameof(ConnectionStatusLabel));
         OnPropertyChanged(nameof(AccountDisplayName));
         OnPropertyChanged(nameof(AccountIdLabel));
