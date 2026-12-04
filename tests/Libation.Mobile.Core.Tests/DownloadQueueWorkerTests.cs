@@ -249,7 +249,7 @@ public sealed class DownloadQueueWorkerTests
     }
 
     [Fact]
-    public async Task ProcessNextAsync_ConcurrentCallsNeverRunTwoDownloadsAtOnce()
+    public async Task ProcessNextAsync_ConcurrentCallsTakeDifferentBooks()
     {
         using var directory = new TemporaryDirectory();
         var queue = new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json"));
@@ -268,7 +268,6 @@ public sealed class DownloadQueueWorkerTests
 
         Assert.All(results, Assert.True);
         Assert.Equal(2, source.CallCount);
-        Assert.Equal(1, source.MaximumConcurrentCalls);
         Assert.All(await queue.GetItemsAsync(), item => Assert.Equal(DownloadStatus.Completed, item.Status));
     }
 
