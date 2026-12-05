@@ -23,16 +23,50 @@ public sealed class AudibleCatalogLookup(HttpClient http)
     public static string Normalize(string? value)
         => new((value ?? string.Empty).Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 
+    private static readonly Regex NoiseRegex = new(
+        @"\(.*?\)|\[.*?\]|\b(unabridged|abridged|audiobook|audio book|full|complete|book|part|vol(ume)?|disc|cd|mp3|m4b|aax|aaxc|hq|\d+\s*kbps)\b|[_\.]",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Lower-case words of a title with file/format noise removed.</summary>
+    public static string[] Words(string? value)
+    {
+        var text = NoiseRegex.Replace((value ?? string.Empty).Replace('_', ' '), " ");
+        return Regex.Split(text.ToLowerInvariant(), @"[^\p{L}\p{Nd}]+")
+            .Where(w => w.Length > 0 && w is not ("the" or "a" or "an" or "of" or "and"))
+            .ToArray();
+    }
+
+    /// <summary>0..1 similarity of two titles; subtitles after ':' or ' - ' are ignored on the longer side.</summary>
+    public static double TitleScore(string? wanted, string? candidate)
+    {
+        var a = Words(wanted); var b = Words(candidate);
+        if (a.Length == 0 || b.Length == 0) return 0;
+        if (a.SequenceEqual(b)) return 1;
+        var sa = new HashSet<string>(a); var sb = new HashSet<string>(b);
+        var common = sa.Intersect(sb).Count();
+        var jaccard = common / (double)sa.Union(sb).Count();
+        // Candidate with subtitle: all of the shorter title's words are present.
+        var contained = common / (double)Math.Min(sa.Count, sb.Count);
+        return Math.Max(jaccard, contained >= 1 ? 0.85 : contained * 0.7);
+    }
+
+    public static bool AuthorMatches(string? wanted, string? candidates)
+    {
+        var w = Normalize(wanted);
+        if (w.Length == 0 || string.IsNullOrWhiteSpace(candidates)) return true;
+        return candidates.Split(',').Any(x => Normalize(x) is { Length: > 0 } n && (w.Contains(n) || n.Contains(w)));
+    }
+
     public async Task<AudibleCatalogMatch?> FindAsync(string title, string? author, CancellationToken ct = default)
     {
-        var key = Normalize(title);
-        if (key.Length < 3) return null;
+        var key = title ?? string.Empty;
+        if (Normalize(key).Length < 3) return null;
         foreach (var market in Marketplaces)
         {
             try
             {
                 var url = $"https://api.audible.{market}/1.0/catalog/products?num_results=10" +
-                    $"&products_sort_by=Relevance&title={Uri.EscapeDataString(title)}" +
+                    $"&products_sort_by=Relevance&title={Uri.EscapeDataString(string.Join(' ', Words(title)))}" +
                     "&response_groups=contributors,media,product_desc,series";
                 using var response = await http.GetAsync(url, ct);
                 if (!response.IsSuccessStatusCode) continue;
@@ -49,18 +83,16 @@ public sealed class AudibleCatalogLookup(HttpClient http)
 
     private static AudibleCatalogMatch? Pick(JsonElement products, string key, string? author)
     {
-        var candidates = new List<AudibleCatalogMatch>();
+        var candidates = new List<(double Score, AudibleCatalogMatch Match)>();
         foreach (var p in products.EnumerateArray())
         {
             var title = Str(p, "title");
-            if (Normalize(title) != key) continue;
+            var score = TitleScore(key, title);
+            if (score < 0.6) continue;
             var authors = Names(p, "authors");
-            if (!string.IsNullOrWhiteSpace(author))
-            {
-                var wanted = Normalize(author);
-                if (!authors.Split(',').Any(a => Normalize(a) is { Length: > 0 } n && (wanted.Contains(n) || n.Contains(wanted))))
-                    continue;
-            }
+            var hasAuthor = !string.IsNullOrWhiteSpace(author);
+            if (hasAuthor && !AuthorMatches(author, authors)) continue;
+            if (hasAuthor) score += 0.1;
             var series = p.TryGetProperty("series", out var s) && s.ValueKind == JsonValueKind.Array && s.GetArrayLength() > 0
                 ? Str(s[0], "title") : string.Empty;
             string cover = string.Empty;
@@ -70,11 +102,15 @@ public sealed class AudibleCatalogLookup(HttpClient http)
                     if (images.TryGetProperty(size, out var img) && img.ValueKind == JsonValueKind.String)
                     { cover = img.GetString() ?? string.Empty; break; }
             }
-            candidates.Add(new AudibleCatalogMatch(
-                title, authors, Names(p, "narrators"), CleanHtml(Str(p, "publisher_summary")), series, cover));
+            candidates.Add((score, new AudibleCatalogMatch(
+                title, authors, Names(p, "narrators"), CleanHtml(Str(p, "publisher_summary")), series, cover)));
         }
-        // Conclusive only when exactly one book fits.
-        return candidates.Count == 1 ? candidates[0] : null;
+        if (candidates.Count == 0) return null;
+        var ordered = candidates.OrderByDescending(c => c.Score).ToArray();
+        // Take the best when it is clearly ahead of the runner-up, or when it is an exact title match.
+        if (ordered.Length == 1 || ordered[0].Score - ordered[1].Score >= 0.1 || ordered[0].Score >= 1.0)
+            return ordered[0].Match;
+        return null;
     }
 
     private static string Str(JsonElement e, string name)

@@ -1562,8 +1562,27 @@ public sealed class MainViewModel : INotifyPropertyChanged
         AudioImportStatus = "Searching Audible for " + book.Title + "…";
         try
         {
-            var lookup = new AudibleCatalogLookup(ScanHttp);
-            var match = await lookup.FindAsync(book.Title, book.Author, cancellationToken);
+            // 1) Your synced Audible library first (no network needed), 2) Audible's public catalogue.
+            AudibleCatalogMatch? match = null;
+            var fromLibrary = false;
+            var library = _allBooks
+                .Where(x => x.IsProviderCatalogueEntry && x.Id != book.Id)
+                .Select(x => (Book: x, Score: AudibleCatalogLookup.TitleScore(book.Title, x.Title)
+                    + (AudibleCatalogLookup.AuthorMatches(book.Author, x.Author) ? 0.05 : -1)))
+                .Where(x => x.Score >= 0.65)
+                .OrderByDescending(x => x.Score)
+                .ToArray();
+            if (library.Length > 0 && (library.Length == 1 || library[0].Score - library[1].Score >= 0.1 || library[0].Score >= 1.0))
+            {
+                var l = library[0].Book;
+                match = new AudibleCatalogMatch(l.Title, l.Author, l.Narrator, l.Description, l.Series, l.CoverImageUrl);
+                fromLibrary = true;
+            }
+            if (match is null)
+            {
+                var lookup = new AudibleCatalogLookup(ScanHttp);
+                match = await lookup.FindAsync(book.Title, book.Author, cancellationToken);
+            }
             if (match is null)
             {
                 AudioImportStatus = "No clear match was found on Audible. Nothing was changed.";
@@ -1605,7 +1624,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 _menuBook = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
             OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
             OnPropertyChanged(nameof(MenuBook)); OnPropertyChanged(nameof(MenuCanScan));
-            AudioImportStatus = "Book info updated from Audible.";
+            AudioImportStatus = (fromLibrary ? "Book info matched from your Audible library: " : "Book info updated from Audible: ") + match.Title;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { AudioImportStatus = "Scan cancelled."; }
         catch (Exception) { AudioImportStatus = "Could not reach Audible. Check your connection and try again."; }

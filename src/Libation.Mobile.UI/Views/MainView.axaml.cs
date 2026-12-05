@@ -142,6 +142,8 @@ public partial class MainView : UserControl
         AttachSwipeToMiniPlayer();
         AttachSwipeToCloseDetails();
         AttachImportFabScroll();
+        AttachHandleDrag("PlayerDragHandle", "FullPlayerRoot", () => _viewModel.CloseFullPlayer());
+        AttachHandleDrag("DetailsDragHandle", "MainScrollViewer", () => _viewModel.CloseBookDetails());
         AttachPlaybackStateNotifications();
         _activeView = new WeakReference<MainView>(this);
         PlatformDownloadQueuePauseAction = () =>
@@ -248,6 +250,7 @@ public partial class MainView : UserControl
                     $"{recovered} interrupted download(s) were returned to the queue. Tap Start pending downloads when you are ready.");
         }
         await ValidateSavedDownloadFolderBookmarkAsync();
+        await OfferFirstRunDownloadFolderAsync();
         if (PlatformSignInViewModelFactory?.Invoke() is { } accountViewModel)
             await accountViewModel.LoadStatusAsync();
         await AuditWidevineOfflineLibraryAsync(CancellationToken.None);
@@ -1129,6 +1132,54 @@ public partial class MainView : UserControl
     private bool _detailSwipeActive;
     private bool _detailSwipeAnimating;
 
+    /// <summary>Drag a handle bar down: the page follows the finger live, then closes or springs back.</summary>
+    private void AttachHandleDrag(string handleName, string targetName, Action close)
+    {
+        var handle = this.FindControl<Control>(handleName);
+        var target = this.FindControl<Control>(targetName);
+        if (handle is null || target is null) return;
+        if (target.RenderTransform is not Avalonia.Media.TranslateTransform) target.RenderTransform = new Avalonia.Media.TranslateTransform();
+        Avalonia.Point? start = null;
+        var startedAt = DateTimeOffset.UtcNow;
+        var animating = false;
+        handle.PointerPressed += (_, e) =>
+        {
+            if (animating) return;
+            start = e.GetPosition(this);
+            startedAt = DateTimeOffset.UtcNow;
+            e.Pointer.Capture(handle);
+            e.Handled = true;
+        };
+        handle.PointerMoved += (_, e) =>
+        {
+            if (start is not { } s || animating) return;
+            SetPlayerOffset(target, Math.Max(0, e.GetPosition(this).Y - s.Y));
+        };
+        async void End(double? endY)
+        {
+            if (start is not { } s) return;
+            start = null;
+            if (animating) return;
+            var dy = Math.Max(0, (endY ?? s.Y) - s.Y);
+            var elapsed = Math.Max(1, (DateTimeOffset.UtcNow - startedAt).TotalMilliseconds);
+            var height = Math.Max(1, target.Bounds.Height);
+            animating = true;
+            try
+            {
+                if (dy > height * 0.18 || (dy / elapsed > 0.6 && dy > 50))
+                {
+                    await AnimatePlayerOffsetAsync(target, dy, height, 180);
+                    close();
+                    SetPlayerOffset(target, 0);
+                }
+                else await AnimatePlayerOffsetAsync(target, dy, 0, 160);
+            }
+            finally { animating = false; }
+        }
+        handle.PointerReleased += (_, e) => { End(e.GetPosition(this).Y); e.Pointer.Capture(null); };
+        handle.PointerCaptureLost += (_, _) => End(null);
+    }
+
     private double _lastFabScrollOffset;
     private void AttachImportFabScroll()
     {
@@ -1845,6 +1896,22 @@ public partial class MainView : UserControl
         }
     }
 
+    /// <summary>First launch only: ask once for the book folder, opening the picker in Downloads.</summary>
+    private async Task OfferFirstRunDownloadFolderAsync()
+    {
+        try
+        {
+            if (_viewModel.HasSelectedDownloadDirectory) return;
+            var marker = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "first_run_folder_prompted");
+            if (System.IO.File.Exists(marker)) return;
+            System.IO.File.WriteAllText(marker, "1");
+            _viewModel.ReportDownloadSettingsStatus("Choose where VØRATH keeps your audiobooks (Downloads is suggested).");
+            ChooseDownloadFolderClicked(null, new Avalonia.Interactivity.RoutedEventArgs());
+        }
+        catch (Exception) { /* optional convenience; Settings still has the folder button */ }
+    }
+
     private async void ChooseDownloadFolderClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
@@ -1856,10 +1923,14 @@ public partial class MainView : UserControl
 
         try
         {
+            IStorageFolder? start = null;
+            try { start = await storageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Downloads); }
+            catch (Exception) { /* picker simply opens at its default location */ }
             var folders = await storageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
                 Title = "Choose VØRATH download folder",
-                AllowMultiple = false
+                AllowMultiple = false,
+                SuggestedStartLocation = start
             });
             if (folders.Count == 0)
                 return;
@@ -1957,6 +2028,39 @@ public partial class MainView : UserControl
             FileTypeFilter = [AudioFileType]
         });
         await ImportStorageFilesAsync(files.Cast<IStorageItem>().ToList());
+    }
+
+    /// <summary>Pull down on Home: pick up books that were added to (or removed from) your audiobook folder.</summary>
+    private async void HomeRefreshRequested(object? sender, RefreshRequestedEventArgs e)
+    {
+        using var deferral = e.GetDeferral();
+        try
+        {
+            if (!_viewModel.IsHomeTab || _viewModel.IsImportingAudio) return;
+            var bookmark = _viewModel.CurrentDownloadSettings.DirectoryBookmark;
+            var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+            if (string.IsNullOrWhiteSpace(bookmark) || provider is null)
+            {
+                _viewModel.ReportAudioStatus("Choose your audiobook folder in Settings to refresh from it.");
+                return;
+            }
+            using var folder = await provider.OpenFolderBookmarkAsync(bookmark);
+            if (folder is null)
+            {
+                _viewModel.ReportAudioStatus("The saved folder permission is no longer available. Choose the folder again in Settings.");
+                return;
+            }
+            _viewModel.SetImportingAudio(true);
+            _viewModel.ReportAudioStatus("Checking your folder for new audiobooks…");
+            var found = new List<IStorageItem>();
+            await CollectAudioFilesAsync(folder, found, 0);
+            await ImportStorageFilesAsync(found);
+        }
+        catch (Exception ex)
+        {
+            _viewModel.SetImportingAudio(false);
+            DiagnosticLog.Write("refresh failed: " + ex.Message);
+        }
     }
 
     private async void ImportFolderClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
