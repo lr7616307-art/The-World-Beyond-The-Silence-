@@ -1084,6 +1084,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var count = await _syncService.SyncAsync(cancellationToken);
             // Refresh directly instead of InitializeAsync: an intentionally empty
             // provider library must remain empty, not trigger first-run demo seeding.
+            await LinkImportedBooksToAudibleAsync(cancellationToken);
             var stored = await _repository.GetBooksAsync(cancellationToken);
             _allBooks = stored;
             ApplyFilter(_allBooks);
@@ -1274,6 +1275,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 await _repository.RemoveAsync(demo.Id, cancellationToken);
             await RecoverFinishedDownloadsAsync(cancellationToken);
             await MergeDuplicateLocalBooksAsync(cancellationToken);
+            await LinkImportedBooksToAudibleAsync(cancellationToken);
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
             RefreshAudibleBooks(_allBooks);
@@ -1282,6 +1284,53 @@ public sealed class MainViewModel : INotifyPropertyChanged
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception) { ErrorMessage = "Could not load local data. Check app storage and try again."; _allBooks = []; ApplyFilter(_allBooks); }
         finally { IsLoading = false; _loadGate.Release(); }
+    }
+
+    /// <summary>
+    /// A file you imported that is the same book as one in your Audible library becomes that Audible
+    /// book: it keeps Audible's information (summary, chapters, cover link, narrator, series) and gains
+    /// the playable file and your progress, so the Audible card shows Play and nothing is downloaded twice.
+    /// </summary>
+    private async Task LinkImportedBooksToAudibleAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var all = await _repository.GetBooksAsync(cancellationToken);
+            var providers = all.Where(b => b.IsProviderCatalogueEntry && string.IsNullOrWhiteSpace(b.AudioFilePath)).ToList();
+            if (providers.Count == 0) return;
+            var changed = false;
+            foreach (var local in all.Where(b => !b.IsProviderCatalogueEntry && !string.IsNullOrWhiteSpace(b.AudioFilePath)).ToArray())
+            {
+                var candidates = providers
+                    .Select(p => (Book: p, Score: AudibleCatalogLookup.TitleScore(local.Title, p.Title)))
+                    .Where(x => x.Score >= 0.85 && AudibleCatalogLookup.AuthorMatches(local.Author, x.Book.Author))
+                    .OrderByDescending(x => x.Score).ToArray();
+                if (candidates.Length == 0) continue;
+                if (candidates.Length > 1 && candidates[0].Score - candidates[1].Score < 0.1 && candidates[0].Score < 1.0) continue;
+                var p = candidates[0].Book;
+                var linked = p with
+                {
+                    AudioFilePath = local.AudioFilePath,
+                    FileSizeBytes = local.FileSizeBytes,
+                    PlaybackPositionMilliseconds = local.PlaybackPositionMilliseconds,
+                    LastPlayedUtcTicks = local.LastPlayedUtcTicks,
+                    ListeningStatus = local.ListeningStatus,
+                    Status = "Downloaded",
+                    // Audible's information wins; fall back to the file's own only where Audible has none.
+                    Chapters = p.Chapters.Count > 0 ? p.Chapters : local.Chapters,
+                    Description = string.IsNullOrWhiteSpace(p.Description) ? local.Description : p.Description,
+                    Narrator = string.IsNullOrWhiteSpace(p.Narrator) ? local.Narrator : p.Narrator,
+                    CoverImagePath = string.IsNullOrWhiteSpace(p.CoverImagePath) ? local.CoverImagePath : p.CoverImagePath
+                };
+                await _repository.UpsertAsync(linked, cancellationToken);
+                await _repository.RemoveAsync(local.Id, cancellationToken);
+                providers.Remove(p);
+                changed = true;
+            }
+            if (changed) _allBooks = await _repository.GetBooksAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception) { /* best effort; the two cards simply stay separate */ }
     }
 
     /// <summary>Removes duplicate cards of the same file (same size and title). Keeps the one with progress.</summary>
@@ -1600,6 +1649,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             }
             book = EnrichFromAudibleCatalogue(book);
             await _repository.UpsertAsync(book, cancellationToken);
+            await LinkImportedBooksToAudibleAsync(cancellationToken);
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
             AudioImportStatus = imported.Chapters.Count > 0

@@ -78,7 +78,16 @@ public sealed class LibrarySyncService
                     CoverImagePath = localBook.CoverImagePath,
                     Chapters = localBook.Chapters.Count > 0 ? localBook.Chapters : remoteBook.Chapters,
                     FileSizeBytes = localBook.FileSizeBytes > 0 ? localBook.FileSizeBytes : remoteBook.FileSizeBytes,
-                    IsWidevineOfflineAvailable = localBook.IsWidevineOfflineAvailable
+                    IsWidevineOfflineAvailable = localBook.IsWidevineOfflineAvailable,
+                    // Keep what lives on this device: the playable file, progress and listening state.
+                    AudioFilePath = localBook.AudioFilePath,
+                    PlaybackPositionMilliseconds = localBook.PlaybackPositionMilliseconds,
+                    LastPlayedUtcTicks = localBook.LastPlayedUtcTicks,
+                    ListeningStatus = localBook.ListeningStatus,
+                    ProtectedAudioFileName = localBook.ProtectedAudioFileName,
+                    ProtectedAudioFolderName = localBook.ProtectedAudioFolderName,
+                    ProtectedAudioProtection = localBook.ProtectedAudioProtection,
+                    Status = string.IsNullOrWhiteSpace(localBook.AudioFilePath) ? remoteBook.Status : localBook.Status
                 }
                 : remoteBook).ToArray();
 
