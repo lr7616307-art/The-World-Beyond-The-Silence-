@@ -140,7 +140,6 @@ public partial class MainView : UserControl
                 previewSlider, Avalonia.Controls.Primitives.RangeBase.ValueProperty)
                 .Subscribe(new SeekPreviewObserver(this));
         AttachSwipeToMiniPlayer();
-        AttachSwipeToCloseDetails();
         AttachImportFabScroll();
         AttachLongPress();
         AttachHandleDrag("PlayerDragHandle", "FullPlayerRoot", () => _viewModel.CloseFullPlayer());
@@ -311,6 +310,7 @@ public partial class MainView : UserControl
         scroller.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, ScrollerPointerPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
         scroller.AddHandler(Avalonia.Input.InputElement.PointerMovedEvent, ScrollerPointerMoved, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
         scroller.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, (_, _) => CancelLongPress(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        scroller.AddHandler(Avalonia.Input.InputElement.PointerCaptureLostEvent, (_, _) => CancelLongPress(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
     }
 
     private static Control? FindBookCard(object? source)
@@ -330,7 +330,7 @@ public partial class MainView : UserControl
         if (FindBookCard(e.Source) is not { DataContext: Audiobook book } card) return;
         _longPressOrigin = e.GetPosition((Avalonia.Visual)sender!);
         var id = book.Id;
-        _longPressTimer = new Avalonia.Threading.DispatcherTimer(Avalonia.Threading.DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(450) };
+        _longPressTimer = new Avalonia.Threading.DispatcherTimer(Avalonia.Threading.DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(550) };
         _longPressTimer.Tick += (_, _) =>
         {
             CancelLongPress();
@@ -345,7 +345,7 @@ public partial class MainView : UserControl
     {
         if (_longPressTimer is null) return;
         var p = e.GetPosition((Avalonia.Visual)sender!);
-        if (Math.Abs(p.X - _longPressOrigin.X) > 16 || Math.Abs(p.Y - _longPressOrigin.Y) > 16) CancelLongPress();
+        if (Math.Abs(p.X - _longPressOrigin.X) > 8 || Math.Abs(p.Y - _longPressOrigin.Y) > 8) CancelLongPress();
     }
 
     private void CancelLongPress()
@@ -1210,66 +1210,11 @@ public partial class MainView : UserControl
         {
             var y = scroller.Offset.Y;
             var delta = y - _lastFabScrollOffset;
+            if (Math.Abs(delta) > 1.5) CancelLongPress();
             _lastFabScrollOffset = y;
             if (y < 24 || delta < -3) _viewModel.SetImportFabScrolledAway(false);
             else if (delta > 3) _viewModel.SetImportFabScrolledAway(true);
         };
-    }
-
-    private void AttachSwipeToCloseDetails()
-    {
-        var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
-        if (scroller is null) return;
-        scroller.RenderTransform = new Avalonia.Media.TranslateTransform();
-        const Avalonia.Interactivity.RoutingStrategies routes =
-            Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble;
-        scroller.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_, e) =>
-        {
-            if (!_viewModel.IsBookDetailsVisible || _detailSwipeAnimating) { _detailSwipeStart = null; return; }
-            _detailSwipeStart = e.GetPosition(scroller);
-            _detailSwipeStartedAt = DateTimeOffset.UtcNow;
-            _detailSwipeActive = false;
-        }, routes, handledEventsToo: true);
-        scroller.AddHandler(Avalonia.Input.InputElement.PointerMovedEvent, (_, e) =>
-        {
-            if (_detailSwipeStart is not { } start || _detailSwipeAnimating) return;
-            var position = e.GetPosition(scroller);
-            var dy = position.Y - start.Y;
-            var dx = position.X - start.X;
-            if (!_detailSwipeActive)
-            {
-                // Only take over when the page is already at the top and the finger clearly moves down.
-                if (scroller.Offset.Y > 1 || dy < 16 || Math.Abs(dy) < Math.Abs(dx) * 1.5) return;
-                _detailSwipeActive = true;
-            }
-            SetPlayerOffset(scroller, Math.Max(0, dy));
-        }, routes, handledEventsToo: true);
-        scroller.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, async (_, e) =>
-        {
-            var start = _detailSwipeStart;
-            var active = _detailSwipeActive;
-            _detailSwipeStart = null;
-            _detailSwipeActive = false;
-            if (!active || start is null || _detailSwipeAnimating) return;
-            var dy = Math.Max(0, e.GetPosition(scroller).Y - start.Value.Y);
-            var elapsed = Math.Max(1, (DateTimeOffset.UtcNow - _detailSwipeStartedAt).TotalMilliseconds);
-            var height = Math.Max(1, scroller.Bounds.Height);
-            _detailSwipeAnimating = true;
-            try
-            {
-                if (dy > height * 0.2 || (dy / elapsed > 0.6 && dy > 60))
-                {
-                    await AnimatePlayerOffsetAsync(scroller, dy, height, 180);
-                    _viewModel.CloseBookDetails();
-                    SetPlayerOffset(scroller, 0);
-                }
-                else
-                {
-                    await AnimatePlayerOffsetAsync(scroller, dy, 0, 160);
-                }
-            }
-            finally { _detailSwipeAnimating = false; }
-        }, routes, handledEventsToo: true);
     }
 
     private void SwipePressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
@@ -2157,6 +2102,7 @@ public partial class MainView : UserControl
         }
         finally
         {
+            try { await _viewModel.CleanUpLibraryAsync(); } catch (Exception) { }
             _viewModel.SetImportingAudio(false);
         }
     }

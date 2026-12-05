@@ -668,6 +668,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool IsInfoVisible => _isInfoVisible;
     public bool IsSelectionMode => _isSelectionMode;
     public bool IsNotSelectionMode => !_isSelectionMode;
+    public bool IsSelectionBarVisible => _isSelectionMode && IsHomeTab;
     public bool HasAudioImportStatus => !string.IsNullOrWhiteSpace(_audioImportStatus);
     private bool _fabScrolledAway;
     public bool IsImportFabVisible => IsHomeTab && !_isSelectionMode && !_fabScrolledAway;
@@ -861,6 +862,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         OnPropertyChanged(nameof(IsSelectionMode));
         OnPropertyChanged(nameof(IsNotSelectionMode));
+        OnPropertyChanged(nameof(IsSelectionBarVisible));
         OnPropertyChanged(nameof(IsImportFabVisible));
         OnPropertyChanged(nameof(HasSelectedAudiobooks));
         OnPropertyChanged(nameof(SelectedAudiobookCountLabel));
@@ -1011,6 +1013,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasMiniPlayer));
         OnPropertyChanged(nameof(IsBookDetailsVisible));
         OnPropertyChanged(nameof(IsEditVisible));
+        OnPropertyChanged(nameof(IsSelectionBarVisible));
+        // Selecting only makes sense on the Home list; leaving it (tab, player, details) cancels it.
+        if (_isSelectionMode && !IsHomeTab) ExitSelectionMode();
     }
 
     public bool HasSelectedBook => SelectedBook is not null;
@@ -1085,6 +1090,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             // Refresh directly instead of InitializeAsync: an intentionally empty
             // provider library must remain empty, not trigger first-run demo seeding.
             await LinkImportedBooksToAudibleAsync(cancellationToken);
+            await MergeDuplicateLocalBooksAsync(cancellationToken);
             var stored = await _repository.GetBooksAsync(cancellationToken);
             _allBooks = stored;
             ApplyFilter(_allBooks);
@@ -1274,8 +1280,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             foreach (var demo in stored.Where(book => book.Status == "Demo" || book.Id.StartsWith("demo-", StringComparison.Ordinal)).ToArray())
                 await _repository.RemoveAsync(demo.Id, cancellationToken);
             await RecoverFinishedDownloadsAsync(cancellationToken);
-            await MergeDuplicateLocalBooksAsync(cancellationToken);
             await LinkImportedBooksToAudibleAsync(cancellationToken);
+            await MergeDuplicateLocalBooksAsync(cancellationToken);
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
             RefreshAudibleBooks(_allBooks);
@@ -1333,36 +1339,69 @@ public sealed class MainViewModel : INotifyPropertyChanged
         catch (Exception) { /* best effort; the two cards simply stay separate */ }
     }
 
-    /// <summary>Removes duplicate cards of the same file (same size and title). Keeps the one with progress.</summary>
+    private static string FileNameOf(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return string.Empty;
+        string decoded;
+        try { decoded = Uri.UnescapeDataString(path); } catch (Exception) { decoded = path; }
+        var i = decoded.LastIndexOfAny(['/', ':', '\\']);
+        return (i >= 0 ? decoded[(i + 1)..] : decoded).Trim().ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// The same file kept in two folders is one book. Cards that point at files of the same size
+    /// and the same title or file name are merged; an Audible-linked card is kept first, then the
+    /// one with listening progress.
+    /// </summary>
     private async Task MergeDuplicateLocalBooksAsync(CancellationToken cancellationToken)
     {
         try
         {
             var books = (await _repository.GetBooksAsync(cancellationToken))
-                .Where(b => !b.IsProviderCatalogueEntry && !string.IsNullOrEmpty(b.AudioFilePath) && b.FileSizeBytes > 0)
+                .Where(b => !string.IsNullOrEmpty(b.AudioFilePath) && b.FileSizeBytes > 0)
                 .ToList();
             var removed = new HashSet<string>();
             foreach (var group in books.GroupBy(b => b.FileSizeBytes).Where(g => g.Count() > 1))
             {
-                var ordered = group.OrderByDescending(b => b.LastPlayedUtcTicks)
+                var ordered = group
+                    .OrderByDescending(b => b.IsProviderCatalogueEntry)
+                    .ThenByDescending(b => b.LastPlayedUtcTicks)
                     .ThenByDescending(b => b.PlaybackPositionMilliseconds).ToList();
-                foreach (var book in ordered)
+                foreach (var keep in ordered)
                 {
-                    if (removed.Contains(book.Id)) continue;
+                    if (removed.Contains(keep.Id)) continue;
                     foreach (var other in ordered)
                     {
-                        if (other.Id == book.Id || removed.Contains(other.Id)) continue;
-                        if (AudibleCatalogLookup.TitleScore(book.Title, other.Title) >= 0.95)
-                        {
-                            await _repository.RemoveAsync(other.Id, cancellationToken);
-                            removed.Add(other.Id);
-                        }
+                        if (other.Id == keep.Id || removed.Contains(other.Id)) continue;
+                        if (keep.IsProviderCatalogueEntry && other.IsProviderCatalogueEntry) continue;
+                        var sameName = FileNameOf(keep.AudioFilePath) == FileNameOf(other.AudioFilePath)
+                            && FileNameOf(keep.AudioFilePath).Length > 0;
+                        if (!sameName && AudibleCatalogLookup.TitleScore(keep.Title, other.Title) < 0.9) continue;
+                        if (keep.PlaybackPositionMilliseconds == 0 && other.PlaybackPositionMilliseconds > 0)
+                            await _repository.UpsertAsync(keep with
+                            {
+                                PlaybackPositionMilliseconds = other.PlaybackPositionMilliseconds,
+                                LastPlayedUtcTicks = other.LastPlayedUtcTicks,
+                                ListeningStatus = other.ListeningStatus
+                            }, cancellationToken);
+                        await _repository.RemoveAsync(other.Id, cancellationToken);
+                        removed.Add(other.Id);
                     }
                 }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception) { /* best effort */ }
+    }
+
+    /// <summary>Link imported books to Audible titles and merge duplicate files; refreshes the lists.</summary>
+    public async Task CleanUpLibraryAsync(CancellationToken cancellationToken = default)
+    {
+        await LinkImportedBooksToAudibleAsync(cancellationToken);
+        await MergeDuplicateLocalBooksAsync(cancellationToken);
+        _allBooks = await _repository.GetBooksAsync(cancellationToken);
+        ApplyFilter(_allBooks);
+        RefreshAudibleBooks(_allBooks);
     }
 
     /// <summary>

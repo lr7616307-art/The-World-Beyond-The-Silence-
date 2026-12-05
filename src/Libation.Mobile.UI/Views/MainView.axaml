@@ -14,8 +14,8 @@
     <Grid Grid.Row="0">
       <ScrollViewer x:Name="MainScrollViewer">
         <StackPanel Margin="20,16,20,20" Spacing="16">
-          <Border Height="40" IsVisible="{Binding IsSelectionMode}"/>
-          <Grid ColumnDefinitions="*,Auto">
+          <Border Height="36" IsVisible="{Binding IsSelectionBarVisible}"/>
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsNotSelectionMode}">
             <StackPanel Grid.Column="0" Spacing="0" VerticalAlignment="Center" IsVisible="{Binding IsHomeBrandingVisible}">
               <TextBlock Text="VØRATH" FontSize="13" FontWeight="Bold" LetterSpacing="3" Foreground="#B9A5E8"/>
               <TextBlock Text="BEYOND THE SILENCE" FontSize="9" LetterSpacing="2" Foreground="#817494"/>
@@ -140,11 +140,11 @@
                         </StackPanel>
                         <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10"
                                     IsVisible="{Binding DataContext.IsSelectionMode, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                          <Path Data="{StaticResource PlayIconGeometry}" Fill="#B9A5E8" Width="16" Height="16" Stretch="Uniform" HorizontalAlignment="Center" IsHitTestVisible="False"/>
-                          <Grid Width="30" Height="30" HorizontalAlignment="Center" IsHitTestVisible="False">
-                            <Border CornerRadius="15" BorderBrush="#8C7AB0" BorderThickness="2"/>
-                            <Border CornerRadius="15" Background="#1E8B50" IsVisible="{Binding IsSelectedForBulkAction}">
-                              <Path Data="M 8 15 L 13 20 L 22 10" Stroke="#FFFFFF" StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <Grid Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                            <Border Width="30" Height="30" CornerRadius="15" BorderBrush="#8C7AB0" BorderThickness="2"/>
+                            <Border Width="30" Height="30" CornerRadius="15" Background="#1E8B50" IsVisible="{Binding IsSelectedForBulkAction}">
+                              <Path Data="M 1 6 L 5 10 L 13 1" Stroke="#FFFFFF" StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round"
+                                    Width="14" Height="11" Stretch="Fill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                           </Grid>
                         </StackPanel>
@@ -580,7 +580,7 @@
       <Border x:Name="DetailsDragHandle" HorizontalAlignment="Center" VerticalAlignment="Top" Width="160" Height="40" Background="Transparent" ZIndex="11" IsVisible="{Binding IsBookDetailsVisible}">
         <Border Width="46" Height="5" CornerRadius="3" Background="#8C7AB0" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"/>
       </Border>
-      <Border IsVisible="{Binding IsSelectionMode}" VerticalAlignment="Top" ZIndex="12"
+      <Border IsVisible="{Binding IsSelectionBarVisible}" VerticalAlignment="Top" ZIndex="12"
               Background="#211A2D" BorderBrush="#69568D" BorderThickness="0,0,0,1" Padding="10,6">
         <Grid ColumnDefinitions="1.4*,1*,1*,1*,0.7*" ColumnSpacing="6" Height="40">
           <TextBlock Grid.Column="0" Text="{Binding SelectedAudiobookCountLabel}" FontSize="13" FontWeight="SemiBold"
