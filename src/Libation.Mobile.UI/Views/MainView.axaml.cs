@@ -321,7 +321,8 @@ public partial class MainView : UserControl
         if (Math.Abs(p.X - _longPressOrigin.X) > 12 || Math.Abs(p.Y - _longPressOrigin.Y) > 12) CancelLongPress();
     }
 
-    private void BookCardPointerEnded(object? sender, EventArgs e) => CancelLongPress();
+    private void BookCardPointerReleased(object? sender, Avalonia.Input.PointerReleasedEventArgs e) => CancelLongPress();
+    private void BookCardPointerCaptureLost(object? sender, Avalonia.Input.PointerCaptureLostEventArgs e) => CancelLongPress();
 
     private void CancelLongPress()
     {
