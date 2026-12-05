@@ -141,6 +141,7 @@ public partial class MainView : UserControl
                 .Subscribe(new SeekPreviewObserver(this));
         AttachSwipeToMiniPlayer();
         AttachSwipeToCloseDetails();
+        AttachImportFabScroll();
         AttachPlaybackStateNotifications();
         _activeView = new WeakReference<MainView>(this);
         PlatformDownloadQueuePauseAction = () =>
@@ -291,9 +292,54 @@ public partial class MainView : UserControl
     }
 
     /// <summary>Tapping anywhere on a book card (except its Play, menu and select controls) opens the details.</summary>
+    private Avalonia.Threading.DispatcherTimer? _longPressTimer;
+    private Avalonia.Point _longPressOrigin;
+    private bool _longPressFired;
+
+    private void BookCardPointerPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
+    {
+        CancelLongPress();
+        _longPressFired = false;
+        if (sender is not Control { DataContext: Audiobook book } card) return;
+        _longPressOrigin = e.GetPosition(card);
+        var id = book.Id;
+        _longPressTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _longPressTimer.Tick += (_, _) =>
+        {
+            CancelLongPress();
+            _longPressFired = true;
+            if (!_viewModel.IsSelectionMode) _viewModel.BeginSelectionWith(id);
+            else _viewModel.ToggleAudiobookSelection(id);
+        };
+        _longPressTimer.Start();
+    }
+
+    private void BookCardPointerMoved(object? sender, Avalonia.Input.PointerEventArgs e)
+    {
+        if (_longPressTimer is null || sender is not Control card) return;
+        var p = e.GetPosition(card);
+        if (Math.Abs(p.X - _longPressOrigin.X) > 12 || Math.Abs(p.Y - _longPressOrigin.Y) > 12) CancelLongPress();
+    }
+
+    private void BookCardPointerEnded(object? sender, EventArgs e) => CancelLongPress();
+
+    private void CancelLongPress()
+    {
+        _longPressTimer?.Stop();
+        _longPressTimer = null;
+    }
+
     private async void BookCardTapped(object? sender, Avalonia.Input.TappedEventArgs e)
     {
         if (sender is not Control { DataContext: Audiobook book }) return;
+        if (_longPressFired) { _longPressFired = false; return; }
+        if (_viewModel.IsSelectionMode)
+        {
+            // While selecting, a tap anywhere on the card (except the checkbox, which toggles itself) only toggles it.
+            if (!(e.Source is Avalonia.Visual cb && Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<CheckBox>(cb, true) is not null))
+                _viewModel.ToggleAudiobookSelection(book.Id);
+            return;
+        }
         if (e.Source is Avalonia.Visual source &&
             (Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Button>(source, true) is not null ||
              Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<CheckBox>(source, true) is not null))
@@ -305,7 +351,10 @@ public partial class MainView : UserControl
     private async void PlayAudioClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: Audiobook book })
+        {
+            if (_viewModel.IsSelectionMode) { _viewModel.ToggleAudiobookSelection(book.Id); return; }
             await PlayAudiobookAsync(book);
+        }
     }
 
     private async void PlayMenuBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1079,6 +1128,21 @@ public partial class MainView : UserControl
     private bool _detailSwipeActive;
     private bool _detailSwipeAnimating;
 
+    private double _lastFabScrollOffset;
+    private void AttachImportFabScroll()
+    {
+        var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
+        if (scroller is null) return;
+        scroller.ScrollChanged += (_, _) =>
+        {
+            var y = scroller.Offset.Y;
+            var delta = y - _lastFabScrollOffset;
+            _lastFabScrollOffset = y;
+            if (y < 24 || delta < -3) _viewModel.SetImportFabScrolledAway(false);
+            else if (delta > 3) _viewModel.SetImportFabScrolledAway(true);
+        };
+    }
+
     private void AttachSwipeToCloseDetails()
     {
         var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
@@ -1683,7 +1747,7 @@ public partial class MainView : UserControl
     }
 
     private void AddAccountClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => _viewModel.OpenAddAccountSheet();
+        => AudibleSignInClicked(sender, e); // straight to the Audible marketplace list
 
     private void CloseAddAccountSheetClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.CloseAddAccountSheet();
@@ -2653,8 +2717,13 @@ public partial class MainView : UserControl
 
     private void BookOverflowClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: Audiobook book }) _viewModel.OpenBookMenu(book.Id);
+        if (sender is not Button { DataContext: Audiobook book }) return;
+        if (_viewModel.IsSelectionMode) { _viewModel.ToggleAudiobookSelection(book.Id); return; }
+        _viewModel.OpenBookMenu(book.Id);
     }
+    private void CloseBookMenuClicked2(object? sender, Avalonia.Input.TappedEventArgs e) => _viewModel.CloseBookMenu();
+    private void MenuPanelTapped(object? sender, Avalonia.Input.TappedEventArgs e) => e.Handled = true;
+    private void MarkMenuBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.MarkMenuBookAs();
     private void CloseBookMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseBookMenu();
     private void BookInfoClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenBookInfo();
     private void CloseBookInfoClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseBookInfo();

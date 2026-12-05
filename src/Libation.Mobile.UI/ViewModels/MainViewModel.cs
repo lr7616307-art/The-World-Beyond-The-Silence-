@@ -648,6 +648,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool IsBookMenuVisible => _isBookMenuVisible;
     public bool IsInfoVisible => _isInfoVisible;
     public bool IsSelectionMode => _isSelectionMode;
+    private bool _fabScrolledAway;
+    public bool IsImportFabVisible => IsHomeTab && !_isSelectionMode && !_fabScrolledAway;
+    public void SetImportFabScrolledAway(bool away)
+    {
+        if (_fabScrolledAway == away) return;
+        _fabScrolledAway = away;
+        OnPropertyChanged(nameof(IsImportFabVisible));
+    }
     public bool IsStatusPickerVisible => _isStatusPickerVisible;
     public bool IsRemovalConfirmationVisible => _isRemovalConfirmationVisible;
     public bool IsAddAccountSheetVisible => _isAddAccountSheetVisible;
@@ -705,6 +713,28 @@ public sealed class MainViewModel : INotifyPropertyChanged
         RefreshLocalAudioBooks(_allBooks);
         OnPropertyChanged(nameof(IsBookMenuVisible));
     }
+    public void BeginSelectionWith(string audiobookId)
+    {
+        if (_isSelectionMode) { ToggleAudiobookSelection(audiobookId); return; }
+        _isBookMenuVisible = false;
+        _isSelectionMode = true;
+        _selectedAudiobookIds.Clear();
+        _selectedAudiobookIds.Add(audiobookId);
+        RaiseSelectionState();
+        RefreshLocalAudioBooks(_allBooks);
+        OnPropertyChanged(nameof(IsBookMenuVisible));
+    }
+    /// <summary>"Mark as" from the book menu: acts on that one book through the same status picker.</summary>
+    public void MarkMenuBookAs()
+    {
+        if (_menuBook is null) return;
+        _selectedAudiobookIds.Clear();
+        _selectedAudiobookIds.Add(_menuBook.Id);
+        _isBookMenuVisible = false;
+        OnPropertyChanged(nameof(IsBookMenuVisible));
+        RaiseSelectionState();
+        OpenStatusPicker();
+    }
     public void ToggleAudiobookSelection(string audiobookId)
     {
         if (!_isSelectionMode) return;
@@ -728,7 +758,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsStatusPickerVisible));
     }
     public void OpenStatusPicker() { if (!_selectedAudiobookIds.Any()) return; _isStatusPickerVisible = true; OnPropertyChanged(nameof(IsStatusPickerVisible)); }
-    public void CloseStatusPicker() { _isStatusPickerVisible = false; OnPropertyChanged(nameof(IsStatusPickerVisible)); }
+    public void CloseStatusPicker()
+    {
+        _isStatusPickerVisible = false;
+        if (!_isSelectionMode) { _selectedAudiobookIds.Clear(); RaiseSelectionState(); }
+        OnPropertyChanged(nameof(IsStatusPickerVisible));
+    }
     public void RequestRemoveBook(string audiobookId)
     {
         var book = _allBooks.FirstOrDefault(item => item.Id == audiobookId && item.CanDelete);
@@ -804,6 +839,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private void RaiseSelectionState()
     {
         OnPropertyChanged(nameof(IsSelectionMode));
+        OnPropertyChanged(nameof(IsImportFabVisible));
         OnPropertyChanged(nameof(HasSelectedAudiobooks));
         OnPropertyChanged(nameof(SelectedAudiobookCountLabel));
         OnPropertyChanged(nameof(IsMenuBookSelected));
@@ -993,7 +1029,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool IsSyncing { get => _isSyncing; private set { if (_isSyncing == value) return; _isSyncing = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanSync)); } }
     public bool CanSync => _syncService is not null && !IsSyncing;
     public bool HasSyncStatus => !string.IsNullOrWhiteSpace(_syncStatus);
-    public string SyncStatus { get => _syncStatus; private set { if (_syncStatus == value) return; _syncStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSyncStatus)); } }
+    public string SyncStatus { get => _syncStatus; private set { if (_syncStatus == value) return; _syncStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSyncStatus)); ScheduleStatusClear(value, isSync: true); } }
     public DateTimeOffset? LastSuccessfulSync
     {
         get => _lastSuccessfulSync;
@@ -1092,12 +1128,53 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     public bool HasBooks => Books.Count > 0;
-    public string AudioImportStatus { get => _audioImportStatus; private set { if (_audioImportStatus == value) return; _audioImportStatus = value; OnPropertyChanged(); } }
+    public string AudioImportStatus
+    {
+        get => _audioImportStatus;
+        private set
+        {
+            if (_audioImportStatus == value) return;
+            _audioImportStatus = value;
+            OnPropertyChanged();
+            ScheduleStatusClear(value, isSync: false);
+        }
+    }
+
+    // Short messages fade away by themselves. "…" messages are progress notes that the final
+    // result message replaces, so they are left alone.
+    private async void ScheduleStatusClear(string value, bool isSync)
+    {
+        if (string.IsNullOrEmpty(value) || value.EndsWith('…')) return;
+        try
+        {
+            await Task.Delay(isSync ? TimeSpan.FromSeconds(6) : TimeSpan.FromSeconds(4));
+            if (isSync)
+            {
+                if (_syncStatus == value && !IsSyncing) SyncStatus = string.Empty;
+            }
+            else if (_audioImportStatus == value && !IsImportingAudio && !IsScanningInfo)
+            {
+                AudioImportStatus = string.Empty;
+            }
+        }
+        catch (Exception) { /* a missed clear only leaves the text a little longer */ }
+    }
+
+    private static readonly string[] PlaybackNoisePrefixes =
+    [
+        "Playing:", "Paused:", "Playback paused", "Playback position", "Playback speed set", "Playback will",
+        "Moved ", "Jumped to", "Sleep timer is off", "Sleep timer finished", "Finished:"
+    ];
     private bool _isImportingAudio;
     public bool IsImportingAudio { get => _isImportingAudio; private set { if (_isImportingAudio == value) return; _isImportingAudio = value; OnPropertyChanged(); } }
     public void SetImportingAudio(bool value) => IsImportingAudio = value;
     public bool CanImportAudio => _audioImportService is not null;
-    public void ReportAudioStatus(string message) => AudioImportStatus = message;
+    public void ReportAudioStatus(string message)
+    {
+        // Play, pause, skip and timer notes are not worth a message; the player already shows them.
+        if (PlaybackNoisePrefixes.Any(prefix => message.StartsWith(prefix, StringComparison.Ordinal))) return;
+        AudioImportStatus = message;
+    }
     public void ReportSyncStatus(string message) => SyncStatus = message;
     public string SortLabel => _sortAscending ? "Sort: A-Z" : "Sort: Z-A";
     public string FilterLabel => _catalogueFilterIndex switch { 1 => "Filter: Manual", 2 => "Filter: Demo", _ => "Filter: All" };
@@ -1569,7 +1646,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (book is null || string.IsNullOrWhiteSpace(book.AudioFilePath)) return;
         try
         {
-            var updated = book with { PlaybackPositionMilliseconds = positionMilliseconds };
+            var updated = book with { PlaybackPositionMilliseconds = positionMilliseconds, LastPlayedUtcTicks = positionMilliseconds > 0 ? DateTime.UtcNow.Ticks : book.LastPlayedUtcTicks };
             await _repository.UpsertAsync(updated, cancellationToken);
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
@@ -2019,8 +2096,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         var books = _allBooks
             .Where(book => !string.IsNullOrWhiteSpace(book.AudioFilePath) && book.PlaybackPositionMilliseconds > 0)
-            .OrderByDescending(book => book.PlaybackPositionMilliseconds)
+            .OrderByDescending(book => book.LastPlayedUtcTicks)
+            .ThenByDescending(book => book.PlaybackPositionMilliseconds)
             .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
+            .Take(1)
             .ToArray();
         RecentlyPlayedBooks.Clear();
         foreach (var book in books) RecentlyPlayedBooks.Add(book);
@@ -2095,5 +2174,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        if (propertyName == nameof(IsHomeTab))
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsImportFabVisible)));
+    }
 }

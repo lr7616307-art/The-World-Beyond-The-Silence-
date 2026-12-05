@@ -36,32 +36,36 @@
             <Border CornerRadius="8" BorderBrush="#51416F" BorderThickness="1"
                     Background="Transparent" Padding="0" Margin="0,-2,0,0">
               <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="0">
-                <Button Grid.Column="0" MinWidth="0" MinHeight="40" Padding="5,4"
+                <Button Grid.Column="0" MinWidth="0" MinHeight="52" Padding="4,6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                         Background="Transparent" BorderThickness="0" Click="ShowAllClicked">
-                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="3">
-                    <TextBlock Text="All" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                    <TextBlock Text="{Binding AllCount}" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                  <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="All" FontSize="13" FontWeight="SemiBold" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding AllCount}" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="NoWrap"/>
                   </StackPanel>
                 </Button>
-                <Button Grid.Column="1" MinWidth="0" MinHeight="40" Padding="5,4"
+                <Button Grid.Column="1" MinWidth="0" MinHeight="52" Padding="4,6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                         Background="Transparent" BorderThickness="0" Click="ShowNotStartedClicked">
-                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="3">
-                    <TextBlock Text="Not Started" FontSize="9" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
-                    <TextBlock Text="{Binding NotStartedCount}" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                  <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="Not Started" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                    <TextBlock Text="{Binding NotStartedCount}" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="NoWrap"/>
                   </StackPanel>
                 </Button>
-                <Button Grid.Column="2" MinWidth="0" MinHeight="40" Padding="5,4"
+                <Button Grid.Column="2" MinWidth="0" MinHeight="52" Padding="4,6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                         Background="Transparent" BorderThickness="0" Click="ShowInProgressClicked">
-                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="3">
-                    <TextBlock Text="In Progress" FontSize="9" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
-                    <TextBlock Text="{Binding InProgressCount}" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                  <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="In Progress" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                    <TextBlock Text="{Binding InProgressCount}" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="NoWrap"/>
                   </StackPanel>
                 </Button>
-                <Button Grid.Column="3" MinWidth="0" MinHeight="40" Padding="5,4"
+                <Button Grid.Column="3" MinWidth="0" MinHeight="52" Padding="4,6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                         Background="Transparent" BorderThickness="0" Click="ShowFinishedClicked">
-                  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="3">
-                    <TextBlock Text="Finished" FontSize="9" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
-                    <TextBlock Text="{Binding FinishedCount}" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                  <StackPanel Orientation="Vertical" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="Finished" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                    <TextBlock Text="{Binding FinishedCount}" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="NoWrap"/>
                   </StackPanel>
                 </Button>
                 <Border Grid.Column="0" Width="1" HorizontalAlignment="Right" Background="#51416F" IsHitTestVisible="False"/>
@@ -71,15 +75,7 @@
             </Border>
             <TextBlock Text="{Binding AudioImportStatus}" TextWrapping="Wrap" FontSize="12" />
             <ProgressBar IsIndeterminate="True" Height="4" IsVisible="{Binding IsImportingAudio}"/>
-                        <Border CornerRadius="12" Padding="10" Background="#211A2D" IsVisible="{Binding IsSelectionMode}">
-              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                <TextBlock Grid.Column="0" Text="{Binding SelectedAudiobookCountLabel}" VerticalAlignment="Center"/>
-                <Button Grid.Column="1" Content="Mark status" Click="OpenStatusPickerClicked" IsEnabled="{Binding HasSelectedAudiobooks}"/>
-                <Button Grid.Column="2" Content="Delete selected" Click="RemoveSelectedClicked" IsEnabled="{Binding HasSelectedAudiobooks}"/>
-              </Grid>
-            </Border>
-            <Button Content="Select all" HorizontalAlignment="Right" IsVisible="{Binding IsSelectionMode}" Click="SelectAllClicked"/>
-            <Button Content="Cancel selection" HorizontalAlignment="Right" IsVisible="{Binding IsSelectionMode}" Click="ExitSelectionClicked"/>
+            <Border Height="52" IsVisible="{Binding IsSelectionMode}"/>
 
             <TextBlock Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" Foreground="Tomato" TextWrapping="Wrap" />
 
@@ -93,7 +89,7 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border CornerRadius="16" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1"
-                            Tapped="BookCardTapped">
+                            Tapped="BookCardTapped" PointerPressed="BookCardPointerPressed" PointerMoved="BookCardPointerMoved" PointerReleased="BookCardPointerEnded" PointerCaptureLost="BookCardPointerEnded">
                       <Grid ColumnDefinitions="72,*,Auto" ColumnSpacing="12">
                         <Border Grid.Column="0" Width="72" Height="88" CornerRadius="10" ClipToBounds="True" VerticalAlignment="Center">
                           <Image Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
@@ -129,7 +125,7 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border CornerRadius="16" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1"
-                            Tapped="BookCardTapped">
+                            Tapped="BookCardTapped" PointerPressed="BookCardPointerPressed" PointerMoved="BookCardPointerMoved" PointerReleased="BookCardPointerEnded" PointerCaptureLost="BookCardPointerEnded">
                       <Grid ColumnDefinitions="72,*,Auto" ColumnSpacing="12">
                         <Border Grid.Column="0" Width="72" Height="96" CornerRadius="10" ClipToBounds="True" VerticalAlignment="Center">
                           <Image Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
@@ -321,8 +317,6 @@
             </Grid>
             <TextBox PlaceholderText="Search Audible titles or authors" Text="{Binding AudibleSearchText, UpdateSourceTrigger=PropertyChanged}"/>
             <TextBlock Text="{Binding SyncStatus}" FontSize="12" TextWrapping="Wrap" Opacity="0.8" IsVisible="{Binding HasSyncStatus}"/>
-            <TextBlock Text="{Binding AudioImportStatus}" FontSize="12"
-                       Foreground="#F0C6A8" TextWrapping="Wrap"/>
             <TextBlock Text="{Binding LastSuccessfulSyncLabel}" FontSize="11" Opacity="0.6"/>
             <TextBlock Text="{Binding AudibleLibraryEmptyMessage}" FontSize="14" Opacity="0.7" IsVisible="{Binding HasNoAudibleBooks}"/>
             <ItemsControl ItemsSource="{Binding AudibleBooks}">
@@ -572,7 +566,24 @@
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
-      <Button IsVisible="{Binding IsHomeTab}"
+      <Border IsVisible="{Binding IsSelectionMode}" VerticalAlignment="Top" ZIndex="12"
+              Background="#211A2D" BorderBrush="#69568D" BorderThickness="0,0,0,1" Padding="10,6">
+        <Grid ColumnDefinitions="1.4*,1*,1*,1*,0.7*" ColumnSpacing="6" Height="40">
+          <TextBlock Grid.Column="0" Text="{Binding SelectedAudiobookCountLabel}" FontSize="13" FontWeight="SemiBold"
+                     VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+          <Button Grid.Column="1" Content="Mark as" FontSize="12" Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Click="OpenStatusPickerClicked" IsEnabled="{Binding HasSelectedAudiobooks}"/>
+          <Button Grid.Column="2" Content="Delete" FontSize="12" Padding="0" Foreground="#FF7B83" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Click="RemoveSelectedClicked" IsEnabled="{Binding HasSelectedAudiobooks}"/>
+          <Button Grid.Column="3" Content="All" FontSize="12" Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="SelectAllClicked"/>
+          <Button Grid.Column="4" Content="✕" FontSize="14" Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="ExitSelectionClicked"/>
+        </Grid>
+      </Border>
+      <Button x:Name="ImportFab" IsVisible="{Binding IsImportFabVisible}"
               Width="56" Height="56" MinWidth="56" MinHeight="56"
               HorizontalAlignment="Right" VerticalAlignment="Bottom"
               Margin="0,0,18,12" Padding="0"
@@ -721,22 +732,19 @@
       </Grid>
     </Border>
 
-          <Border Grid.Row="0" Background="#0B0911" IsVisible="{Binding IsBookMenuVisible}" ZIndex="20">
-            <Border Background="#211A2D" CornerRadius="22" Padding="20" VerticalAlignment="Bottom" Margin="8" BorderBrush="#69568D" BorderThickness="1">
-              <StackPanel Spacing="10">
-                <TextBlock Text="{Binding MenuBook.Title}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap"/>
-                <Button HorizontalContentAlignment="Left" Click="PlayMenuBookClicked">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Path Data="{StaticResource PlayIconGeometry}" Fill="#FFFFFF" Width="16" Height="16" Stretch="Uniform"/>
-                    <TextBlock Text="Play" VerticalAlignment="Center"/>
-                  </StackPanel>
-                </Button>
-                <Button Content="Edit" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="EditImportedBookClicked"/>
-                <Button Content="Scan" HorizontalContentAlignment="Left" IsVisible="{Binding MenuCanScan}" Click="ScanMenuBookClicked"/>
-                <Button Content="Info" HorizontalContentAlignment="Left" Click="BookInfoClicked"/>
-                <Button Content="Remove" Foreground="#FF7B83" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="RemoveImportedBookClicked"/>
-                <Button Content="Select multiple audiobooks" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="BeginSelectionClicked"/>
-                <Button Content="Close" Click="CloseBookMenuClicked"/>
+          <Border Grid.Row="0" Background="#B8000000" IsVisible="{Binding IsBookMenuVisible}" ZIndex="20" Tapped="CloseBookMenuClicked2">
+            <Border Background="#211A2D" CornerRadius="22" Padding="16" VerticalAlignment="Bottom" Margin="8" BorderBrush="#69568D" BorderThickness="1"
+                    Tapped="MenuPanelTapped">
+              <StackPanel Spacing="4">
+                <TextBlock Text="{Binding MenuBook.Title}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="6,0,6,8"/>
+                <Button Content="Play" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="PlayMenuBookClicked"/>
+                <Button Content="Edit" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="EditImportedBookClicked"/>
+                <Button Content="Scan" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding MenuCanScan}" Click="ScanMenuBookClicked"/>
+                <Button Content="Info" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="BookInfoClicked"/>
+                <Button Content="Select" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="BeginSelectionClicked"/>
+                <Button Content="Mark as" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="MarkMenuBookClicked"/>
+                <Button Content="Remove" FontSize="15" MinHeight="46" Background="Transparent" Foreground="#FF7B83" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="RemoveImportedBookClicked"/>
+                <Button Content="Close" FontSize="15" MinHeight="46" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,6,0,0" Click="CloseBookMenuClicked"/>
               </StackPanel>
             </Border>
           </Border>
@@ -759,11 +767,11 @@
           <Border Grid.Row="0" Background="#0B0911" IsVisible="{Binding IsStatusPickerVisible}" ZIndex="22">
             <Border Background="#171321" CornerRadius="22" Padding="20" VerticalAlignment="Center" Margin="12" BorderBrush="#69568D" BorderThickness="1">
               <StackPanel Spacing="12">
-                <TextBlock Text="Listening status" FontSize="22" FontWeight="Bold"/>
+                <TextBlock Text="Mark as" FontSize="22" FontWeight="Bold"/>
                 <TextBlock Text="{Binding SelectedAudiobookCountLabel}" Opacity="0.7"/>
-                <Button Content="Finished" Background="#1E8B50" Click="MarkFinishedClicked"/>
-                <Button Content="In progress" Background="#C63E46" Click="MarkInProgressClicked"/>
                 <Button Content="Not started" Background="#C17A18" Click="MarkNotStartedClicked"/>
+                <Button Content="In progress" Background="#C63E46" Click="MarkInProgressClicked"/>
+                <Button Content="Finished" Background="#1E8B50" Click="MarkFinishedClicked"/>
                 <Button Content="Cancel" Click="CloseStatusPickerClicked"/>
               </StackPanel>
             </Border>

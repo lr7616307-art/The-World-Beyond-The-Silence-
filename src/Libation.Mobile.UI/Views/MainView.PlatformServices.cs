@@ -100,7 +100,7 @@ public partial class MainView
                 Math.Min(1, accountStack.Children.Count),
                 AudibleSignInPanel.Create(
                     signInViewModel,
-                    () => view._viewModel.OpenAddAccountSheet()));
+                    () => view.AudibleSignInClicked(null, new Avalonia.Interactivity.RoutedEventArgs())));
         }
 
         return view;

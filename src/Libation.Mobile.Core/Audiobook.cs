@@ -84,6 +84,9 @@ public sealed record Audiobook(
     /// <summary>Last known playback position in milliseconds for resuming local audio.</summary>
     public long PlaybackPositionMilliseconds { get; init; }
 
+    /// <summary>UTC ticks of the last time this book was played; 0 when unknown (older data).</summary>
+    public long LastPlayedUtcTicks { get; init; }
+
     /// <summary>Local listening state: Not started, In progress, or Finished.</summary>
     public string ListeningStatus { get; init; } = "Not started";
 
