@@ -2033,7 +2033,7 @@ public partial class MainView : UserControl
     /// <summary>Pull down on Home: pick up books that were added to (or removed from) your audiobook folder.</summary>
     private async void HomeRefreshRequested(object? sender, RefreshRequestedEventArgs e)
     {
-        using var deferral = e.GetDeferral();
+        var deferral = e.GetDeferral();
         try
         {
             if (!_viewModel.IsHomeTab || _viewModel.IsImportingAudio) return;
@@ -2061,6 +2061,7 @@ public partial class MainView : UserControl
             _viewModel.SetImportingAudio(false);
             DiagnosticLog.Write("refresh failed: " + ex.Message);
         }
+        finally { deferral.Complete(); }
     }
 
     private async void ImportFolderClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
