@@ -60,6 +60,8 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(CanBegin));
             OnPropertyChanged(nameof(CanRefreshAndroidRegistration));
+            OnPropertyChanged(nameof(CanAddAccount));
+            OnPropertyChanged(nameof(CanSyncLibrary));
         }
     }
     public bool CanBegin => !IsBusy;

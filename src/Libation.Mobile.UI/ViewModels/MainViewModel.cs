@@ -370,9 +370,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool IsDetailProviderBook => _detailBook?.IsProviderCatalogueEntry == true;
     private bool _isScanningInfo;
     public bool IsScanningInfo { get => _isScanningInfo; private set { if (_isScanningInfo == value) return; _isScanningInfo = value; OnPropertyChanged(); OnPropertyChanged(nameof(DetailCanScan)); OnPropertyChanged(nameof(MenuCanScan)); } }
+    private static bool CoverMissing(Audiobook b)
+    {
+        if (!string.IsNullOrWhiteSpace(b.CoverImageUrl)) return false;
+        if (string.IsNullOrWhiteSpace(b.CoverImagePath)) return true;
+        try { return !AudioPath.IsReference(b.CoverImagePath) && !File.Exists(b.CoverImagePath); }
+        catch (Exception) { return false; }
+    }
     private static bool LacksInfo(Audiobook? b) => b is not null && !b.IsProviderCatalogueEntry &&
         (string.IsNullOrWhiteSpace(b.Description) || string.IsNullOrWhiteSpace(b.Author) ||
-         (string.IsNullOrWhiteSpace(b.CoverImagePath) && string.IsNullOrWhiteSpace(b.CoverImageUrl)));
+         string.IsNullOrWhiteSpace(b.Narrator) || CoverMissing(b));
     public bool DetailCanScan => !IsScanningInfo && LacksInfo(_detailBook);
     public bool MenuCanScan => !IsScanningInfo && LacksInfo(_menuBook);
     public bool IsDetailLocalBook => _detailBook is not null && !_detailBook.IsProviderCatalogueEntry;
@@ -486,6 +493,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasDetailBookChapters));
         OnPropertyChanged(nameof(HasNoDetailBookChapters));
     }
+    /// <summary>Tells the details page that the open book's data changed (after a scan or edit).</summary>
+    private void RaiseDetailBookChanged()
+    {
+        OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
+        OnPropertyChanged(nameof(DetailCanPlay)); OnPropertyChanged(nameof(CanEditDetailBook));
+        OnPropertyChanged(nameof(HasPlayableDetailAudio));
+        OnPropertyChanged(nameof(DetailBookDescription)); OnPropertyChanged(nameof(DetailFileSizeLabel));
+        OnPropertyChanged(nameof(DetailDurationLabel)); OnPropertyChanged(nameof(DetailChapterLabel));
+        OnPropertyChanged(nameof(HasDetailBookChapters)); OnPropertyChanged(nameof(HasNoDetailBookChapters));
+        OnPropertyChanged(nameof(DetailChapterEmptyMessage));
+    }
+
     public async Task<Audiobook?> RefreshAudiobookStateAsync(
         string audiobookId,
         CancellationToken cancellationToken = default)
@@ -648,6 +667,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool IsBookMenuVisible => _isBookMenuVisible;
     public bool IsInfoVisible => _isInfoVisible;
     public bool IsSelectionMode => _isSelectionMode;
+    public bool IsNotSelectionMode => !_isSelectionMode;
+    public bool HasAudioImportStatus => !string.IsNullOrWhiteSpace(_audioImportStatus);
     private bool _fabScrolledAway;
     public bool IsImportFabVisible => IsHomeTab && !_isSelectionMode && !_fabScrolledAway;
     public void SetImportFabScrolledAway(bool away)
@@ -839,6 +860,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private void RaiseSelectionState()
     {
         OnPropertyChanged(nameof(IsSelectionMode));
+        OnPropertyChanged(nameof(IsNotSelectionMode));
         OnPropertyChanged(nameof(IsImportFabVisible));
         OnPropertyChanged(nameof(HasSelectedAudiobooks));
         OnPropertyChanged(nameof(SelectedAudiobookCountLabel));
@@ -1136,6 +1158,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (_audioImportStatus == value) return;
             _audioImportStatus = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(HasAudioImportStatus));
             ScheduleStatusClear(value, isSync: false);
         }
     }
@@ -1250,6 +1273,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             foreach (var demo in stored.Where(book => book.Status == "Demo" || book.Id.StartsWith("demo-", StringComparison.Ordinal)).ToArray())
                 await _repository.RemoveAsync(demo.Id, cancellationToken);
             await RecoverFinishedDownloadsAsync(cancellationToken);
+            await MergeDuplicateLocalBooksAsync(cancellationToken);
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
             RefreshAudibleBooks(_allBooks);
@@ -1258,6 +1282,38 @@ public sealed class MainViewModel : INotifyPropertyChanged
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception) { ErrorMessage = "Could not load local data. Check app storage and try again."; _allBooks = []; ApplyFilter(_allBooks); }
         finally { IsLoading = false; _loadGate.Release(); }
+    }
+
+    /// <summary>Removes duplicate cards of the same file (same size and title). Keeps the one with progress.</summary>
+    private async Task MergeDuplicateLocalBooksAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var books = (await _repository.GetBooksAsync(cancellationToken))
+                .Where(b => !b.IsProviderCatalogueEntry && !string.IsNullOrEmpty(b.AudioFilePath) && b.FileSizeBytes > 0)
+                .ToList();
+            var removed = new HashSet<string>();
+            foreach (var group in books.GroupBy(b => b.FileSizeBytes).Where(g => g.Count() > 1))
+            {
+                var ordered = group.OrderByDescending(b => b.LastPlayedUtcTicks)
+                    .ThenByDescending(b => b.PlaybackPositionMilliseconds).ToList();
+                foreach (var book in ordered)
+                {
+                    if (removed.Contains(book.Id)) continue;
+                    foreach (var other in ordered)
+                    {
+                        if (other.Id == book.Id || removed.Contains(other.Id)) continue;
+                        if (AudibleCatalogLookup.TitleScore(book.Title, other.Title) >= 0.95)
+                        {
+                            await _repository.RemoveAsync(other.Id, cancellationToken);
+                            removed.Add(other.Id);
+                        }
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception) { /* best effort */ }
     }
 
     /// <summary>
@@ -1478,19 +1534,43 @@ public sealed class MainViewModel : INotifyPropertyChanged
         };
     }
 
-    public async Task ImportAudiobookAsync(
+    public enum ImportOutcome { Imported, Duplicate, Failed }
+
+    /// <summary>True when this file is already in the library: same address, or same size and file name.</summary>
+    private bool IsAlreadyImported(string fileName, long sizeBytes, string? reference)
+    {
+        foreach (var x in _allBooks)
+        {
+            if (string.IsNullOrEmpty(x.AudioFilePath)) continue;
+            if (reference is not null && string.Equals(x.AudioFilePath, reference, StringComparison.Ordinal)) return true;
+            if (sizeBytes > 0 && x.FileSizeBytes == sizeBytes)
+            {
+                string decoded;
+                try { decoded = Uri.UnescapeDataString(x.AudioFilePath); } catch (Exception) { decoded = x.AudioFilePath; }
+                if (decoded.EndsWith(fileName, StringComparison.OrdinalIgnoreCase)
+                    || decoded.EndsWith("/" + fileName, StringComparison.OrdinalIgnoreCase)
+                    || decoded.EndsWith(":" + fileName, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    public async Task<ImportOutcome> ImportAudiobookAsync(
         string fileName, Stream source, CancellationToken cancellationToken = default, string? reference = null)
     {
         if (_audiobookFileImportService is null)
         {
             AudioImportStatus = "Audiobook file import is unavailable on this platform.";
-            return;
+            return ImportOutcome.Failed;
         }
 
-        if (reference is not null && _allBooks.Any(x => string.Equals(x.AudioFilePath, reference, StringComparison.Ordinal)))
+        long knownSize = 0;
+        try { if (source.CanSeek) knownSize = source.Length; } catch (Exception) { }
+        if (IsAlreadyImported(fileName, knownSize, reference))
         {
             AudioImportStatus = $"{Path.GetFileNameWithoutExtension(fileName)} is already in your library.";
-            return;
+            return ImportOutcome.Duplicate;
         }
 
         var id = Guid.NewGuid().ToString("N");
@@ -1510,6 +1590,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 FileSizeBytes = imported.FileSizeBytes,
                 Chapters = imported.Chapters
             };
+            if (IsAlreadyImported(fileName, imported.FileSizeBytes, reference)
+                || _allBooks.Any(x => !x.IsProviderCatalogueEntry && !string.IsNullOrEmpty(x.AudioFilePath)
+                    && x.FileSizeBytes > 0 && x.FileSizeBytes == imported.FileSizeBytes
+                    && AudibleCatalogLookup.TitleScore(x.Title, title) >= 0.9))
+            {
+                AudioImportStatus = $"{title} is already in your library.";
+                return ImportOutcome.Duplicate;
+            }
             book = EnrichFromAudibleCatalogue(book);
             await _repository.UpsertAsync(book, cancellationToken);
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
@@ -1518,14 +1606,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 ? $"Imported {title}. Found {imported.Chapters.Count} chapters and {(imported.CoverImagePath is null ? "no embedded cover" : "embedded cover artwork")}."
                 : $"Imported {title}. {(imported.CoverImagePath is null ? "No embedded cover artwork was found." : "Embedded cover artwork was imported.")} Chapter markers were not present in the file.";
             ErrorMessage = string.Empty;
+            return ImportOutcome.Imported;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             AudioImportStatus = "Audiobook import cancelled.";
+            return ImportOutcome.Failed;
         }
         catch (Exception)
         {
             AudioImportStatus = "Could not import this audiobook. Check that the file is a supported audio format and try again.";
+            return ImportOutcome.Failed;
         }
     }
 
@@ -1596,7 +1687,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 Description = string.IsNullOrWhiteSpace(book.Description) ? match.Description : book.Description,
                 Series = string.IsNullOrWhiteSpace(book.Series) ? match.Series : book.Series
             };
-            if (string.IsNullOrWhiteSpace(book.CoverImagePath) && string.IsNullOrWhiteSpace(book.CoverImageUrl) &&
+            if (CoverMissing(book) &&
                 match.CoverUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             {
                 try
@@ -1622,7 +1713,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 _detailBook = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
             if (_menuBook?.Id == audiobookId)
                 _menuBook = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
-            OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
+            RaiseDetailBookChanged();
             OnPropertyChanged(nameof(MenuBook)); OnPropertyChanged(nameof(MenuCanScan));
             AudioImportStatus = (fromLibrary ? "Book info matched from your Audible library: " : "Book info updated from Audible: ") + match.Title;
         }

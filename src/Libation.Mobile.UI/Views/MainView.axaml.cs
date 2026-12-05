@@ -142,6 +142,7 @@ public partial class MainView : UserControl
         AttachSwipeToMiniPlayer();
         AttachSwipeToCloseDetails();
         AttachImportFabScroll();
+        AttachLongPress();
         AttachHandleDrag("PlayerDragHandle", "FullPlayerRoot", () => _viewModel.CloseFullPlayer());
         AttachHandleDrag("DetailsDragHandle", "MainScrollViewer", () => _viewModel.CloseBookDetails());
         AttachPlaybackStateNotifications();
@@ -299,14 +300,37 @@ public partial class MainView : UserControl
     private Avalonia.Point _longPressOrigin;
     private bool _longPressFired;
 
-    private void BookCardPointerPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
+    /// <summary>
+    /// Long-press is watched on the scroller with tunnelling handlers, so it still sees the touch
+    /// when the scroller or a child has captured the pointer.
+    /// </summary>
+    private void AttachLongPress()
+    {
+        var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
+        if (scroller is null) return;
+        scroller.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, ScrollerPointerPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        scroller.AddHandler(Avalonia.Input.InputElement.PointerMovedEvent, ScrollerPointerMoved, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        scroller.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, (_, _) => CancelLongPress(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+    }
+
+    private static Control? FindBookCard(object? source)
+    {
+        for (var v = source as Avalonia.Visual; v is not null; v = Avalonia.VisualTree.VisualExtensions.GetVisualParent(v))
+        {
+            if (v is Button) return null;
+            if (v is Control c && c.Classes.Contains("bookcard")) return c;
+        }
+        return null;
+    }
+
+    private void ScrollerPointerPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
     {
         CancelLongPress();
         _longPressFired = false;
-        if (sender is not Control { DataContext: Audiobook book } card) return;
-        _longPressOrigin = e.GetPosition(card);
+        if (FindBookCard(e.Source) is not { DataContext: Audiobook book } card) return;
+        _longPressOrigin = e.GetPosition((Avalonia.Visual)sender!);
         var id = book.Id;
-        _longPressTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _longPressTimer = new Avalonia.Threading.DispatcherTimer(Avalonia.Threading.DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(450) };
         _longPressTimer.Tick += (_, _) =>
         {
             CancelLongPress();
@@ -317,15 +341,12 @@ public partial class MainView : UserControl
         _longPressTimer.Start();
     }
 
-    private void BookCardPointerMoved(object? sender, Avalonia.Input.PointerEventArgs e)
+    private void ScrollerPointerMoved(object? sender, Avalonia.Input.PointerEventArgs e)
     {
-        if (_longPressTimer is null || sender is not Control card) return;
-        var p = e.GetPosition(card);
-        if (Math.Abs(p.X - _longPressOrigin.X) > 12 || Math.Abs(p.Y - _longPressOrigin.Y) > 12) CancelLongPress();
+        if (_longPressTimer is null) return;
+        var p = e.GetPosition((Avalonia.Visual)sender!);
+        if (Math.Abs(p.X - _longPressOrigin.X) > 16 || Math.Abs(p.Y - _longPressOrigin.Y) > 16) CancelLongPress();
     }
-
-    private void BookCardPointerReleased(object? sender, Avalonia.Input.PointerReleasedEventArgs e) => CancelLongPress();
-    private void BookCardPointerCaptureLost(object? sender, Avalonia.Input.PointerCaptureLostEventArgs e) => CancelLongPress();
 
     private void CancelLongPress()
     {
@@ -1947,6 +1968,20 @@ public partial class MainView : UserControl
 
                 await _viewModel.SetDownloadDirectoryAsync(bookmark, folder.Name);
                 _viewModel.ReportDownloadSettingsStatus($"Download folder saved: {folder.Name}");
+                // Pick up the audiobooks that are already in this folder (known ones are skipped).
+                try
+                {
+                    _viewModel.SetImportingAudio(true);
+                    _viewModel.ReportAudioStatus("Checking the folder for audiobooks…");
+                    var found = new List<IStorageItem>();
+                    await CollectAudioFilesAsync(folder, found, 0);
+                    await ImportStorageFilesAsync(found);
+                }
+                catch (Exception scanEx)
+                {
+                    _viewModel.SetImportingAudio(false);
+                    DiagnosticLog.Write("folder auto-scan failed: " + scanEx.Message);
+                }
             }
             finally
             {
@@ -2030,40 +2065,6 @@ public partial class MainView : UserControl
         await ImportStorageFilesAsync(files.Cast<IStorageItem>().ToList());
     }
 
-    /// <summary>Pull down on Home: pick up books that were added to (or removed from) your audiobook folder.</summary>
-    private async void HomeRefreshRequested(object? sender, RefreshRequestedEventArgs e)
-    {
-        var deferral = e.GetDeferral();
-        try
-        {
-            if (!_viewModel.IsHomeTab || _viewModel.IsImportingAudio) return;
-            var bookmark = _viewModel.CurrentDownloadSettings.DirectoryBookmark;
-            var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
-            if (string.IsNullOrWhiteSpace(bookmark) || provider is null)
-            {
-                _viewModel.ReportAudioStatus("Choose your audiobook folder in Settings to refresh from it.");
-                return;
-            }
-            using var folder = await provider.OpenFolderBookmarkAsync(bookmark);
-            if (folder is null)
-            {
-                _viewModel.ReportAudioStatus("The saved folder permission is no longer available. Choose the folder again in Settings.");
-                return;
-            }
-            _viewModel.SetImportingAudio(true);
-            _viewModel.ReportAudioStatus("Checking your folder for new audiobooks…");
-            var found = new List<IStorageItem>();
-            await CollectAudioFilesAsync(folder, found, 0);
-            await ImportStorageFilesAsync(found);
-        }
-        catch (Exception ex)
-        {
-            _viewModel.SetImportingAudio(false);
-            DiagnosticLog.Write("refresh failed: " + ex.Message);
-        }
-        finally { deferral.Complete(); }
-    }
-
     private async void ImportFolderClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
@@ -2116,6 +2117,7 @@ public partial class MainView : UserControl
         }
 
         _viewModel.SetImportingAudio(true);
+        int added = 0, already = 0, failed = 0;
         try
         {
             for (var i = 0; i < files.Count; i++)
@@ -2143,10 +2145,15 @@ public partial class MainView : UserControl
                 }
                 DiagnosticLog.Write("import " + files[i].Name + " reference=" + (reference is null ? "none (will copy)" : "yes"));
                 await using var stream = await files[i].OpenReadAsync();
-                await _viewModel.ImportAudiobookAsync(files[i].Name, stream, default, reference);
+                switch (await _viewModel.ImportAudiobookAsync(files[i].Name, stream, default, reference))
+                {
+                    case MainViewModel.ImportOutcome.Imported: added++; break;
+                    case MainViewModel.ImportOutcome.Duplicate: already++; break;
+                    default: failed++; break;
+                }
             }
             if (files.Count > 1)
-                _viewModel.ReportAudioStatus($"Imported {files.Count} audiobooks.");
+                _viewModel.ReportAudioStatus($"{added} new, {already} already in your library" + (failed > 0 ? $", {failed} failed." : "."));
         }
         finally
         {

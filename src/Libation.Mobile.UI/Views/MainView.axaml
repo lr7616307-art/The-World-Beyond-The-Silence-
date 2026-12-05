@@ -12,9 +12,9 @@
   </UserControl.Resources>
   <Grid RowDefinitions="*,Auto,Auto" Background="#0B0911">
     <Grid Grid.Row="0">
-      <RefreshContainer RefreshRequested="HomeRefreshRequested">
       <ScrollViewer x:Name="MainScrollViewer">
         <StackPanel Margin="20,16,20,20" Spacing="16">
+          <Border Height="40" IsVisible="{Binding IsSelectionMode}"/>
           <Grid ColumnDefinitions="*,Auto">
             <StackPanel Grid.Column="0" Spacing="0" VerticalAlignment="Center" IsVisible="{Binding IsHomeBrandingVisible}">
               <TextBlock Text="VØRATH" FontSize="13" FontWeight="Bold" LetterSpacing="3" Foreground="#B9A5E8"/>
@@ -74,13 +74,12 @@
                 <Border Grid.Column="2" Width="1" HorizontalAlignment="Right" Background="#51416F" IsHitTestVisible="False"/>
               </Grid>
             </Border>
-            <TextBlock Text="{Binding AudioImportStatus}" TextWrapping="Wrap" FontSize="12" />
+            <TextBlock Text="{Binding AudioImportStatus}" TextWrapping="Wrap" FontSize="12" IsVisible="{Binding HasAudioImportStatus}"/>
             <ProgressBar IsIndeterminate="True" Height="4" IsVisible="{Binding IsImportingAudio}"/>
-            <Border Height="52" IsVisible="{Binding IsSelectionMode}"/>
 
             <TextBlock Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" Foreground="Tomato" TextWrapping="Wrap" />
 
-            <StackPanel Spacing="10">
+            <StackPanel Spacing="10" IsVisible="{Binding IsNotSelectionMode}">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Text="Continue listening" FontSize="21" FontWeight="Bold"/>
                 <TextBlock Grid.Column="1" Text="LOCAL" FontSize="10" LetterSpacing="2" Foreground="#B9A5E8" VerticalAlignment="Center"/>
@@ -90,7 +89,7 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border CornerRadius="16" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1"
-                            Tapped="BookCardTapped" PointerPressed="BookCardPointerPressed" PointerMoved="BookCardPointerMoved" PointerReleased="BookCardPointerReleased" PointerCaptureLost="BookCardPointerCaptureLost">
+                            Classes="bookcard" Tapped="BookCardTapped">
                       <Grid ColumnDefinitions="72,*,Auto" ColumnSpacing="12">
                         <Border Grid.Column="0" Width="72" Height="88" CornerRadius="10" ClipToBounds="True" VerticalAlignment="Center">
                           <Image Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
@@ -126,7 +125,7 @@
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border CornerRadius="16" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1"
-                            Tapped="BookCardTapped" PointerPressed="BookCardPointerPressed" PointerMoved="BookCardPointerMoved" PointerReleased="BookCardPointerReleased" PointerCaptureLost="BookCardPointerCaptureLost">
+                            Classes="bookcard" Tapped="BookCardTapped">
                       <Grid ColumnDefinitions="72,*,Auto" ColumnSpacing="12">
                         <Border Grid.Column="0" Width="72" Height="96" CornerRadius="10" ClipToBounds="True" VerticalAlignment="Center">
                           <Image Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
@@ -139,7 +138,18 @@
                             <TextBlock Text="{Binding ListeningStatus}" FontSize="10" FontWeight="SemiBold"/>
                           </Border>
                         </StackPanel>
-                        <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4">
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10"
+                                    IsVisible="{Binding DataContext.IsSelectionMode, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                          <Path Data="{StaticResource PlayIconGeometry}" Fill="#B9A5E8" Width="16" Height="16" Stretch="Uniform" HorizontalAlignment="Center" IsHitTestVisible="False"/>
+                          <Grid Width="30" Height="30" HorizontalAlignment="Center" IsHitTestVisible="False">
+                            <Border CornerRadius="15" BorderBrush="#8C7AB0" BorderThickness="2"/>
+                            <Border CornerRadius="15" Background="#1E8B50" IsVisible="{Binding IsSelectedForBulkAction}">
+                              <Path Data="M 8 15 L 13 20 L 22 10" Stroke="#FFFFFF" StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                          </Grid>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4"
+                                    IsVisible="{Binding DataContext.IsNotSelectionMode, RelativeSource={RelativeSource AncestorType=UserControl}}">
                           <Button Width="38" Height="38" MinWidth="38" MinHeight="38"
                                   HorizontalAlignment="Center" Padding="0" Background="Transparent"
                                   BorderBrush="#69568D" BorderThickness="1" CornerRadius="19"
@@ -158,7 +168,6 @@
                               <Ellipse Width="4" Height="4" Fill="#FFFFFF"/>
                             </StackPanel>
                           </Button>
-                          <CheckBox Content="Select" IsVisible="{Binding DataContext.IsSelectionMode, RelativeSource={RelativeSource AncestorType=UserControl}}" IsChecked="{Binding IsSelectedForBulkAction, Mode=OneWay}" Click="ToggleSelectionClicked"/>
                         </StackPanel>
                       </Grid>
                     </Border>
@@ -257,6 +266,10 @@
                   <Button Grid.Column="1" Content="Scan" FontSize="16" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12"
                           IsVisible="{Binding DetailCanScan}" Click="ScanDetailBookClicked"/>
                 </Grid>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding CanEditDetailBook}">
+                  <Button Grid.Column="0" Content="Edit information" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="EditDetailBookClicked"/>
+                  <Button Grid.Column="1" Content="Change cover" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ChooseCoverFromDetailClicked"/>
+                </Grid>
                 <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center"
                             IsVisible="{Binding IsScanningInfo}">
                   <ProgressBar IsIndeterminate="True" Width="90" Height="4"/>
@@ -273,10 +286,6 @@
                 <TextBlock Text="{Binding DetailBookDescription}" TextWrapping="Wrap" LineHeight="22"/>
               </StackPanel>
             </Border>
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding CanEditDetailBook}">
-              <Button Grid.Column="0" Content="Edit information" Click="EditDetailBookClicked"/>
-              <Button Grid.Column="1" Content="Change cover" Click="ChooseCoverFromDetailClicked"/>
-            </Grid>
             <StackPanel Spacing="8">
               <TextBlock Text="CHAPTERS" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
               <TextBlock Text="{Binding DetailChapterEmptyMessage}" FontSize="12" Opacity="0.65" IsVisible="{Binding HasNoDetailBookChapters}"/>
@@ -568,7 +577,6 @@
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
-      </RefreshContainer>
       <Border x:Name="DetailsDragHandle" HorizontalAlignment="Center" VerticalAlignment="Top" Width="160" Height="40" Background="Transparent" ZIndex="11" IsVisible="{Binding IsBookDetailsVisible}">
         <Border Width="46" Height="5" CornerRadius="3" Background="#8C7AB0" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"/>
       </Border>
