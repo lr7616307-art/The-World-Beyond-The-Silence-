@@ -2417,7 +2417,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
              book.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              book.Author.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              book.Narrator.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             book.Series.Contains(query, StringComparison.OrdinalIgnoreCase)));
+             book.Series.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+             book.Genre.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+             book.Description.Contains(query, StringComparison.OrdinalIgnoreCase)));
         matches = _sortAscending
             ? matches.OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             : matches.OrderByDescending(book => book.Title, StringComparer.OrdinalIgnoreCase);
