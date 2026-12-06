@@ -344,7 +344,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (_audibleSearchText == value) return;
             _audibleSearchText = value;
             OnPropertyChanged();
-            RefreshAudibleBooks(_allBooks);
+            DebounceSearch(ref _audibleSearchDebounce, () => RefreshAudibleBooks(_allBooks));
         }
     }
     public bool IsHomeNavigationSelected => _selectedTabIndex == 0;
@@ -742,8 +742,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _isSelectionMode = true;
         _selectedAudiobookIds.Clear();
         _selectedAudiobookIds.Add(audiobookId);
+        SetCardSelected(audiobookId, true);
         RaiseSelectionState();
-        RefreshLocalAudioBooks(_allBooks);
         OnPropertyChanged(nameof(IsBookMenuVisible));
     }
     /// <summary>"Mark as" from the book menu: acts on that one book through the same status picker.</summary>
@@ -757,18 +757,44 @@ public sealed class MainViewModel : INotifyPropertyChanged
         RaiseSelectionState();
         OpenStatusPicker();
     }
+    /// <summary>Marks one card selected or not by replacing only that card, so the list is never rebuilt.</summary>
+    private void SetCardSelected(string id, bool selected)
+    {
+        ReplaceSelectionFlag(LocalAudioBooks, id, selected);
+        ReplaceSelectionFlag(FilteredLocalAudioBooks, id, selected);
+    }
+
+    private static void ReplaceSelectionFlag(System.Collections.ObjectModel.ObservableCollection<Audiobook> list, string id, bool selected)
+    {
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i].Id != id) continue;
+            if (list[i].IsSelectedForBulkAction != selected)
+                list[i] = list[i] with { IsSelectedForBulkAction = selected };
+            return;
+        }
+    }
+
     public void ToggleAudiobookSelection(string audiobookId)
     {
         if (!_isSelectionMode) return;
-        if (!_selectedAudiobookIds.Add(audiobookId)) _selectedAudiobookIds.Remove(audiobookId);
+        var nowSelected = _selectedAudiobookIds.Add(audiobookId);
+        if (!nowSelected) _selectedAudiobookIds.Remove(audiobookId);
+        SetCardSelected(audiobookId, nowSelected);
         RaiseSelectionState();
-        RefreshLocalAudioBooks(_allBooks);
     }
+
+    /// <summary>All: selects every shown book; pressing it again when all are selected clears the selection.</summary>
     public void SelectAllLocalAudiobooks()
     {
-        foreach (var book in LocalAudioBooks) _selectedAudiobookIds.Add(book.Id);
+        var shown = FilteredLocalAudioBooks.Select(b => b.Id).ToArray();
+        var allSelected = shown.Length > 0 && shown.All(_selectedAudiobookIds.Contains);
+        foreach (var id in shown)
+        {
+            if (allSelected) _selectedAudiobookIds.Remove(id); else _selectedAudiobookIds.Add(id);
+            SetCardSelected(id, !allSelected);
+        }
         RaiseSelectionState();
-        RefreshLocalAudioBooks(_allBooks);
     }
     public void ExitSelectionMode()
     {
@@ -786,12 +812,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (!_isSelectionMode) { _selectedAudiobookIds.Clear(); RaiseSelectionState(); }
         OnPropertyChanged(nameof(IsStatusPickerVisible));
     }
+    /// <summary>Own imports can be deleted; an Audible title on this device can be removed from the device.</summary>
+    private static bool CanRemove(Audiobook book) =>
+        book.IsProviderCatalogueEntry ? !string.IsNullOrWhiteSpace(book.AudioFilePath) : book.CanDelete;
+
     public void RequestRemoveBook(string audiobookId)
     {
-        var book = _allBooks.FirstOrDefault(item => item.Id == audiobookId && item.CanDelete);
+        var book = _allBooks.FirstOrDefault(item => item.Id == audiobookId && CanRemove(item));
         if (book is null) return;
         _pendingRemovalIds = [book.Id];
-        _removalConfirmationMessage = $"Remove \"{book.Title}\" from your library?";
+        _removalConfirmationMessage = book.IsProviderCatalogueEntry
+            ? $"Remove \"{book.Title}\" from this device? It stays in your Audible library and can be downloaded again."
+            : $"Remove \"{book.Title}\" from your library?";
         _isRemovalConfirmationVisible = true;
         OnPropertyChanged(nameof(RemovalConfirmationMessage));
         OnPropertyChanged(nameof(IsRemovalConfirmationVisible));
@@ -799,10 +831,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public void RequestRemoveSelectedAudiobooks()
     {
-        var selected = _allBooks.Where(book => book.CanDelete && _selectedAudiobookIds.Contains(book.Id)).ToArray();
-        if (selected.Length == 0) return;
+        var selected = _allBooks.Where(book => CanRemove(book) && _selectedAudiobookIds.Contains(book.Id)).ToArray();
+        if (selected.Length == 0)
+        {
+            AudioImportStatus = "Nothing to remove: the selected books are not on this device.";
+            return;
+        }
         _pendingRemovalIds = selected.Select(book => book.Id).ToArray();
-        _removalConfirmationMessage = $"Remove {selected.Length} selected audiobook(s) from your library?";
+        _removalConfirmationMessage = selected.Any(b => b.IsProviderCatalogueEntry)
+            ? $"Remove {selected.Length} selected audiobook(s) from this device? Audible titles stay in your Audible library."
+            : $"Remove {selected.Length} selected audiobook(s) from your library?";
         _isRemovalConfirmationVisible = true;
         OnPropertyChanged(nameof(RemovalConfirmationMessage));
         OnPropertyChanged(nameof(IsRemovalConfirmationVisible));
@@ -1130,7 +1168,31 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string SearchText
     {
         get => _searchText;
-        set { if (_searchText == value) return; _searchText = value; OnPropertyChanged(); ApplyFilter(_allBooks); }
+        set
+        {
+            if (_searchText == value) return;
+            _searchText = value;
+            OnPropertyChanged();
+            DebounceSearch(ref _searchDebounce, () => ApplyFilter(_allBooks, refreshLocal: false));
+        }
+    }
+
+    private CancellationTokenSource? _searchDebounce;
+    private CancellationTokenSource? _audibleSearchDebounce;
+
+    /// <summary>Runs the filter once typing has paused, so each keystroke stays instant.</summary>
+    private static async void DebounceSearch(ref CancellationTokenSource? slot, Action apply)
+    {
+        slot?.Cancel();
+        var cts = new CancellationTokenSource();
+        slot = cts;
+        try
+        {
+            await Task.Delay(300, cts.Token);
+            apply();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { }
     }
 
     public string NewTitle { get => _newTitle; set => SetField(ref _newTitle, value); }
@@ -1548,7 +1610,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         try
         {
             var book = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
-            if (book is null || !book.CanDelete) { ErrorMessage = "Demo entries are protected; only manually added entries can be deleted."; return; }
+            if (book is null || !CanRemove(book)) { ErrorMessage = "Demo entries are protected; only manually added entries can be deleted."; return; }
             if (_editingBookId == audiobookId)
             {
                 _editingBookId = null;
@@ -1580,10 +1642,32 @@ public sealed class MainViewModel : INotifyPropertyChanged
             _selectedAudiobookIds.Remove(audiobookId);
             RaiseSelectionState();
             RaiseNavigationState();
-            await _repository.RemoveAsync(audiobookId, cancellationToken);
+            if (book.IsProviderCatalogueEntry)
+            {
+                // An Audible title: forget only the copy on this device. Your own files are never deleted;
+                // a copy the app made itself is.
+                var path = book.AudioFilePath;
+                if (!string.IsNullOrWhiteSpace(path) && !AudioPath.IsReference(path))
+                {
+                    try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
+                }
+                await _repository.UpsertAsync(book with
+                {
+                    AudioFilePath = null,
+                    FileSizeBytes = 0,
+                    PlaybackPositionMilliseconds = 0,
+                    LastPlayedUtcTicks = 0,
+                    ListeningStatus = "Not started",
+                    Status = "Library"
+                }, cancellationToken);
+            }
+            else
+            {
+                await _repository.RemoveAsync(audiobookId, cancellationToken);
+            }
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
-            RefreshFilteredLocalAudioBooks();
+            RefreshAudibleBooks(_allBooks);
             ErrorMessage = string.Empty;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -2339,9 +2423,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CatalogueSummaryLabel));
     }
 
-    private void ApplyFilter(IReadOnlyList<Audiobook> source)
+    private void ApplyFilter(IReadOnlyList<Audiobook> source, bool refreshLocal = true)
     {
-        RefreshLocalAudioBooks(source);
+        if (refreshLocal) RefreshLocalAudioBooks(source);
         var query = SearchText.Trim();
         var matches = source.Where(book =>
             (_catalogueFilterIndex == 0 ||
@@ -2351,9 +2435,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
              book.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              book.Author.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              book.Narrator.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             book.Series.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             book.Genre.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             book.Description.Contains(query, StringComparison.OrdinalIgnoreCase)));
+             book.Series.Contains(query, StringComparison.OrdinalIgnoreCase)));
         matches = _sortAscending
             ? matches.OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             : matches.OrderByDescending(book => book.Title, StringComparer.OrdinalIgnoreCase);

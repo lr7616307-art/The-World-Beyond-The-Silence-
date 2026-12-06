@@ -758,9 +758,9 @@
                 <Button Content="Edit" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="EditImportedBookClicked"/>
                 <Button Content="Scan" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding MenuCanScan}" Click="ScanMenuBookClicked"/>
                 <Button Content="Info" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="BookInfoClicked"/>
-                <Button Content="Select" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="BeginSelectionClicked"/>
-                <Button Content="Mark as" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="MarkMenuBookClicked"/>
-                <Button Content="Remove" FontSize="15" MinHeight="46" Background="Transparent" Foreground="#FF7B83" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="RemoveImportedBookClicked"/>
+                <Button Content="Select" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="BeginSelectionClicked"/>
+                <Button Content="Mark as" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="MarkMenuBookClicked"/>
+                <Button Content="Remove" FontSize="15" MinHeight="46" Background="Transparent" Foreground="#FF7B83" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="RemoveImportedBookClicked"/>
                 <Button Content="Close" FontSize="15" MinHeight="46" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,6,0,0" Click="CloseBookMenuClicked"/>
               </StackPanel>
             </Border>

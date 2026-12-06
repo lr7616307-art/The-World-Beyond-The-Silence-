@@ -142,6 +142,7 @@ public partial class MainView : UserControl
         AttachSwipeToMiniPlayer();
         AttachImportFabScroll();
         AttachLongPress();
+        AttachHomeScrollRestore();
         AttachHandleDrag("PlayerDragHandle", "FullPlayerRoot", () => _viewModel.CloseFullPlayer());
         AttachHandleDrag("DetailsDragHandle", "MainScrollViewer", () => _viewModel.CloseBookDetails());
         AttachPlaybackStateNotifications();
@@ -1201,7 +1202,30 @@ public partial class MainView : UserControl
         handle.PointerCaptureLost += (_, _) => End(null);
     }
 
+    private double _homeScrollOffset;
     private double _lastFabScrollOffset;
+
+    /// <summary>Returning to Home (from details, the player or search) puts the list back where it was.</summary>
+    private void AttachHomeScrollRestore()
+    {
+        var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
+        if (scroller is null) return;
+        var wasHome = _viewModel.IsHomeTab;
+        _viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(MainViewModel.IsHomeTab)) return;
+            var isHome = _viewModel.IsHomeTab;
+            if (isHome && !wasHome && _homeScrollOffset > 1)
+            {
+                var target = _homeScrollOffset;
+                void Restore() => scroller.Offset = new Avalonia.Vector(0, target);
+                Avalonia.Threading.Dispatcher.UIThread.Post(Restore, Avalonia.Threading.DispatcherPriority.Loaded);
+                Avalonia.Threading.DispatcherTimer.RunOnce(Restore, TimeSpan.FromMilliseconds(120));
+            }
+            wasHome = isHome;
+        };
+    }
+
     private void AttachImportFabScroll()
     {
         var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
@@ -1209,6 +1233,7 @@ public partial class MainView : UserControl
         scroller.ScrollChanged += (_, _) =>
         {
             var y = scroller.Offset.Y;
+            if (_viewModel.IsHomeTab) _homeScrollOffset = y;
             var delta = y - _lastFabScrollOffset;
             if (Math.Abs(delta) > 1.5) CancelLongPress();
             _lastFabScrollOffset = y;
