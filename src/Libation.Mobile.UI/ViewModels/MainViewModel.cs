@@ -357,9 +357,88 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (_audibleSearchText == value) return;
             _audibleSearchText = value;
             OnPropertyChanged();
+            if (IsAudibleSourceSelected) OnPropertyChanged(nameof(ActiveLibrarySearchText));
             RefreshAudibleBooks(_allBooks);
         }
     }
+    // ---- Library source tabs (Audible | Telegram) ----
+    private int _librarySourceIndex;
+    private bool _isLibrarySearchOpen;
+    private string _telegramSearchText = string.Empty;
+    public ObservableCollection<Audiobook> TelegramBooks { get; } = [];
+    public bool IsAudibleSourceSelected => _librarySourceIndex == 0;
+    public bool IsTelegramSourceSelected => _librarySourceIndex == 1;
+    public bool HasNoTelegramBooks => TelegramBooks.Count == 0;
+    public bool CanSyncActiveSource => IsAudibleSourceSelected && CanSync;
+    public string TelegramAccountStatus => "Not connected. Telegram sign-in arrives in a later update.";
+    public string TelegramLibraryEmptyMessage => string.IsNullOrWhiteSpace(_telegramSearchText)
+        ? "Connect Telegram to bring audiobooks from your chats and channels into this library."
+        : "No Telegram books match your search.";
+
+    public bool IsLibrarySearchOpen
+    {
+        get => _isLibrarySearchOpen;
+        private set { if (_isLibrarySearchOpen == value) return; _isLibrarySearchOpen = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>Search text of whichever source tab is showing; each tab keeps its own text.</summary>
+    public string ActiveLibrarySearchText
+    {
+        get => IsTelegramSourceSelected ? _telegramSearchText : AudibleSearchText;
+        set
+        {
+            if (IsTelegramSourceSelected)
+            {
+                if (_telegramSearchText == value) return;
+                _telegramSearchText = value;
+                RefreshTelegramBooks(_allBooks);
+            }
+            else AudibleSearchText = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public void SelectLibrarySource(int index)
+    {
+        index = Math.Clamp(index, 0, 1);
+        if (_librarySourceIndex == index) return;
+        _librarySourceIndex = index;
+        OnPropertyChanged(nameof(IsAudibleSourceSelected));
+        OnPropertyChanged(nameof(IsTelegramSourceSelected));
+        OnPropertyChanged(nameof(CanSyncActiveSource));
+        OnPropertyChanged(nameof(ActiveLibrarySearchText));
+    }
+
+    public void ToggleLibrarySearch()
+    {
+        if (IsLibrarySearchOpen)
+        {
+            IsLibrarySearchOpen = false;
+            ActiveLibrarySearchText = string.Empty;
+        }
+        else IsLibrarySearchOpen = true;
+    }
+
+    private void RefreshTelegramBooks(IReadOnlyList<Audiobook> source)
+    {
+        var query = _telegramSearchText.Trim();
+        var wanted = source
+            .Where(book => book.Source == AudiobookSource.Telegram)
+            .Where(book => string.IsNullOrWhiteSpace(query)
+                || book.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || book.Author.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var same = TelegramBooks.Count == wanted.Length && TelegramBooks.Select((b, i) => b == wanted[i]).All(x => x);
+        if (!same)
+        {
+            TelegramBooks.Clear();
+            foreach (var book in wanted) TelegramBooks.Add(book);
+        }
+        OnPropertyChanged(nameof(HasNoTelegramBooks));
+        OnPropertyChanged(nameof(TelegramLibraryEmptyMessage));
+    }
+
     public bool IsHomeNavigationSelected => _selectedTabIndex == 0;
     public bool IsHomeBrandingVisible => IsHomeTab;
     public bool IsHomeTab => _selectedTabIndex == 0 && !_isHomeSearchVisible && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
@@ -939,9 +1018,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (_isBookDetailsVisible) { CloseBookDetails(); return true; }
         if (_isInfoVisible) { CloseBookInfo(); return true; }
         if (_isHomeSearchVisible) { CloseHomeSearch(); return true; }
-        if (_selectedTabIndex == 1 && !string.IsNullOrWhiteSpace(AudibleSearchText))
+        if (_selectedTabIndex == 1 && (IsLibrarySearchOpen || !string.IsNullOrWhiteSpace(ActiveLibrarySearchText)))
         {
-            AudibleSearchText = string.Empty;
+            IsLibrarySearchOpen = false;
+            ActiveLibrarySearchText = string.Empty;
             return true;
         }
         if (_selectedTabIndex != 0) { SelectTab(0); return true; }
@@ -1104,7 +1184,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         catch (Exception ex) { WidevineDiagnostic = $"Widevine check failed ({ex.GetType().Name})."; }
     }
 
-    public bool IsSyncing { get => _isSyncing; private set { if (_isSyncing == value) return; _isSyncing = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanSync)); } }
+    public bool IsSyncing { get => _isSyncing; private set { if (_isSyncing == value) return; _isSyncing = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanSync)); OnPropertyChanged(nameof(CanSyncActiveSource)); } }
     public bool CanSync => _syncService is not null && !IsSyncing;
     public bool HasSyncStatus => !string.IsNullOrWhiteSpace(_syncStatus);
     public string SyncStatus { get => _syncStatus; private set { if (_syncStatus == value) return; _syncStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSyncStatus)); ScheduleStatusClear(value, isSync: true); } }
@@ -2369,6 +2449,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasAudibleBooks));
         OnPropertyChanged(nameof(HasNoAudibleBooks));
         OnPropertyChanged(nameof(AudibleLibraryEmptyMessage));
+        RefreshTelegramBooks(source);
     }
 
     private void RefreshRecentlyPlayedBooks()

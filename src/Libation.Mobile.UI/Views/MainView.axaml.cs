@@ -1611,8 +1611,20 @@ public partial class MainView : UserControl
     {
         if (sender is not Button { DataContext: Audiobook book }) return;
         _viewModel.OpenBookDetails(book.Id);
-        await _viewModel.LoadProviderBookDetailsAsync(book.Id);
+        if (AudiobookIds.IsAudible(book.Id))
+            await _viewModel.LoadProviderBookDetailsAsync(book.Id);
     }
+
+    private void ToggleLibrarySearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _viewModel.ToggleLibrarySearch();
+        if (_viewModel.IsLibrarySearchOpen && this.FindControl<TextBox>("LibrarySearchBox") is { } box)
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => box.Focus());
+    }
+
+    private void LibrarySourceAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(0);
+    private void LibrarySourceTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(1);
+    private void ConnectTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectTab(2);
 
     private async void DownloadAudibleBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
