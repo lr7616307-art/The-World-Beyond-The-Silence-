@@ -171,4 +171,18 @@ public sealed class SyncCoordinatorTests
         var result = await new LocalMediaReconciler(lib, _ => throw new IOException("store unreadable")).RunAsync();
         Assert.Equal(1, result.Linked);
     }
+
+    [Fact]
+    public async Task Reconciler_OnlyTouchesTheRequestedSource()
+    {
+        var lib = new Library();
+        lib.Books["loc1"] = Local("loc1", "Dune", "Frank Herbert");
+        lib.Books["telegram:7:1"] = Card("telegram:7:1", "Dune", "Frank Herbert");
+        lib.Books["torrent:" + new string('a', 40)] = new Audiobook("torrent:" + new string('a', 40), "Dune", "Frank Herbert", "", "", "Torrent");
+
+        var result = await new LocalMediaReconciler(lib).RunAsync(default, [AudiobookSource.Torrent]);
+        Assert.Equal(1, result.Linked);
+        Assert.Null(lib.Books["telegram:7:1"].AudioFilePath);
+        Assert.NotNull(lib.Books["torrent:" + new string('a', 40)].AudioFilePath);
+    }
 }

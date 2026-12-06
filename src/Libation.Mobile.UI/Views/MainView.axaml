@@ -355,18 +355,18 @@
               <TextBlock Grid.Column="0" Text="LIBRARY" FontSize="28" FontWeight="Bold" LetterSpacing="2" VerticalAlignment="Center"/>
               <Button Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="0" Width="44" Height="44"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                      ToolTip.Tip="Sync" Click="SyncLibraryClicked" IsEnabled="{Binding CanSyncActiveSource}">
+                <Path Width="22" Height="22" Stretch="Uniform"
+                      Data="M 3,12 A 9,9 0,0,1 18.5,5.5 M 19,2 L 19,6.5 L 14.5,6.5 M 21,12 A 9,9 0,0,1 5.5,18.5 M 5,22 L 5,17.5 L 9.5,17.5"
+                      Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Button>
+              <Button Grid.Column="2" Background="Transparent" BorderThickness="0" Padding="0" Width="44" Height="44"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                       ToolTip.Tip="Search this tab" Click="ToggleLibrarySearchClicked">
                 <Path Width="22" Height="22" Stretch="Uniform" Data="M 18,10 A 8,8 0,1,1 2,10 A 8,8 0,1,1 18,10 M 15.7,15.7 L 22,22"
                       Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round"/>
               </Button>
-              <Button Grid.Column="2" Background="Transparent" BorderThickness="0" Padding="0" Width="44" Height="44"
-                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                      ToolTip.Tip="Sync" Click="SyncLibraryClicked" IsEnabled="{Binding CanSyncActiveSource}">
-                <TextBlock Text="⟳" FontSize="26" Foreground="#B9A5E8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Button>
             </Grid>
-            <TextBlock Text="{Binding LibrarySyncSummaryText}" IsVisible="{Binding HasLibrarySyncSummary}"
-                       FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
             <Grid ColumnDefinitions="*,*,*">
               <Button Grid.Column="0" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center" Padding="0,8" Click="LibrarySourceAudibleClicked">

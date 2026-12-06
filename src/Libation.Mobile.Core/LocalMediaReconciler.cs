@@ -13,7 +13,8 @@ public sealed class LocalMediaReconciler(
 {
     public const string ReviewNote = "Several books on this device look like this one: ";
 
-    public async Task<ReconcileResult> RunAsync(CancellationToken cancellationToken = default)
+    /// <param name="only">Restrict to these sources (a tab's own Sync); null means Telegram and torrent cards.</param>
+    public async Task<ReconcileResult> RunAsync(CancellationToken cancellationToken = default, IReadOnlyCollection<AudiobookSource>? only = null)
     {
         var books = await library.GetBooksAsync(cancellationToken);
         var withAudio = books.Where(HasAudio).ToList();
@@ -30,7 +31,8 @@ public sealed class LocalMediaReconciler(
         }
 
         int linked = 0, review = 0;
-        foreach (var card in books.Where(b => b.Source is AudiobookSource.Telegram or AudiobookSource.Torrent
+        foreach (var card in books.Where(b => (only is null ? b.Source is AudiobookSource.Telegram or AudiobookSource.Torrent : only.Contains(b.Source))
+                     && b.Source is AudiobookSource.Telegram or AudiobookSource.Torrent
                      && !HasAudio(b) && b.Status != TelegramCatalogueBuilder.ReviewStatus))
         {
             cancellationToken.ThrowIfCancellationRequested();

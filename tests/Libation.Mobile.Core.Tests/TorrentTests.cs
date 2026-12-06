@@ -140,7 +140,7 @@ public sealed class TorrentTests : IDisposable
     public async Task Transport_NotEnoughSpace_Fails()
     {
         var engine = new FakeEngine([new("big.mp3", 50_000_000)]);
-        await Assert.ThrowsAsync<IOException>(() => Transport(StoreWithEntry(), engine, free: 1000).FetchAsync(QueueItem(), new Capture()));
+        await Assert.ThrowsAsync<TorrentException>(() => Transport(StoreWithEntry(), engine, free: 1000).FetchAsync(QueueItem(), new Capture()));
     }
 
     [Fact]

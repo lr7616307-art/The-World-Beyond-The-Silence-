@@ -270,6 +270,8 @@ public sealed class DownloadQueueWorker
                     await transferProgress.FlushAsync();
                 // Provider/network exceptions can include signed media URLs or query tokens.
                 // Persist only a stable, user-safe category; never store raw exception text.
+                DiagnosticLog.Write($"worker failed book={item.AudiobookId} {exception.GetType().Name}"
+                    + (exception is TorrentException or TelegramDownloadException ? ": " + exception.Message : string.Empty));
                 await _queue.UpdateStatusAsync(
                     item.AudiobookId, DownloadStatus.Failed,
                     GetSafeFailureMessage(exception),
@@ -435,6 +437,8 @@ public sealed class DownloadQueueWorker
     private static string GetSafeFailureMessage(Exception exception) => exception switch
     {
         DownloadFailureException => exception.Message,
+        // Messages of our own source transports are written for the user and never carry URLs or tokens.
+        TorrentException or TelegramDownloadException => exception.Message,
         HttpRequestException => "The download request failed. Check your connection and retry.",
         InvalidDataException => "The downloaded audio failed validation.",
         UnauthorizedAccessException => "The app cannot write to the selected download location.",

@@ -47,11 +47,12 @@ public sealed class TorrentDownloadTransport(
             var isArchive = indexes.Any(i => ArchiveRules.IsArchive(files[i].Path));
             var needed = (long)(chosenBytes * (isArchive ? 2.6 : 1.1)) + ReserveBytes;
             if (_freeSpace(stagingRoot) is { } free && needed > free + AlreadyDownloaded(downloadDirectory))
-                throw new IOException("There is not enough free storage to download this torrent. Free up space and retry.");
+                throw new TorrentException("There is not enough free storage to download this torrent. Free up space and retry.");
             return indexes;
         }, new InlineProgress(p =>
         {
-            if (p.GettingMetadata) Report(0, null, DownloadStages.Resolving);
+            if (p.GettingMetadata)
+                Report(0, null, p.Peers > 0 ? $"Getting torrent details ({p.Peers} peers)" : "Looking for peers");
             else Report(p.BytesDownloaded, p.TotalBytes, DownloadStages.Downloading,
                 p.TotalBytes > 0 ? Math.Min(100, p.BytesDownloaded * 100.0 / p.TotalBytes) : null);
         }), cancellationToken);
@@ -70,9 +71,16 @@ public sealed class TorrentDownloadTransport(
         if (downloaded.Count == 0 || downloaded.Any(p => !File.Exists(p)))
             throw new TorrentException("The torrent finished but some files are missing. Please retry.");
 
-        return await StagedBook.FinalizeAsync(directory, downloaded, extraction, deleteArchivesAfterImport(),
-            Path.Combine(stagingRoot, "kept-archives"),
-            stage => Report(chosenBytes, chosenBytes, stage, stage == DownloadStages.Extracting ? 0 : null), cancellationToken);
+        try
+        {
+            return await StagedBook.FinalizeAsync(directory, downloaded, extraction, deleteArchivesAfterImport(),
+                Path.Combine(stagingRoot, "kept-archives"),
+                stage => Report(chosenBytes, chosenBytes, stage, stage == DownloadStages.Extracting ? 0 : null), cancellationToken);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException && ex is not TorrentException)
+        {
+            throw new TorrentException(ex.Message, ex);
+        }
     }
 
     private static long AlreadyDownloaded(string directory)

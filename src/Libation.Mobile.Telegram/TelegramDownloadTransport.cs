@@ -38,7 +38,7 @@ public sealed class TelegramDownloadTransport(
         var total = book.TotalBytes;
         var needed = (long)(total * (book.IsArchive ? 2.6 : 1.1)) + ReserveBytes;
         if (_freeSpace(stagingRoot) is { } free && needed > free + AlreadyDownloaded(directory))
-            throw new IOException("There is not enough free storage to download this book. Free up space and retry.");
+            throw new TelegramDownloadException("There is not enough free storage to download this book. Free up space and retry.");
 
         // ---- download ----
         var downloadDirectory = Path.Combine(directory, "dl");
@@ -85,9 +85,17 @@ public sealed class TelegramDownloadTransport(
         }
 
         // ---- archive extraction and final layout (shared with the torrent transport) ----
-        return await StagedBook.FinalizeAsync(directory, downloaded, extraction, deleteArchivesAfterImport(),
-            Path.Combine(stagingRoot, "kept-archives"),
-            stage => Report(done, total, stage, stage == DownloadStages.Extracting ? 0 : null), cancellationToken);
+        try
+        {
+            return await StagedBook.FinalizeAsync(directory, downloaded, extraction, deleteArchivesAfterImport(),
+                Path.Combine(stagingRoot, "kept-archives"),
+                stage => Report(done, total, stage, stage == DownloadStages.Extracting ? 0 : null), cancellationToken);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException && ex is not TelegramDownloadException)
+        {
+            // Archive and layout problems have clear messages; show them instead of a generic failure.
+            throw new TelegramDownloadException(ex.Message, ex);
+        }
     }
 
     private async Task<TelegramBook> FindBookAsync(string id, CancellationToken token)

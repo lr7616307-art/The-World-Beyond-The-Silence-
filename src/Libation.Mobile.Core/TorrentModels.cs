@@ -64,7 +64,7 @@ public sealed class JsonTorrentStore(string filePath) : ITorrentStore
 /// <summary>Name, hash and file list of a torrent once its metadata is known.</summary>
 public sealed record TorrentMetadata(string InfoHash, string Name, IReadOnlyList<TorrentFileInfo> Files);
 
-public sealed record TorrentProgress(long BytesDownloaded, long TotalBytes, bool GettingMetadata);
+public sealed record TorrentProgress(long BytesDownloaded, long TotalBytes, bool GettingMetadata, int Peers = 0);
 
 /// <summary>The BitTorrent client. The real one (MonoTorrent) is in Libation.Mobile.Torrent.</summary>
 public interface ITorrentEngine

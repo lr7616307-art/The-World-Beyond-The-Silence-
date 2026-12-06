@@ -7,13 +7,17 @@ using TorrentException = Libation.Mobile.Core.TorrentException;
 namespace Libation.Mobile.Torrent;
 
 /// <summary>
-/// MonoTorrent-backed engine. One short-lived client per download: metadata (magnets), selected files only,
+/// MonoTorrent-backed engine. One client per download: metadata (magnets), selected files only,
 /// fast-resume data kept in <paramref name="cacheDirectory"/> so a killed app continues, and everything stopped
 /// the moment the chosen files are complete (no seeding).
+/// Torrents can be slow, so waiting is open-ended while anyone is sharing. It only gives up when the swarm looks
+/// dead: no peers found for <paramref name="deadAfter"/> while looking for details, or no progress and no peers
+/// for <paramref name="stalledAfter"/> while downloading.
 /// </summary>
-public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? metadataTimeout = null) : ITorrentEngine
+public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter = null, TimeSpan? stalledAfter = null) : ITorrentEngine
 {
-    private readonly TimeSpan _metadataTimeout = metadataTimeout ?? TimeSpan.FromMinutes(3);
+    private readonly TimeSpan _deadAfter = deadAfter ?? TimeSpan.FromMinutes(15);
+    private readonly TimeSpan _stalledAfter = stalledAfter ?? TimeSpan.FromMinutes(30);
 
     public async Task<TorrentMetadata> ReadTorrentFileAsync(string torrentFilePath, CancellationToken cancellationToken = default)
     {
@@ -31,6 +35,7 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? metadataT
         IProgress<TorrentProgress> progress,
         CancellationToken cancellationToken = default)
     {
+        var tag = entry.InfoHash.Length >= 8 ? entry.InfoHash[..8] : entry.InfoHash;
         Directory.CreateDirectory(cacheDirectory);
         Directory.CreateDirectory(saveDirectory);
         var settings = new EngineSettingsBuilder { CacheDirectory = cacheDirectory }.ToSettings();
@@ -46,37 +51,66 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? metadataT
 
         try
         {
+            DiagnosticLog.Write($"torrent {tag} start");
             progress.Report(new TorrentProgress(0, 0, GettingMetadata: !manager.HasMetadata));
             await manager.StartAsync();
-            if (!manager.HasMetadata)
+
+            // ---- details (magnet links need peers to send them) ----
+            var lastAlive = DateTime.UtcNow;
+            var lastLog = DateTime.MinValue;
+            while (!manager.HasMetadata)
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(_metadataTimeout);
-                try { await manager.WaitForMetadataAsync(timeout.Token); }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                cancellationToken.ThrowIfCancellationRequested();
+                ThrowIfFailed(manager);
+                var peers = manager.OpenConnections;
+                var known = manager.Peers.Available;
+                var now = DateTime.UtcNow;
+                if (peers > 0 || known > 0) lastAlive = now;
+                progress.Report(new TorrentProgress(0, 0, true, peers));
+                if (now - lastLog > TimeSpan.FromSeconds(30))
                 {
-                    throw new TorrentException("Could not get the torrent details. It may have no active peers; try again later.");
+                    lastLog = now;
+                    DiagnosticLog.Write($"torrent {tag} details: connected={peers} known={known} state={manager.State}");
                 }
+                if (now - lastAlive > _deadAfter)
+                    throw new TorrentException($"No one is sharing this torrent right now (no peers found for {(int)_deadAfter.TotalMinutes} minutes). It looks dead. Try another link, or try again later.");
+                await Task.Delay(2000, cancellationToken);
             }
 
             var files = manager.Files;
             var infos = files.Select(f => new TorrentFileInfo(f.Path, f.Length)).ToList();
             var chosen = select(infos).ToHashSet();
+            DiagnosticLog.Write($"torrent {tag} details ok: files={files.Count} chosen={chosen.Count}");
             for (var i = 0; i < files.Count; i++)
                 if (!chosen.Contains(i)) await manager.SetFilePriorityAsync(files[i], Priority.DoNotDownload);
             var chosenBytes = chosen.Sum(i => files[i].Length);
 
+            // ---- download (may take hours; only a dead swarm ends it) ----
+            long lastBytes = -1;
+            var lastMoved = DateTime.UtcNow;
+            lastLog = DateTime.MinValue;
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (manager.State == TorrentState.Error)
-                    throw new TorrentException(manager.Error?.Exception?.Message ?? "The torrent failed.");
-                var percent = manager.PartialProgress;
-                progress.Report(new TorrentProgress((long)(chosenBytes * Math.Min(100.0, percent) / 100.0), chosenBytes, false));
+                ThrowIfFailed(manager);
+                var percent = Math.Min(100.0, manager.PartialProgress);
+                var bytes = (long)(chosenBytes * percent / 100.0);
+                var peers = manager.OpenConnections;
+                var now = DateTime.UtcNow;
+                if (bytes > lastBytes) { lastBytes = bytes; lastMoved = now; }
+                progress.Report(new TorrentProgress(bytes, chosenBytes, false, peers));
                 if (percent >= 100.0) break;
+                if (now - lastLog > TimeSpan.FromSeconds(60))
+                {
+                    lastLog = now;
+                    DiagnosticLog.Write($"torrent {tag} downloading: {percent:0.0}% connected={peers} state={manager.State}");
+                }
+                if (peers == 0 && now - lastMoved > _stalledAfter)
+                    throw new TorrentException($"The download stalled: no progress and no peers for {(int)_stalledAfter.TotalMinutes} minutes. Retry later; what is already downloaded is kept.");
                 await Task.Delay(1000, cancellationToken);
             }
 
+            DiagnosticLog.Write($"torrent {tag} finished");
             var paths = chosen.OrderBy(i => i).Select(i => Path.GetRelativePath(saveDirectory, files[i].FullPath)).ToList();
             var metadata = new TorrentMetadata(manager.InfoHashes.V1OrV2.ToHex().ToLowerInvariant(), manager.Name, infos);
             return new TorrentDownloadResult(metadata, paths);
@@ -87,5 +121,12 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? metadataT
             try { await manager.StopAsync().WaitAsync(TimeSpan.FromSeconds(10)); } catch (Exception) { }
             try { await engine.RemoveAsync(manager).WaitAsync(TimeSpan.FromSeconds(10)); } catch (Exception) { }
         }
+    }
+
+    private static void ThrowIfFailed(TorrentManager manager)
+    {
+        if (manager.State != TorrentState.Error) return;
+        var reason = manager.Error?.Exception?.Message ?? manager.Error?.Reason.ToString() ?? "unknown error";
+        throw new TorrentException("The torrent engine reported an error: " + reason);
     }
 }

@@ -120,7 +120,7 @@ public sealed class TelegramDownloadTests : IDisposable
         }
         var t = new TelegramDownloadTransport(new Store(File_(30, "Empty.zip", size: Zip(null!).Length, mime: "application/zip")), new FakeFiles(Zip),
             Path.Combine(_root, "s2"), () => true, freeSpace: _ => null);
-        await Assert.ThrowsAsync<InvalidDataException>(() => t.FetchAsync(Item(30), new Capture()));
+        await Assert.ThrowsAsync<TelegramDownloadException>(() => t.FetchAsync(Item(30), new Capture()));
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public sealed class TelegramDownloadTests : IDisposable
     public async Task NotEnoughSpace_FailsBeforeDownloading()
     {
         var files = new FakeFiles();
-        await Assert.ThrowsAsync<IOException>(() =>
+        await Assert.ThrowsAsync<TelegramDownloadException>(() =>
             Transport(new Store(File_(5, "A.mp3", size: 50_000_000)), files, free: 1_000).FetchAsync(Item(5), new Capture()));
         Assert.Empty(files.Downloaded);
     }
@@ -201,6 +201,36 @@ public sealed class TelegramDownloadTests : IDisposable
         Assert.True(await worker.ProcessNextAsync(preferredAudiobookId: "telegram:7:1"));
         Assert.Equal(["001 - a.mp3", "002 - b.mp3", "010 - c.mp3"], handler.Files.Select(Path.GetFileName));
         Assert.Equal(DownloadStatus.Completed, (await queue.GetItemsAsync()).Single().Status);
+    }
+
+    [Fact]
+    public async Task Worker_ShowsTheTransportsOwnFailureMessage()
+    {
+        var queue = new JsonDownloadQueue(Path.Combine(_root, "q2.json"));
+        await queue.EnqueueAsync("telegram:7:1");
+        var worker = new DownloadQueueWorker(queue, new AudioFileDownloader(new HttpClient()), new NoSource(), new MultiHandler(),
+            directFetcher: null, quality: null, transports: [new FailingTransport()]);
+        await worker.ProcessNextAsync(preferredAudiobookId: "telegram:7:1");
+        var item = (await queue.GetItemsAsync()).Single();
+        Assert.Equal(DownloadStatus.Failed, item.Status);
+        Assert.Equal("Nobody is sharing this.", item.ErrorMessage);
+    }
+
+    [Fact]
+    public void TelegramErrors_UnknownFailureNamesItsType_KnownOnesStayFriendly()
+    {
+        var unknown = TelegramErrorMessages.Describe(new InvalidOperationException("weird thing"));
+        Assert.Contains("InvalidOperationException", unknown);
+        Assert.Contains("weird thing", unknown);
+        Assert.Equal(TelegramErrorMessages.Describe("PHONE_NUMBER_INVALID"),
+            TelegramErrorMessages.Describe(new IOException("PHONE_NUMBER_INVALID")));
+    }
+
+    private sealed class FailingTransport : IDownloadTransport
+    {
+        public bool CanHandle(DownloadQueueItem item) => true;
+        public Task<string> FetchAsync(DownloadQueueItem item, IProgress<DownloadQueueProgress> p, CancellationToken c = default)
+            => throw new TorrentException("Nobody is sharing this.");
     }
 
     private sealed class MultiHandler : IAudioDownloadCompletionHandler, IMultiFileDownloadCompletionHandler

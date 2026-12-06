@@ -57,6 +57,11 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     {
         _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
         _keys = keys;
+        // WTelegram's own progress and error lines go to the diagnostics log (never the phone number or code).
+        WTelegram.Helpers.Log = (level, text) =>
+        {
+            if (level >= 2) DiagnosticLog.Write($"wtelegram[{level}] " + System.Text.RegularExpressions.Regex.Replace(text ?? string.Empty, @"\d{7,}", "#"));
+        };
     }
 
     public bool IsConfigured => _keys is not null;
@@ -94,8 +99,9 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            DiagnosticLog.Write("telegram login failed: " + ex);
             DisposeClient();
-            return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: TelegramErrorMessages.Describe(ex.Message));
+            return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: TelegramErrorMessages.Describe(ex));
         }
         finally { _gate.Release(); }
     }
@@ -122,7 +128,8 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // A wrong code or password is retryable; other failures restart the login.
-            var message = TelegramErrorMessages.Describe(ex.Message);
+            DiagnosticLog.Write("telegram code/password step failed: " + ex.GetType().Name + ": " + ex.Message);
+            var message = TelegramErrorMessages.Describe(ex);
             var retryable = ex.Message.Contains("CODE_INVALID", StringComparison.OrdinalIgnoreCase)
                 || ex.Message.Contains("PASSWORD_HASH_INVALID", StringComparison.OrdinalIgnoreCase);
             if (retryable) return new TelegramAccountState(expected, Message: message);
@@ -203,6 +210,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            DiagnosticLog.Write("telegram connect failed: " + ex.GetType().Name + ": " + ex.Message);
             return null;
         }
         finally { _gate.Release(); }

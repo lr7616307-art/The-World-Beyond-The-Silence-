@@ -456,6 +456,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
         OnPropertyChanged(nameof(HasNoTorrentBooks));
         OnPropertyChanged(nameof(TorrentLibraryEmptyMessage));
+        OnPropertyChanged(nameof(CanSyncActiveSource));
     }
     // ---- Telegram account ----
     private readonly ITelegramAccountService? _telegramAccount;
@@ -533,7 +534,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (_telegramAccount is null) return;
         try
         {
-            ApplyTelegramState(await _telegramAccount.GetStateAsync(cancellationToken));
+            ApplyTelegramState(await Task.Run(() => _telegramAccount.GetStateAsync(cancellationToken), cancellationToken));
             if (_telegramCatalogue is not null)
             {
                 _telegramSelectedCount = await _telegramCatalogue.SelectedCountAsync(cancellationToken);
@@ -614,6 +615,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var progress = new Progress<TelegramScanProgress>(p => TelegramScanStatus = p.Note
                 ?? $"Scanning {p.ChatTitle} ({p.ChatsDone + 1} of {p.ChatsTotal}): {p.MessagesScanned:N0} messages read, {p.BooksFound} books found.");
             var result = await Task.Run(() => _telegramCatalogue.ScanAsync(progress, cancellationToken), cancellationToken);
+            try { await CreateReconciler().RunAsync(cancellationToken, [AudiobookSource.Telegram]); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { /* matching is a bonus; the scan itself succeeded */ }
             await ReloadAsync(cancellationToken);
             TelegramScanStatus = result.Message ?? (result.Incomplete
                 ? $"Found {result.BooksFound} books so far. Scan again to continue."
@@ -638,64 +641,47 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    // ---- One Sync for every source ----
-    private bool _isSyncingAllSources;
-    private string _librarySyncSummary = string.Empty;
-    public bool HasLibrarySyncSummary => !string.IsNullOrWhiteSpace(_librarySyncSummary);
-    public string LibrarySyncSummaryText { get => _librarySyncSummary; private set { if (_librarySyncSummary == value) return; _librarySyncSummary = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasLibrarySyncSummary)); } }
+    // ---- Per-source sync: each tab's Sync icon only touches its own source ----
+    private bool _isTorrentChecking;
 
-    /// <summary>Runs Audible, Telegram and the local-media matching one after another; one failing never affects the others.</summary>
-    public async Task<LibrarySyncSummary> SyncAllSourcesAsync(CancellationToken cancellationToken = default)
+    private LocalMediaReconciler CreateReconciler() => new(_repository, async token =>
     {
-        if (_isSyncingAllSources) return new LibrarySyncSummary([]);
-        _isSyncingAllSources = true;
+        var sets = new Dictionary<string, SourceFileSet>();
+        if (_telegramCatalogue is not null)
+            foreach (var (id, set) in await _telegramCatalogue.GetFileSetsAsync(token)) sets[id] = set;
+        if (_torrentLibrary is not null)
+            foreach (var (id, set) in await _torrentLibrary.GetFileSetsAsync(token)) sets[id] = set;
+        return sets;
+    });
+
+    /// <summary>Torrent tab sync: reuse audio already on this device for torrent cards that match it clearly.</summary>
+    public async Task SyncTorrentsAsync(CancellationToken cancellationToken = default)
+    {
+        if (!CanSyncTorrents) return;
+        _isTorrentChecking = true;
         OnPropertyChanged(nameof(CanSyncActiveSource));
         try
         {
-            LibrarySyncSummaryText = "Syncing…";
-            var reconciler = new LocalMediaReconciler(_repository, async token =>
-            {
-                var sets = new Dictionary<string, SourceFileSet>();
-                if (_telegramCatalogue is not null)
-                    foreach (var (id, set) in await _telegramCatalogue.GetFileSetsAsync(token)) sets[id] = set;
-                if (_torrentLibrary is not null)
-                    foreach (var (id, set) in await _torrentLibrary.GetFileSetsAsync(token)) sets[id] = set;
-                return sets;
-            });
-            var jobs = new ISourceSyncJob[]
-            {
-                new SourceSyncJob("Audible", async token =>
-                {
-                    if (!CanSync) return new SourceSyncOutcome(true, string.Empty, Skipped: true);
-                    var before = LastSuccessfulSync;
-                    await SyncLibraryAsync(token);
-                    var ok = LastSuccessfulSync != before;
-                    return new SourceSyncOutcome(ok, string.IsNullOrWhiteSpace(SyncStatus) ? (ok ? "library updated" : "nothing changed") : SyncStatus);
-                }),
-                new SourceSyncJob("Telegram", ScanTelegramCoreAsync),
-                new SourceSyncJob("Local files", async token =>
-                {
-                    var result = await reconciler.RunAsync(token);
-                    if (result.Linked == 0 && result.NeedsReview == 0) return new SourceSyncOutcome(true, string.Empty, Skipped: true);
-                    await ReloadAsync(token);
-                    return new SourceSyncOutcome(true, $"{result.Linked} matched to files already on this device"
-                        + (result.NeedsReview > 0 ? $", {result.NeedsReview} need review" : ""));
-                })
-            };
-            var summary = await new LibrarySyncCoordinator().RunAsync(jobs, cancellationToken);
-            LibrarySyncSummaryText = summary.Text;
-            return summary;
+            var result = await CreateReconciler().RunAsync(cancellationToken, [AudiobookSource.Torrent]);
+            await ReloadAsync(cancellationToken);
+            TorrentStatus = result.Linked == 0 && result.NeedsReview == 0
+                ? "Checked. No torrent matches a book already on this device."
+                : $"{result.Linked} matched to files already on this device" + (result.NeedsReview > 0 ? $", {result.NeedsReview} need review." : ".");
         }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { TorrentStatus = "Could not check: " + ex.Message; }
         finally
         {
-            _isSyncingAllSources = false;
+            _isTorrentChecking = false;
             OnPropertyChanged(nameof(CanSyncActiveSource));
         }
     }
 
+    public bool CanSyncTorrents => _torrentLibrary is not null && !_isTorrentChecking && TorrentBooks.Count > 0;
+
     public bool HasNoTelegramBooks => TelegramBooks.Count == 0;
-    /// <summary>The one Sync icon works on every source at once, whichever tab is showing.</summary>
-    public bool CanSyncActiveSource => !_isSyncingAllSources && (CanSync || CanScanTelegram);
+    /// <summary>Each tab has its own Sync: Audible metadata, the Telegram scan, or the torrent file check.</summary>
+    public bool CanSyncActiveSource => IsAudibleSourceSelected ? CanSync : IsTelegramSourceSelected ? CanScanTelegram : CanSyncTorrents;
     public string TelegramLibraryEmptyMessage => !string.IsNullOrWhiteSpace(_telegramSearchText)
         ? "No Telegram books match your search."
         : IsTelegramSignedIn

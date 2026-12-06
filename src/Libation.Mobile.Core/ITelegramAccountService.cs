@@ -38,6 +38,26 @@ public interface ITelegramAccountService
 /// <summary>Turns Telegram's raw error codes into short messages a user can act on. No I/O.</summary>
 public static class TelegramErrorMessages
 {
+    private const string Fallback = "Telegram sign-in failed. Please try again.";
+
+    /// <summary>Like <see cref="Describe(string?)"/>, but an unknown failure names its type and message so it can be reported.</summary>
+    public static string Describe(Exception exception)
+    {
+        var text = Describe(exception.Message);
+        if (text != Fallback) return text;
+        var root = exception;
+        while (root.InnerException is { } inner) root = inner;
+        var detail = $"{exception.GetType().Name}: {Trim(exception.Message)}"
+            + (ReferenceEquals(root, exception) ? string.Empty : $" / {root.GetType().Name}: {Trim(root.Message)}");
+        return $"Telegram sign-in failed ({detail}). Please try again.";
+    }
+
+    private static string Trim(string? value)
+    {
+        var text = (value ?? string.Empty).ReplaceLineEndings(" ").Trim();
+        return text.Length <= 140 ? text : text[..140] + "…";
+    }
+
     public static string Describe(string? raw)
     {
         var text = raw ?? string.Empty;
@@ -65,7 +85,7 @@ public static class TelegramErrorMessages
             || text.Contains("connect", StringComparison.OrdinalIgnoreCase)
             || text.Contains("timed out", StringComparison.OrdinalIgnoreCase))
             return "Could not reach Telegram. Check your connection and try again.";
-        return "Telegram sign-in failed. Please try again.";
+        return Fallback;
     }
 
     private static string FormatWait(int seconds)
