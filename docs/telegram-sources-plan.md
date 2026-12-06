@@ -81,5 +81,9 @@ Done when: failure of one source never removes another source's data (tests).
 ### Part K — Regression and release
 Full tests, ARMv7/ARM64 builds, device checklist (Android 10 + newer), docs update, memory/notes update. Merge to `main` only on user approval.
 
+## 2.1 Status (2026-12-07)
+Parts A–J are implemented on `claude/telegram-audiobook-bay` and pass CI (712 tests, ARMv7 + ARM64 builds). Part K: see
+`docs/multi-source-device-checklist.md`. Nothing is device-verified; `main` is untouched until the user approves a merge.
+
 ## 3. Order and dependencies
 A → B → C → D → (E, F in parallel) → G → H → I → J → K. A–D are source-agnostic and safe to ship alone.
