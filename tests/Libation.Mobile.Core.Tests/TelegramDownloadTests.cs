@@ -37,7 +37,6 @@ public sealed class TelegramDownloadTests : IDisposable
             if (FailOn == item.MessageId) { FailOn = null; await destination.WriteAsync(new byte[10], c); throw new TelegramDownloadException("boom"); }
             Downloaded.Add(item.MessageId);
             var data = content?.Invoke(item) ?? new byte[item.SizeBytes];
-            if (data.Length > 0) data[0] = 1;
             await destination.WriteAsync(data, c);
             bytes.Report(data.Length);
         }
@@ -82,7 +81,7 @@ public sealed class TelegramDownloadTests : IDisposable
     [Fact]
     public async Task Archive_IsExtracted_JunkDropped_AndArchiveDeletedOrKept()
     {
-        byte[] Zip(TelegramMediaItem _)
+        static byte[] Zip(TelegramMediaItem _)
         {
             using var ms = new MemoryStream();
             using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
@@ -100,7 +99,7 @@ public sealed class TelegramDownloadTests : IDisposable
             var sub = Path.Combine(_root, deleteArchives ? "a" : "b");
             Directory.CreateDirectory(sub);
             var transport = new TelegramDownloadTransport(
-                new Store(File_(20, "Book.zip", size: 1, mime: "application/zip")), new FakeFiles(Zip),
+                new Store(File_(20, "Book.zip", size: Zip(null!).Length, mime: "application/zip")), new FakeFiles(Zip),
                 Path.Combine(sub, "staging"), () => deleteArchives, freeSpace: _ => null);
             var path = await transport.FetchAsync(Item(20), new Capture());
             Assert.True(Directory.Exists(path));
@@ -113,13 +112,13 @@ public sealed class TelegramDownloadTests : IDisposable
     [Fact]
     public async Task ArchiveWithoutAudio_FailsClearly()
     {
-        byte[] Zip(TelegramMediaItem _)
+        static byte[] Zip(TelegramMediaItem _)
         {
             using var ms = new MemoryStream();
             using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true)) { using var s = zip.CreateEntry("readme.nfo").Open(); s.Write(new byte[5]); }
             return ms.ToArray();
         }
-        var t = new TelegramDownloadTransport(new Store(File_(30, "Empty.zip", size: 1, mime: "application/zip")), new FakeFiles(Zip),
+        var t = new TelegramDownloadTransport(new Store(File_(30, "Empty.zip", size: Zip(null!).Length, mime: "application/zip")), new FakeFiles(Zip),
             Path.Combine(_root, "s2"), () => true, freeSpace: _ => null);
         await Assert.ThrowsAsync<InvalidDataException>(() => t.FetchAsync(Item(30), new Capture()));
     }
