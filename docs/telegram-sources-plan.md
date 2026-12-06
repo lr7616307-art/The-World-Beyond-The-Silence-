@@ -10,6 +10,12 @@ CI is the only compiler; run `gh workflow run android.yml --ref claude/telegram-
 - OUT (proposed): an Audiobook Bay site scraper/login connector. Its catalogue is overwhelmingly unlicensed copies; the assistant will not build it. A neutral "Add magnet link / .torrent file" import (user supplies the link) covers legitimate torrents (public-domain, LibriVox, own files).
 - Telegram: only the user's own account and chats they selected; protected (no-forward/no-save) media is never downloaded.
 
+## 0.1 Decisions confirmed by the user (2026-12-06)
+1. Scope: Telegram + shared infrastructure + generic magnet/.torrent import. No Audiobook Bay site connector.
+2. Telegram api_id / api_hash: entered by the user in Telegram Settings, stored encrypted (`AndroidSecretStore`); nothing in the repo or CI secrets. The Connect button stays disabled until both are filled.
+3. First scan of a selected chat: ALL available history. Must therefore be paged (e.g. 100 messages per request), resumable via a per-chat checkpoint, cancellable, with visible progress ("chat X: 4,200 messages checked"), flood-wait aware, and must never block the UI thread.
+4. Defaults accepted: download only on Download tap; "Needs review" for uncertain groups; separate cards per source with shared local audio; search icon searches active tab; stop seeding after download; delete archives after successful import.
+
 ## 1. Conflicts with existing logic found in the code (must be solved, not ignored)
 | # | Existing behaviour | Conflict | Resolution |
 |---|---|---|---|
@@ -53,7 +59,7 @@ Do: Library header "LIBRARY"; equal tabs Audible | Telegram (| Torrent); Sync an
 Done when: Audible tab identical in behaviour; empty Telegram tab shows "Connect Telegram".
 
 ### Part F — Telegram account
-New project `Libation.Mobile.Telegram` (WTelegramClient, pinned). api_id/api_hash supplied at build time via CI secrets (never committed). Phone → code → optional 2FA. Session stored encrypted with `AndroidSecretStore`. Connect/disconnect independent of Audible.
+New project `Libation.Mobile.Telegram` (WTelegramClient, pinned). api_id/api_hash entered by the user in Telegram Settings (see 0.1). Phone → code → optional 2FA. Session stored encrypted with `AndroidSecretStore`. Connect/disconnect independent of Audible.
 Done when: login/logout/restart works on device (cannot be proven by CI).
 
 ### Part G — Telegram chat selection + catalogue
