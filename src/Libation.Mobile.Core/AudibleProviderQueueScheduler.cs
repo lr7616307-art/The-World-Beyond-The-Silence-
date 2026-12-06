@@ -16,7 +16,7 @@ public static class AudibleProviderQueueScheduler
         return items
             .Where(item =>
                 item.Status == DownloadStatus.Queued &&
-                item.AudiobookId.StartsWith("provider:", StringComparison.Ordinal) &&
+                AudiobookIds.IsAudible(item.AudiobookId) &&
                 !string.Equals(item.AudiobookId, excludedAudiobookId, StringComparison.Ordinal))
             .OrderBy(item => item.AddedAtUtc)
             .ThenBy(item => item.AudiobookId, StringComparer.Ordinal)

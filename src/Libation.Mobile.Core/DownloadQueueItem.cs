@@ -65,7 +65,7 @@ public sealed record DownloadQueueItem(
 
     [JsonIgnore]
     public bool CanToggleAudibleDownload =>
-        AudiobookId.StartsWith("provider:", StringComparison.Ordinal) &&
+        AudiobookIds.IsAudible(AudiobookId) &&
         Status is DownloadStatus.Queued or DownloadStatus.Downloading or DownloadStatus.Paused;
 
     [JsonIgnore]

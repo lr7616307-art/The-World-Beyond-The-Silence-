@@ -68,7 +68,7 @@ public sealed class JsonDownloadQueue : IDownloadQueue
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayTitle);
-        const string providerPrefix = "provider:";
+        const string providerPrefix = AudiobookIds.AudiblePrefix;
         if (!audiobookId.StartsWith(providerPrefix, StringComparison.Ordinal) ||
             audiobookId.Length != providerPrefix.Length + 10 ||
             audiobookId.AsSpan(providerPrefix.Length).ToString().Any(character => !char.IsAsciiLetterOrDigit(character)))

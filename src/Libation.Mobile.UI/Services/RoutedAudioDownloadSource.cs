@@ -23,10 +23,10 @@ public sealed class RoutedAudioDownloadSource : IAuthorizedAudioDownloadSource
         string audiobookId,
         CancellationToken cancellationToken = default)
     {
-        if (!audiobookId.StartsWith("provider:", StringComparison.Ordinal))
+        if (!AudiobookIds.IsAudible(audiobookId))
             return _ordinarySource.ResolveAsync(audiobookId, cancellationToken);
 
-        return ResolveAudibleAsync(audiobookId["provider:".Length..], cancellationToken);
+        return ResolveAudibleAsync(audiobookId[AudiobookIds.AudiblePrefix.Length..], cancellationToken);
     }
 
     public Task<AuthorizedAudioDownload> ResolveAsync(
@@ -34,10 +34,10 @@ public sealed class RoutedAudioDownloadSource : IAuthorizedAudioDownloadSource
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
-        if (!item.AudiobookId.StartsWith("provider:", StringComparison.Ordinal))
+        if (!AudiobookIds.IsAudible(item.AudiobookId))
             return _ordinarySource.ResolveAsync(item, cancellationToken);
 
-        return ResolveAudibleAsync(item.AudiobookId["provider:".Length..], cancellationToken);
+        return ResolveAudibleAsync(item.AudiobookId[AudiobookIds.AudiblePrefix.Length..], cancellationToken);
     }
 
     private async Task<AuthorizedAudioDownload> ResolveAudibleAsync(

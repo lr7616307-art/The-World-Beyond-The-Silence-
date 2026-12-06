@@ -1532,7 +1532,7 @@ public partial class MainView : UserControl
 
         var candidates = _viewModel.AudibleBooks
             .Where(book => book.IsWidevineOfflineAvailable
-                && book.Id.StartsWith("provider:", StringComparison.Ordinal))
+                && AudiobookIds.IsAudible(book.Id))
             .ToArray();
         if (candidates.Length == 0)
             return;
@@ -1548,7 +1548,7 @@ public partial class MainView : UserControl
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var asin = book.Id["provider:".Length..];
+                var asin = book.Id[AudiobookIds.AudiblePrefix.Length..];
                 var hasLicense = await coordinator.HasOfflineLicenseAsync(asin, cancellationToken);
                 var hasCompleteMedia = hasLicense
                     && await coordinator.HasOfflineMediaAsync(asin, cancellationToken);
@@ -1624,7 +1624,7 @@ public partial class MainView : UserControl
 
     private async Task DownloadOrPlayAudibleBookAsync(Audiobook book)
     {
-        if (!book.Id.StartsWith("provider:", StringComparison.Ordinal))
+        if (!AudiobookIds.IsAudible(book.Id))
             return;
 
         // Only genuinely unprotected local audio may enter the ordinary player.
@@ -1651,7 +1651,7 @@ public partial class MainView : UserControl
     {
         try
         {
-            var audiobookId = "provider:" + asin;
+            var audiobookId = AudiobookIds.AudiblePrefix + asin;
             await _viewModel.MarkWidevineOfflineAvailableAsync(audiobookId);
             await _viewModel.RefreshDownloadQueueAsync();
             await _viewModel.RefreshAudiobookStateAsync(audiobookId);
@@ -1671,8 +1671,8 @@ public partial class MainView : UserControl
 
     private async Task DownloadProtectedAudibleBackupAsync(Audiobook book)
     {
-        var asin = book.Id.StartsWith("provider:", StringComparison.Ordinal)
-            ? book.Id["provider:".Length..]
+        var asin = AudiobookIds.IsAudible(book.Id)
+            ? book.Id[AudiobookIds.AudiblePrefix.Length..]
             : string.Empty;
         if (string.IsNullOrWhiteSpace(asin) || _downloadQueue is null)
         {
@@ -2625,7 +2625,7 @@ public partial class MainView : UserControl
     {
         if (sender is Button { DataContext: DownloadQueueItem item } && item.Status == DownloadStatus.Failed)
         {
-            if (item.AudiobookId.StartsWith("provider:", StringComparison.Ordinal))
+            if (AudiobookIds.IsAudible(item.AudiobookId))
             {
                 await _viewModel.EnqueueAudibleDownloadAsync(
                     item.AudiobookId, item.DisplayTitle ?? "Audible audiobook");
@@ -2649,7 +2649,7 @@ public partial class MainView : UserControl
     private async void QueueAudibleDownloadActionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: DownloadQueueItem item } ||
-            !item.AudiobookId.StartsWith("provider:", StringComparison.Ordinal) ||
+            !AudiobookIds.IsAudible(item.AudiobookId) ||
             _downloadQueue is null)
             return;
 

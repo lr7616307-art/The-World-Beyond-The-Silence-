@@ -114,7 +114,11 @@ public sealed record Audiobook(
 
     /// <summary>Provider catalogue entries are metadata-only in VØRATH; protected Audible audio is not downloaded here.</summary>
     [JsonIgnore]
-    public bool IsProviderCatalogueEntry => Id.StartsWith("provider:", StringComparison.Ordinal);
+    public bool IsProviderCatalogueEntry => AudiobookIds.IsAudible(Id);
+
+    /// <summary>Origin of this entry, derived from the id (see <see cref="AudiobookIds"/>).</summary>
+    [JsonIgnore]
+    public AudiobookSource Source => AudiobookIds.SourceOf(Id);
 
     [JsonIgnore]
     public bool HasPlayableAudio => !string.IsNullOrWhiteSpace(AudioFilePath);

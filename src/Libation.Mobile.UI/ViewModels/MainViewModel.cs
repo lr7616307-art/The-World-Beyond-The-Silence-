@@ -536,7 +536,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public async Task LoadProviderBookDetailsAsync(string audiobookId, CancellationToken cancellationToken = default)
     {
-        if (!audiobookId.StartsWith("provider:", StringComparison.Ordinal))
+        if (!AudiobookIds.IsAudible(audiobookId))
             return;
 
         await _providerDetailsGate.WaitAsync(cancellationToken);
@@ -557,7 +557,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             }
 
             DetailMetadataStatus = "Loading chapter and file-size details from Audible…";
-            var providerId = audiobookId["provider:".Length..];
+            var providerId = audiobookId[AudiobookIds.AudiblePrefix.Length..];
             var metadata = await _audiobookDetailsProvider.GetDetailsAsync(providerId, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (metadata is null)
@@ -708,7 +708,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public void OpenBookMenu(string audiobookId)
     {
         _menuBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId &&
-            (!book.Id.StartsWith("provider:", StringComparison.Ordinal) || book.HasPlayableAudio));
+            (!AudiobookIds.IsAudible(book.Id) || book.HasPlayableAudio));
         _isBookMenuVisible = _menuBook is not null;
         OnPropertyChanged(nameof(MenuBook)); OnPropertyChanged(nameof(MenuCanScan));
         OnPropertyChanged(nameof(IsMenuBookOwned));
@@ -1256,7 +1256,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public void CycleCatalogueFilter() { _catalogueFilterIndex = (_catalogueFilterIndex + 1) % 3; OnPropertyChanged(nameof(FilterLabel)); ApplyFilter(_allBooks); }
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
     public bool IsQueueEmpty => QueueItems.Count == 0;
-    public bool HasPendingDownloadItems => QueueItems.Any(x => x.Status == DownloadStatus.Queued && !x.AudiobookId.StartsWith("provider:", StringComparison.Ordinal));
+    public bool HasPendingDownloadItems => QueueItems.Any(x => x.Status == DownloadStatus.Queued && !AudiobookIds.IsAudible(x.AudiobookId));
     public string QueueCountLabel => $"Download queue ({QueueItems.Count})";
     public string QueueSummaryLabel
     {
@@ -1349,7 +1349,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             var providers = all.Where(b => b.IsProviderCatalogueEntry && string.IsNullOrWhiteSpace(b.AudioFilePath)).ToList();
             if (providers.Count == 0) return;
             var changed = false;
-            foreach (var local in all.Where(b => !b.IsProviderCatalogueEntry && !string.IsNullOrWhiteSpace(b.AudioFilePath)).ToArray())
+            foreach (var local in all.Where(b => b.Source == AudiobookSource.Local && !string.IsNullOrWhiteSpace(b.AudioFilePath)).ToArray())
             {
                 var candidates = providers
                     .Select(p => (Book: p, Score: AudibleCatalogLookup.TitleScore(local.Title, p.Title)))
@@ -1402,7 +1402,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         try
         {
             var books = (await _repository.GetBooksAsync(cancellationToken))
-                .Where(b => !string.IsNullOrEmpty(b.AudioFilePath) && b.FileSizeBytes > 0)
+                .Where(b => b.Source is AudiobookSource.Local or AudiobookSource.Audible
+                    && !string.IsNullOrEmpty(b.AudioFilePath) && b.FileSizeBytes > 0)
                 .ToList();
             var removed = new HashSet<string>();
             foreach (var group in books.GroupBy(b => b.FileSizeBytes).Where(g => g.Count() > 1))
@@ -1981,7 +1982,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         try
         {
-            if (audiobookId.StartsWith("provider:", StringComparison.Ordinal))
+            if (AudiobookIds.IsAudible(audiobookId))
             {
                 var providerTitle = _allBooks.FirstOrDefault(book => book.Id == audiobookId)?.Title
                     ?? "Audible audiobook";
@@ -1993,7 +1994,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             }
             await ReloadQueueAsync(cancellationToken);
             ErrorMessage = string.Empty;
-            DownloadSettingsStatus = audiobookId.StartsWith("provider:", StringComparison.Ordinal)
+            DownloadSettingsStatus = AudiobookIds.IsAudible(audiobookId)
                 ? "Added to the Audible download queue. VØRATH will request an Audible-issued offline licence and save the granted file to your selected folder."
                 : "Added to the download queue.";
         }
@@ -2007,7 +2008,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(audiobookId) ||
-            !audiobookId.StartsWith("provider:", StringComparison.Ordinal) ||
+            !AudiobookIds.IsAudible(audiobookId) ||
             string.IsNullOrWhiteSpace(displayTitle))
             return;
 
@@ -2327,7 +2328,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         var query = AudibleSearchText.Trim();
         var books = source
-            .Where(book => book.Id.StartsWith("provider:", StringComparison.Ordinal))
+            .Where(book => AudiobookIds.IsAudible(book.Id))
             .Where(book => string.IsNullOrWhiteSpace(query)
                 || book.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || book.Author.Contains(query, StringComparison.OrdinalIgnoreCase))
@@ -2341,7 +2342,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (searchChanged || _audibleShown < AudiblePageSize) _audibleShown = AudiblePageSize;
         FillAudibleBooks();
         var downloaded = source
-            .Where(book => book.Id.StartsWith("provider:", StringComparison.Ordinal)
+            .Where(book => AudiobookIds.IsAudible(book.Id)
                 && !string.IsNullOrWhiteSpace(book.AudioFilePath)
                 // A book that is still being saved belongs to the queue card only, never to both lists.
                 && !_activeQueueIds.Contains(book.Id))

@@ -41,7 +41,7 @@ public sealed class LibrarySyncService
                 string.IsNullOrWhiteSpace(item.Title) || string.IsNullOrWhiteSpace(item.Author))
                 throw new InvalidDataException("The provider returned an audiobook with missing required metadata.");
 
-            var id = "provider:" + item.ProviderId.Trim();
+            var id = AudiobookIds.AudiblePrefix + item.ProviderId.Trim();
             if (!ids.Add(id)) throw new InvalidDataException("The provider returned duplicate audiobook IDs.");
             mapped.Add(new Audiobook(id, item.Title.Trim(), item.Author.Trim(), item.Narrator?.Trim() ?? string.Empty,
                 item.Length?.Trim() ?? string.Empty, "Library")
@@ -58,7 +58,7 @@ public sealed class LibrarySyncService
         cancellationToken.ThrowIfCancellationRequested();
         var existing = await _repository.GetBooksAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        var existingProviderBooks = existing.Where(book => book.Id.StartsWith("provider:", StringComparison.Ordinal))
+        var existingProviderBooks = existing.Where(book => AudiobookIds.IsAudible(book.Id))
             .ToDictionary(book => book.Id, StringComparer.Ordinal);
 
         var mergedProviderBooks = mapped.Select(remoteBook =>
@@ -113,7 +113,7 @@ public sealed class LibrarySyncService
             }
         }
 
-        var manual = existing.Where(book => !book.Id.StartsWith("provider:", StringComparison.Ordinal)
+        var manual = existing.Where(book => !AudiobookIds.IsAudible(book.Id)
             && book.Status != "Library" && book.Status != "Demo");
         var merged = manual.Concat(mergedProviderBooks).ToArray();
         cancellationToken.ThrowIfCancellationRequested();
