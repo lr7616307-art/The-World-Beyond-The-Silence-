@@ -20,10 +20,11 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         foreach (var (id, chat) in dialogs.chats)
         {
             if (!chat.IsActive) continue;
-            var kind = chat is Channel { broadcast: true } ? "Channel" : "Group";
+            var kind = chat is Channel ch0 && ch0.flags.HasFlag(Channel.Flags.broadcast) ? "Channel" : "Group";
             result.Add(new TelegramChatInfo(id, chat.Title ?? $"Chat {id}", kind));
             _peers[id] = chat.ToInputPeer();
-            _chatProtected[id] = chat is Channel { noforwards: true } or Chat { noforwards: true };
+            _chatProtected[id] = (chat is Channel ch1 && ch1.flags.HasFlag(Channel.Flags.noforwards))
+                || (chat is Chat ch2 && ch2.flags.HasFlag(Chat.Flags.noforwards));
         }
         return result.OrderBy(c => c.Title, StringComparer.OrdinalIgnoreCase).ToList();
     }
