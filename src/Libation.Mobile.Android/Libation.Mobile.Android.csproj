@@ -34,6 +34,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Libation.Mobile.UI\Libation.Mobile.UI.csproj" />
     <ProjectReference Include="..\Libation.Mobile.Audible\Libation.Mobile.Audible.csproj" />
+    <ProjectReference Include="..\Libation.Mobile.Archives\Libation.Mobile.Archives.csproj" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Libation.Mobile.Rust\Libation.Mobile.Rust.csproj" />
