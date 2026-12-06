@@ -411,7 +411,11 @@ public partial class MainView : UserControl
         var playbackSessionGeneration = System.Threading.Interlocked.Increment(ref _playbackSessionGeneration);
         try
         {
-            _localAudioPlayer.Play(book.AudioFilePath, _viewModel.GetResumePositionMilliseconds(book.Id), book.Title);
+            var resumeAt = _viewModel.GetResumePositionMilliseconds(book.Id);
+            if (book.IsMultiTrack)
+                _localAudioPlayer.PlayTracks(book.Tracks, resumeAt, book.Title);
+            else
+                _localAudioPlayer.Play(book.AudioFilePath, resumeAt, book.Title);
             _localAudioPlayer.SetArtwork(book.CoverImagePath);
             _playingAudiobookId = book.Id;
             _viewModel.SetNowPlayingBook(book.Id);

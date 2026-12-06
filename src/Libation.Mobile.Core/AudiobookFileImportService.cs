@@ -14,7 +14,17 @@ public sealed record AudiobookImportResult(
     string Description,
     long FileSizeBytes,
     string? CoverImagePath,
-    IReadOnlyList<AudiobookChapter> Chapters);
+    IReadOnlyList<AudiobookChapter> Chapters)
+{
+    /// <summary>Ordered files when the book is made of several; empty for a single file.</summary>
+    public IReadOnlyList<AudioTrack> Tracks { get; init; } = Array.Empty<AudioTrack>();
+
+    /// <summary>Duration read from the file, 0 when unknown.</summary>
+    public long DurationMilliseconds { get; init; }
+}
+
+/// <summary>One file of a multi-file book offered to the importer.</summary>
+public sealed record AudioTrackSource(string FileName, string Reference, Stream Source);
 
 /// <summary>
 /// Imports a selected audiobook as one item and reads only metadata actually
@@ -125,6 +135,46 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
         }, cancellationToken);
     }
 
+    /// <summary>
+    /// Registers several files (a folder of MP3 parts, say) as ONE book. Files are put in natural
+    /// name order, metadata comes from the first file, each file becomes a chapter unless the
+    /// first file already carries its own markers and there is only that file's worth of chapters.
+    /// A single file is imported exactly as before (no Tracks).
+    /// </summary>
+    public async Task<AudiobookImportResult> ImportTracksReferenceAsync(
+        string audiobookId,
+        IReadOnlyList<AudioTrackSource> files,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        if (files.Count == 0) throw new ArgumentException("At least one file is required.", nameof(files));
+        var ordered = AudioTrackTimeline.NaturalOrder(files, f => f.FileName);
+        if (ordered.Count == 1)
+            return await ImportReferenceAsync(audiobookId, ordered[0].FileName, ordered[0].Reference, ordered[0].Source, cancellationToken);
+
+        var tracks = new List<AudioTrack>(ordered.Count);
+        AudiobookImportResult? first = null;
+        long totalSize = 0;
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var file = ordered[i];
+            var result = await ImportReferenceAsync(audiobookId, file.FileName, file.Reference, file.Source, cancellationToken);
+            first ??= result;
+            totalSize += result.FileSizeBytes;
+            tracks.Add(new AudioTrack(file.Reference, result.DurationMilliseconds, Path.GetFileNameWithoutExtension(file.FileName)));
+        }
+        var total = AudioTrackTimeline.TotalDuration(tracks);
+        return first! with
+        {
+            AudioFilePath = tracks[0].Path,
+            FileSizeBytes = totalSize,
+            Length = total > 0 ? FormatDuration(total) : string.Empty,
+            Chapters = AudioTrackTimeline.ChaptersFromTracks(tracks),
+            Tracks = tracks
+        };
+    }
+
     private static string MimeFor(string fileName) => Path.GetExtension(fileName).ToLowerInvariant() switch
     {
         ".mp3" => "audio/mpeg",
@@ -168,7 +218,10 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
             .ToArray();
 
         var coverPath = SaveEmbeddedCover(id, track.EmbeddedPictures.FirstOrDefault()?.PictureData);
-        return new AudiobookImportResult(audioPath, title, author, narrator, length, description, fileSizeBytes, coverPath, chapters);
+        return new AudiobookImportResult(audioPath, title, author, narrator, length, description, fileSizeBytes, coverPath, chapters)
+        {
+            DurationMilliseconds = durationMs
+        };
     }
 
     private string? SaveEmbeddedCover(string id, byte[]? bytes)

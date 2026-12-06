@@ -81,7 +81,16 @@ public sealed record Audiobook(
     /// <summary>Absolute path to an imported, app-managed local audio file, if present.</summary>
     public string? AudioFilePath { get; init; }
 
-    /// <summary>Last known playback position in milliseconds for resuming local audio.</summary>
+    /// <summary>
+    /// Ordered audio files when the book is made of several. Empty for ordinary single-file books,
+    /// which keep using <see cref="AudioFilePath"/> only. For multi-track books AudioFilePath is the first track.
+    /// </summary>
+    public IReadOnlyList<AudioTrack> Tracks { get; init; } = Array.Empty<AudioTrack>();
+
+    [JsonIgnore]
+    public bool IsMultiTrack => Tracks.Count > 1;
+
+    /// <summary>Last known playback position in milliseconds for resuming local audio. For multi-track books this is the position on the whole-book timeline.</summary>
     public long PlaybackPositionMilliseconds { get; init; }
 
     /// <summary>UTC ticks of the last time this book was played; 0 when unknown (older data).</summary>

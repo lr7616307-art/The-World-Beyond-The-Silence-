@@ -33,6 +33,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public const string ActionCancelSleepTimer = "org.libationmobile.app.action.CANCEL_SLEEP_TIMER";
     public const string ActionSetArtwork = "org.libationmobile.app.action.SET_ARTWORK";
     public const string ExtraFilePath = "file_path";
+    public const string ExtraTrackPaths = "track_paths";
+    public const string ExtraTrackDurations = "track_durations";
     public const string ExtraManifestUri = "widevine_manifest_uri";
     public const string ExtraOfflineKeySetId = "widevine_offline_key_set_id";
     public const string ExtraWidevineAccountId = "widevine_account_id";
@@ -54,6 +56,12 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private IExoPlayer? _player;
     private string _title = "Audiobook";
     private string? _currentFilePath;
+    // Multi-file books: ordered paths and declared durations. Empty for ordinary single-file playback.
+    private string[] _trackPaths = [];
+    private long[] _trackDurations = [];
+    private IReadOnlyList<Libation.Mobile.Core.AudioTrack> Timeline => _trackPaths.Length < 2 ? [] :
+        _trackPaths.Select((path, i) => new Libation.Mobile.Core.AudioTrack(path, i < _trackDurations.Length ? _trackDurations[i] : 0)).ToArray();
+    private bool IsMultiTrack => _trackPaths.Length > 1;
     private bool _isWidevinePlayback;
     private bool _completionPublished;
     private int _lastStartId;
@@ -205,8 +213,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                 case ActionSeek:
                     if (_player is not null)
                     {
-                        var target = Math.Clamp(intent.GetLongExtra(ExtraPosition, 0), 0, int.MaxValue);
-                        _player.SeekTo((int)target);
+                        SeekToBookPosition(Math.Max(0, intent.GetLongExtra(ExtraPosition, 0)));
                         SavePlaybackSnapshot();
                     }
                     break;
@@ -268,6 +275,18 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private void StartPlayback(Intent intent)
     {
         var path = intent.GetStringExtra(ExtraFilePath);
+        var trackPaths = intent.GetStringArrayExtra(ExtraTrackPaths);
+        if (trackPaths is { Length: > 1 })
+        {
+            foreach (var trackPath in trackPaths)
+                if (!Libation.Mobile.Core.AudioPath.Exists(trackPath))
+                    throw new FileNotFoundException("An audiobook audio file was not found.", trackPath);
+            path = trackPaths[0];
+        }
+        else
+        {
+            trackPaths = null;
+        }
         if (!Libation.Mobile.Core.AudioPath.Exists(path))
             throw new FileNotFoundException("Audiobook audio file was not found.", path);
 
@@ -279,6 +298,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         WidevinePlaybackRecoveryStore.Clear(this);
         _widevineAsin = null;
         _currentFilePath = path;
+        _trackPaths = trackPaths ?? [];
+        _trackDurations = trackPaths is null ? [] : (intent.GetLongArrayExtra(ExtraTrackDurations) ?? []);
         _isWidevinePlayback = false;
         _completionPublished = false;
         _chapterPositions = [];
@@ -293,12 +314,19 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
         _player = new ExoPlayerBuilder(this).Build();
         _player.AddListener(this);
-        var mediaUri = Libation.Mobile.Core.AudioPath.IsReference(path)
-            ? global::Android.Net.Uri.Parse(path)!
-            : global::Android.Net.Uri.FromFile(new Java.IO.File(path))!;
-        _player.SetMediaItem(MediaItem.FromUri(mediaUri));
         var position = Math.Max(0L, intent.GetLongExtra(ExtraPosition, 0));
-        if (position > 0) _player.SeekTo(position);
+        if (IsMultiTrack)
+        {
+            var items = new global::Android.Runtime.JavaList<MediaItem>();
+            foreach (var trackPath in _trackPaths) items.Add(MediaItem.FromUri(ToUri(trackPath)));
+            var (startIndex, startOffset) = Libation.Mobile.Core.AudioTrackTimeline.Locate(Timeline, position);
+            _player.SetMediaItems(items, startIndex, startOffset);
+        }
+        else
+        {
+            _player.SetMediaItem(MediaItem.FromUri(ToUri(path)));
+            if (position > 0) _player.SeekTo(position);
+        }
         _player.Prepare();
         var speed = intent.GetFloatExtra(ExtraSpeed, 1f);
         if (!float.IsNaN(speed) && !float.IsInfinity(speed))
@@ -313,6 +341,27 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         PublishPlaybackState();
     }
 
+
+    private static global::Android.Net.Uri ToUri(string path)
+        => Libation.Mobile.Core.AudioPath.IsReference(path)
+            ? global::Android.Net.Uri.Parse(path)!
+            : global::Android.Net.Uri.FromFile(new Java.IO.File(path))!;
+
+    /// <summary>Seeks on the whole-book timeline, switching track when the book has several files.</summary>
+    private void SeekToBookPosition(long positionMilliseconds)
+    {
+        if (_player is null) return;
+        positionMilliseconds = Math.Max(0, positionMilliseconds);
+        if (IsMultiTrack)
+        {
+            var (index, offset) = Libation.Mobile.Core.AudioTrackTimeline.Locate(Timeline, positionMilliseconds);
+            _player.SeekTo(index, offset);
+        }
+        else
+        {
+            _player.SeekTo(positionMilliseconds);
+        }
+    }
 
     private void StartWidevineDashPlayback(Intent intent)
     {
@@ -349,6 +398,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             _title = "Audible audiobook";
         PlaybackRecoveryStore.Clear(this);
         _currentFilePath = null; // Protected media is never represented as a clear local file.
+        _trackPaths = [];
+        _trackDurations = [];
         _widevineAsin = asin;
         _isWidevinePlayback = true;
         _chapterPositions = [];
@@ -521,7 +572,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     {
         var snapshot = PlaybackRecoveryStore.Load(this);
         if (snapshot is null) return;
-        if (!Libation.Mobile.Core.AudioPath.Exists(snapshot.FilePath))
+        if (!Libation.Mobile.Core.AudioPath.Exists(snapshot.FilePath) ||
+            snapshot.TrackPaths?.Any(p => !Libation.Mobile.Core.AudioPath.Exists(p)) == true)
         {
             PlaybackRecoveryStore.Clear(this);
             return;
@@ -529,6 +581,11 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
         var intent = new Intent(this, typeof(AndroidLocalAudioPlaybackService));
         intent.PutExtra(ExtraFilePath, snapshot.FilePath);
+        if (snapshot.TrackPaths is { Length: > 1 })
+        {
+            intent.PutExtra(ExtraTrackPaths, snapshot.TrackPaths);
+            intent.PutExtra(ExtraTrackDurations, snapshot.TrackDurations ?? []);
+        }
         intent.PutExtra(ExtraTitle, snapshot.Title);
         intent.PutExtra(ExtraArtworkPath, snapshot.CoverImagePath);
         intent.PutExtra(ExtraPosition, snapshot.PositionMilliseconds);
@@ -605,7 +662,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             if (!string.IsNullOrWhiteSpace(_currentFilePath))
             {
                 PlaybackRecoveryStore.Save(this, new PlaybackRecoverySnapshot(
-                    _currentFilePath, _title, ReadPosition(), ReadDuration(), _playbackSpeed, _player.IsPlaying, _coverImagePath));
+                    _currentFilePath, _title, ReadPosition(), ReadDuration(), _playbackSpeed, _player.IsPlaying, _coverImagePath,
+                    IsMultiTrack ? _trackPaths : null, IsMultiTrack ? _trackDurations : null));
             }
         }
         catch (Exception) { /* A checkpoint must never interrupt audio playback. */ }
@@ -633,7 +691,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         var targetIndex = forward
             ? Math.Min(chapters.Length - 1, current + 1)
             : Math.Max(0, current - (current >= 0 && position - chapters[current] > 5_000 ? 0 : 1));
-        if (targetIndex >= 0) _player.SeekTo(chapters[targetIndex]);
+        if (targetIndex >= 0) SeekToBookPosition(chapters[targetIndex]);
         SavePlaybackSnapshot();
         UpdateNotification();
     }
@@ -645,11 +703,11 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private void SeekBy(long offsetMilliseconds)
     {
         if (_player is null) return;
-        var current = Math.Max(0L, _player.CurrentPosition);
+        var current = ReadPosition();
         var target = Math.Max(0L, current + offsetMilliseconds);
-        var duration = _player.Duration;
+        var duration = ReadDuration();
         if (duration > 0) target = Math.Min(target, duration);
-        _player.SeekTo((int)Math.Min(target, int.MaxValue));
+        SeekToBookPosition(target);
     }
 
     private void CreateNotificationChannel()
@@ -840,13 +898,30 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     private long ReadPosition()
     {
-        try { return _player is null ? 0 : Math.Max(0, _player.CurrentPosition); }
+        try
+        {
+            if (_player is null) return 0;
+            var position = Math.Max(0, _player.CurrentPosition);
+            return IsMultiTrack
+                ? Libation.Mobile.Core.AudioTrackTimeline.ToBookPosition(Timeline, _player.CurrentMediaItemIndex, position)
+                : position;
+        }
         catch (Exception) { return 0; }
     }
 
     private long ReadDuration()
     {
-        try { return _player is null ? 0 : Math.Max(0, _player.Duration); }
+        try
+        {
+            if (_player is null) return 0;
+            var current = Math.Max(0, _player.Duration);
+            if (!IsMultiTrack) return current;
+            // Use declared lengths; if the current file has none yet, use what the decoder reports.
+            var timeline = Timeline;
+            var index = Math.Clamp(_player.CurrentMediaItemIndex, 0, timeline.Count - 1);
+            var total = Libation.Mobile.Core.AudioTrackTimeline.TotalDuration(timeline);
+            return timeline[index].SafeDuration == 0 ? total + current : total;
+        }
         catch (Exception) { return 0; }
     }
 
@@ -858,6 +933,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _player.Dispose();
         _player = null;
         _currentFilePath = null;
+        _trackPaths = [];
+        _trackDurations = [];
     }
 
     private void StopPlayback(bool clearRecovery = true)

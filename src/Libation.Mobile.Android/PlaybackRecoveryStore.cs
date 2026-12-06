@@ -2,7 +2,8 @@ namespace Libation.Mobile.Android;
 
 internal sealed record PlaybackRecoverySnapshot(
     string FilePath, string Title, long PositionMilliseconds, long DurationMilliseconds,
-    float PlaybackSpeed, bool WasPlaying, string? CoverImagePath = null);
+    float PlaybackSpeed, bool WasPlaying, string? CoverImagePath = null,
+    string[]? TrackPaths = null, long[]? TrackDurations = null);
 
 /// <summary>Small durable checkpoint stored in app-private Android preferences.</summary>
 internal static class PlaybackRecoveryStore
@@ -15,6 +16,9 @@ internal static class PlaybackRecoveryStore
     private const string SpeedKey = "speed";
     private const string WasPlayingKey = "was_playing";
     private const string CoverImagePathKey = "cover_image_path";
+    private const string TrackPathsKey = "track_paths";
+    private const string TrackDurationsKey = "track_durations";
+    private const char Separator = '\u001f';
 
     public static PlaybackRecoverySnapshot? Load(global::Android.Content.Context context)
     {
@@ -28,7 +32,8 @@ internal static class PlaybackRecoveryStore
             Math.Max(0, preferences?.GetLong(PositionKey, 0) ?? 0),
             Math.Max(0, preferences?.GetLong(DurationKey, 0) ?? 0),
             Math.Clamp(speed, 0.5f, 3f), preferences?.GetBoolean(WasPlayingKey, false) ?? false,
-            preferences?.GetString(CoverImagePathKey, null));
+            preferences?.GetString(CoverImagePathKey, null),
+            ReadTrackPaths(preferences), ReadTrackDurations(preferences));
     }
 
     public static void Save(global::Android.Content.Context context, PlaybackRecoverySnapshot snapshot)
@@ -41,9 +46,28 @@ internal static class PlaybackRecoveryStore
         editor?.PutFloat(SpeedKey, Math.Clamp(snapshot.PlaybackSpeed, 0.5f, 3f));
         editor?.PutBoolean(WasPlayingKey, snapshot.WasPlaying);
         editor?.PutString(CoverImagePathKey, snapshot.CoverImagePath);
+        var multi = snapshot.TrackPaths is { Length: > 1 };
+        editor?.PutString(TrackPathsKey, multi ? string.Join(Separator, snapshot.TrackPaths!) : null);
+        editor?.PutString(TrackDurationsKey, multi && snapshot.TrackDurations is not null
+            ? string.Join(Separator, snapshot.TrackDurations) : null);
         // Apply persists asynchronously so the five-second checkpoint never blocks
         // the main looper or causes audible playback stutter.
         editor?.Apply();
+    }
+
+    private static string[]? ReadTrackPaths(global::Android.Content.ISharedPreferences? preferences)
+    {
+        var raw = preferences?.GetString(TrackPathsKey, null);
+        if (string.IsNullOrEmpty(raw)) return null;
+        var parts = raw.Split(Separator);
+        return parts.Length > 1 ? parts : null;
+    }
+
+    private static long[]? ReadTrackDurations(global::Android.Content.ISharedPreferences? preferences)
+    {
+        var raw = preferences?.GetString(TrackDurationsKey, null);
+        if (string.IsNullOrEmpty(raw)) return null;
+        return raw.Split(Separator).Select(x => long.TryParse(x, out var v) ? Math.Max(0, v) : 0).ToArray();
     }
 
     public static void Clear(global::Android.Content.Context context)

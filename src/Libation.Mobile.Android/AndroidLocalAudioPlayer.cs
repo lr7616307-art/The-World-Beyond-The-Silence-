@@ -100,6 +100,24 @@ public sealed class AndroidLocalAudioPlayer : ILocalAudioPlayer, ILocalAudioPlay
         StartService(intent, foreground: true);
     }
 
+    public void PlayTracks(IReadOnlyList<AudioTrack> tracks, long startPositionMilliseconds = 0, string? title = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(tracks);
+        if (tracks.Count == 0) throw new ArgumentException("At least one track is required.", nameof(tracks));
+        if (tracks.Count == 1) { Play(tracks[0].Path, startPositionMilliseconds, title); return; }
+        foreach (var track in tracks)
+            if (!Libation.Mobile.Core.AudioPath.Exists(track.Path))
+                throw new FileNotFoundException("An imported audiobook audio file was not found.", track.Path);
+        var intent = CreateIntent(AndroidLocalAudioPlaybackService.ActionPlay);
+        intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraFilePath, tracks[0].Path);
+        intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraTrackPaths, tracks.Select(t => t.Path).ToArray());
+        intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraTrackDurations, tracks.Select(t => t.SafeDuration).ToArray());
+        if (!string.IsNullOrWhiteSpace(title)) intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraTitle, title);
+        intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraPosition, Math.Max(0, startPositionMilliseconds));
+        StartService(intent, foreground: true);
+    }
+
     /// <summary>
     /// Starts protected Audible DASH playback through Media3 using a persisted
     /// Android Widevine offline key-set identifier. The identifier is passed

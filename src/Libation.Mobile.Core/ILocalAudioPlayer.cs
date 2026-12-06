@@ -9,6 +9,12 @@ public interface ILocalAudioPlayer : IDisposable
     long DurationMilliseconds { get; }
     float PlaybackSpeed { get; }
     void Play(string filePath, long startPositionMilliseconds = 0, string? title = null);
+    /// <summary>Plays several files as one continuous book; positions are on the whole-book timeline.</summary>
+    void PlayTracks(IReadOnlyList<AudioTrack> tracks, long startPositionMilliseconds = 0, string? title = null)
+    {
+        if (tracks.Count == 0) throw new ArgumentException("At least one track is required.", nameof(tracks));
+        Play(tracks[0].Path, startPositionMilliseconds, title);
+    }
     void Pause();
     void Resume();
     void Seek(long positionMilliseconds);
