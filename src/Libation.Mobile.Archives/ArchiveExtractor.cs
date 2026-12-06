@@ -72,8 +72,8 @@ public static class ArchiveExtractor
         var nested = new List<string>();
         try
         {
-            using var stream = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using var reader = ReaderFactory.Open(stream);
+            using var stream = new System.IO.FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var reader = ReaderFactory.OpenReader(stream);
             while (reader.MoveToNextEntry())
             {
                 token.ThrowIfCancellationRequested();
@@ -95,7 +95,7 @@ public static class ArchiveExtractor
                 target = UniquePath(target);
                 created.Add(target);
                 using (var source = reader.OpenEntryStream())
-                using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var output = new System.IO.FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     CopyLimited(source, output, options, state, token);
 
                 if (isNestedArchive) nested.Add(target); else state.Files.Add(target);
