@@ -344,7 +344,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (_audibleSearchText == value) return;
             _audibleSearchText = value;
             OnPropertyChanged();
-            _audibleSearchDebounce = DebounceSearch(_audibleSearchDebounce, () => RefreshAudibleBooks(_allBooks));
+            RefreshAudibleBooks(_allBooks);
         }
     }
     public bool IsHomeNavigationSelected => _selectedTabIndex == 0;
@@ -1173,31 +1173,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
             if (_searchText == value) return;
             _searchText = value;
             OnPropertyChanged();
-            _searchDebounce = DebounceSearch(_searchDebounce, () => ApplyFilter(_allBooks, refreshLocal: false));
+            ApplyFilter(_allBooks, refreshLocal: false);
         }
-    }
-
-    private CancellationTokenSource? _searchDebounce;
-    private CancellationTokenSource? _audibleSearchDebounce;
-
-    /// <summary>Runs the filter once typing has paused, so each keystroke stays instant.</summary>
-    private static CancellationTokenSource DebounceSearch(CancellationTokenSource? previous, Action apply)
-    {
-        previous?.Cancel();
-        var cts = new CancellationTokenSource();
-        _ = RunDebouncedAsync(cts, apply);
-        return cts;
-    }
-
-    private static async Task RunDebouncedAsync(CancellationTokenSource cts, Action apply)
-    {
-        try
-        {
-            await Task.Delay(300, cts.Token);
-            apply();
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception) { }
     }
 
     public string NewTitle { get => _newTitle; set => SetField(ref _newTitle, value); }
