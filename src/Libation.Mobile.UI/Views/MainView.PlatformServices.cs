@@ -89,6 +89,9 @@ public partial class MainView
     /// <summary>Builds the Telegram download transport from (catalogue store, staging folder, delete-archives setting).</summary>
     public static Func<ITelegramCatalogueStore, string, Func<bool>, IDownloadTransport?>? PlatformTelegramTransportFactory { get; set; }
 
+    /// <summary>Builds the torrent services from (library, data folder, delete-archives setting); null where torrents are unsupported.</summary>
+    public static Func<ILibraryRepository, string, Func<bool>, TorrentServices?>? PlatformTorrentFactory { get; set; }
+
     /// <summary>Creates the platform audio player before the shared view is shown.</summary>
     public static Func<ILocalAudioPlayer>? PlatformLocalAudioPlayerFactory { get; set; }
 

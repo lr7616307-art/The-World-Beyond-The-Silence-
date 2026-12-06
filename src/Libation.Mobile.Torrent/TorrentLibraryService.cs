@@ -1,0 +1,87 @@
+using Libation.Mobile.Core;
+
+namespace Libation.Mobile.Torrent;
+
+/// <summary>Adds magnet links / .torrent files to the list and the library, and forgets them again.</summary>
+public sealed class TorrentLibraryService(
+    ITorrentStore store,
+    ILibraryRepository library,
+    ITorrentEngine engine,
+    string torrentFilesDirectory,
+    string stagingRoot) : ITorrentLibrary
+{
+    public const string Status = "Torrent";
+    private const string PlaceholderPrefix = "Torrent ";
+
+    public async Task<TorrentAddResult> AddMagnetAsync(string magnetLink, CancellationToken cancellationToken = default)
+    {
+        if (!TorrentMagnet.TryParse(magnetLink, out var link) || link is null)
+            return new TorrentAddResult(false, "That doesn't look like a magnet link. It should start with magnet:?xt=urn:btih:");
+        var id = AudiobookIds.ForTorrent(link.InfoHash);
+        var data = await store.LoadAsync(cancellationToken);
+        if (data.Entries.Any(e => e.InfoHash == link.InfoHash))
+            return new TorrentAddResult(true, "This torrent is already in your list.", id);
+
+        data.Entries.Add(new TorrentEntry { InfoHash = link.InfoHash, Name = link.Name ?? string.Empty, Magnet = magnetLink.Trim() });
+        await store.SaveAsync(data, cancellationToken);
+        await library.UpsertAsync(new Audiobook(id, link.Name ?? PlaceholderPrefix + link.InfoHash[..8], string.Empty, string.Empty, string.Empty, Status)
+        {
+            Description = "Added from a magnet link. The files are fetched when you tap download."
+        }, cancellationToken);
+        return new TorrentAddResult(true, "Added. Tap the download button on the card to fetch it.", id);
+    }
+
+    public async Task<TorrentAddResult> AddTorrentFileAsync(string localTorrentFilePath, CancellationToken cancellationToken = default)
+    {
+        TorrentMetadata metadata;
+        try { metadata = await engine.ReadTorrentFileAsync(localTorrentFilePath, cancellationToken); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new TorrentAddResult(false, "That file isn't a valid .torrent file.");
+        }
+        var id = AudiobookIds.ForTorrent(metadata.InfoHash);
+        var data = await store.LoadAsync(cancellationToken);
+        if (data.Entries.Any(e => e.InfoHash == metadata.InfoHash))
+            return new TorrentAddResult(true, "This torrent is already in your list.", id);
+
+        Directory.CreateDirectory(torrentFilesDirectory);
+        var kept = Path.Combine(torrentFilesDirectory, metadata.InfoHash + ".torrent");
+        File.Copy(localTorrentFilePath, kept, overwrite: true);
+        data.Entries.Add(new TorrentEntry
+        {
+            InfoHash = metadata.InfoHash, Name = metadata.Name, TorrentFilePath = kept, Files = metadata.Files.ToList()
+        });
+        await store.SaveAsync(data, cancellationToken);
+        var total = metadata.Files.Sum(f => f.Size);
+        await library.UpsertAsync(new Audiobook(id, string.IsNullOrWhiteSpace(metadata.Name) ? PlaceholderPrefix + metadata.InfoHash[..8] : metadata.Name,
+            string.Empty, string.Empty, string.Empty, Status)
+        {
+            Description = $"{metadata.Files.Count} files, {total / (1024 * 1024)} MB. Added from a .torrent file."
+        }, cancellationToken);
+        return new TorrentAddResult(true, "Added. Tap the download button on the card to fetch it.", id);
+    }
+
+    public async Task ForgetAsync(string audiobookId, CancellationToken cancellationToken = default)
+    {
+        if (!AudiobookIds.IsTorrent(audiobookId)) return;
+        var hash = audiobookId[AudiobookIds.TorrentPrefix.Length..].ToLowerInvariant();
+        var data = await store.LoadAsync(cancellationToken);
+        var entry = data.Entries.FirstOrDefault(e => e.InfoHash == hash);
+        if (entry is not null)
+        {
+            data.Entries.Remove(entry);
+            await store.SaveAsync(data, cancellationToken);
+            try { if (entry.TorrentFilePath is not null) File.Delete(entry.TorrentFilePath); } catch (IOException) { }
+        }
+        if (hash.Length == 40 && hash.All(Uri.IsHexDigit))
+            try { var dir = Path.Combine(stagingRoot, hash); if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (IOException) { }
+    }
+
+    /// <summary>Gives a card that still has the placeholder title the torrent's real name.</summary>
+    public async Task NameResolvedAsync(string audiobookId, string name)
+    {
+        var book = (await library.GetBooksAsync()).FirstOrDefault(b => b.Id == audiobookId);
+        if (book is not null && book.Title.StartsWith(PlaceholderPrefix, StringComparison.Ordinal))
+            await library.UpsertAsync(book with { Title = name });
+    }
+}

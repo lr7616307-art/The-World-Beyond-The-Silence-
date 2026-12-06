@@ -8,4 +8,7 @@
     <!-- Pinned. Pure managed code; check ARMv7 AOT/APK size in the build artifact before relying on it. -->
     <PackageReference Include="SharpCompress" Version="0.50.12" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Libation.Mobile.Core/Libation.Mobile.Core.csproj" />
+  </ItemGroup>
 </Project>

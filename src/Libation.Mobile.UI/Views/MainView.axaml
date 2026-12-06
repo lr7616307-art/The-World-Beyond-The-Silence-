@@ -365,7 +365,7 @@
                 <TextBlock Text="⟳" FontSize="26" Foreground="#B9A5E8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Button>
             </Grid>
-            <Grid ColumnDefinitions="*,*">
+            <Grid ColumnDefinitions="*,*,*">
               <Button Grid.Column="0" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center" Padding="0,8" Click="LibrarySourceAudibleClicked">
                 <StackPanel Spacing="4">
@@ -378,6 +378,13 @@
                 <StackPanel Spacing="4">
                   <TextBlock Text="Telegram" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                   <Border Height="2" Background="#B9A5E8" IsVisible="{Binding IsTelegramSourceSelected}"/>
+                </StackPanel>
+              </Button>
+              <Button Grid.Column="2" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center" Padding="0,8" Click="LibrarySourceTorrentClicked">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="Torrent" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  <Border Height="2" Background="#B9A5E8" IsVisible="{Binding IsTorrentSourceSelected}"/>
                 </StackPanel>
               </Button>
             </Grid>
@@ -433,6 +440,24 @@
                         Padding="14,12" Click="ConnectTelegramClicked" IsVisible="{Binding ShowConnectTelegramButton}"/>
               </StackPanel>
               <ItemsControl ItemsSource="{Binding TelegramBooks}" ItemTemplate="{StaticResource LibraryBookCard}"/>
+            </StackPanel>
+
+            <StackPanel IsVisible="{Binding IsTorrentSourceSelected}" Spacing="12">
+              <StackPanel Spacing="8" IsVisible="{Binding CanUseTorrents}">
+                <TextBox PlaceholderText="Paste a magnet link" Text="{Binding TorrentMagnetInput}" AcceptsReturn="False"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                  <Button Grid.Column="0" Content="Add magnet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                          Padding="14,10" IsEnabled="{Binding CanAddTorrentMagnet}" Click="AddTorrentMagnetClicked"/>
+                  <Button Grid.Column="1" Content="Add .torrent file" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                          Padding="14,10" IsEnabled="{Binding CanAddTorrentFile}" Click="AddTorrentFileClicked"/>
+                </Grid>
+                <TextBlock Text="{Binding TorrentStatus}" IsVisible="{Binding HasTorrentStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
+                <TextBlock Text="Only add torrents you have the right to download. Nothing is fetched until you tap download on a card, and the app stops sharing as soon as the download finishes."
+                           FontSize="11" Opacity="0.6" TextWrapping="Wrap"/>
+              </StackPanel>
+              <TextBlock Text="{Binding TorrentLibraryEmptyMessage}" IsVisible="{Binding HasNoTorrentBooks}"
+                         FontSize="14" Opacity="0.75" TextWrapping="Wrap" Margin="0,12"/>
+              <ItemsControl ItemsSource="{Binding TorrentBooks}" ItemTemplate="{StaticResource LibraryBookCard}"/>
             </StackPanel>
           </StackPanel>
 

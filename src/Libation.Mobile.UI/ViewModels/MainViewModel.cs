@@ -368,6 +368,95 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<Audiobook> TelegramBooks { get; } = [];
     public bool IsAudibleSourceSelected => _librarySourceIndex == 0;
     public bool IsTelegramSourceSelected => _librarySourceIndex == 1;
+    public bool IsTorrentSourceSelected => _librarySourceIndex == 2;
+
+    // ---- Torrent tab (magnet link / .torrent file) ----
+    private readonly ITorrentLibrary? _torrentLibrary;
+    private string _torrentSearchText = string.Empty;
+    private string _torrentMagnetInput = string.Empty;
+    private string _torrentStatus = string.Empty;
+    private bool _torrentBusy;
+    public ObservableCollection<Audiobook> TorrentBooks { get; } = [];
+    public bool CanUseTorrents => _torrentLibrary is not null;
+    public bool HasNoTorrentBooks => TorrentBooks.Count == 0;
+    public bool CanAddTorrentMagnet => _torrentLibrary is not null && !_torrentBusy && !string.IsNullOrWhiteSpace(_torrentMagnetInput);
+    public bool CanAddTorrentFile => _torrentLibrary is not null && !_torrentBusy;
+    public bool HasTorrentStatus => !string.IsNullOrWhiteSpace(_torrentStatus);
+    public string TorrentStatus { get => _torrentStatus; private set { if (_torrentStatus == value) return; _torrentStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasTorrentStatus)); } }
+    public string TorrentMagnetInput
+    {
+        get => _torrentMagnetInput;
+        set { if (_torrentMagnetInput == value) return; _torrentMagnetInput = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanAddTorrentMagnet)); }
+    }
+    public string TorrentLibraryEmptyMessage => !string.IsNullOrWhiteSpace(_torrentSearchText)
+        ? "No torrents match your search."
+        : _torrentLibrary is null
+            ? "Torrents are not available in this build."
+            : "Paste a magnet link or add a .torrent file for audiobooks you have the right to download (public domain, your own files).";
+
+    private void RaiseTorrentBusy()
+    {
+        OnPropertyChanged(nameof(CanAddTorrentMagnet));
+        OnPropertyChanged(nameof(CanAddTorrentFile));
+    }
+
+    public async Task AddTorrentMagnetAsync(CancellationToken cancellationToken = default)
+    {
+        if (_torrentLibrary is null || !CanAddTorrentMagnet) return;
+        await RunTorrentAddAsync(() => _torrentLibrary.AddMagnetAsync(_torrentMagnetInput, cancellationToken), clearInput: true);
+    }
+
+    public async Task AddTorrentFileAsync(string localTorrentFilePath, CancellationToken cancellationToken = default)
+    {
+        if (_torrentLibrary is null || !CanAddTorrentFile) return;
+        await RunTorrentAddAsync(() => _torrentLibrary.AddTorrentFileAsync(localTorrentFilePath, cancellationToken), clearInput: false);
+    }
+
+    public void ReportTorrentStatus(string message) => TorrentStatus = message;
+
+    private async Task RunTorrentAddAsync(Func<Task<TorrentAddResult>> add, bool clearInput)
+    {
+        _torrentBusy = true;
+        RaiseTorrentBusy();
+        try
+        {
+            var result = await add();
+            TorrentStatus = result.Message;
+            if (result.Success)
+            {
+                if (clearInput) TorrentMagnetInput = string.Empty;
+                _allBooks = await _repository.GetBooksAsync();
+                ApplyFilter(_allBooks);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            TorrentStatus = "Could not add the torrent: " + ex.Message;
+        }
+        finally
+        {
+            _torrentBusy = false;
+            RaiseTorrentBusy();
+        }
+    }
+
+    private void RefreshTorrentBooks(IReadOnlyList<Audiobook> source)
+    {
+        var query = _torrentSearchText.Trim();
+        var wanted = source
+            .Where(book => book.Source == AudiobookSource.Torrent)
+            .Where(book => string.IsNullOrWhiteSpace(query) || book.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var same = TorrentBooks.Count == wanted.Length && TorrentBooks.Select((b, i) => b == wanted[i]).All(x => x);
+        if (!same)
+        {
+            TorrentBooks.Clear();
+            foreach (var book in wanted) TorrentBooks.Add(book);
+        }
+        OnPropertyChanged(nameof(HasNoTorrentBooks));
+        OnPropertyChanged(nameof(TorrentLibraryEmptyMessage));
+    }
     // ---- Telegram account ----
     private readonly ITelegramAccountService? _telegramAccount;
     private TelegramAccountState _telegramState = new(TelegramLoginStep.NotConfigured);
@@ -537,7 +626,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     public bool HasNoTelegramBooks => TelegramBooks.Count == 0;
-    public bool CanSyncActiveSource => IsAudibleSourceSelected ? CanSync : CanScanTelegram;
+    public bool CanSyncActiveSource => IsAudibleSourceSelected ? CanSync : IsTelegramSourceSelected && CanScanTelegram;
     public string TelegramLibraryEmptyMessage => !string.IsNullOrWhiteSpace(_telegramSearchText)
         ? "No Telegram books match your search."
         : IsTelegramSignedIn
@@ -553,10 +642,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
     /// <summary>Search text of whichever source tab is showing; each tab keeps its own text.</summary>
     public string ActiveLibrarySearchText
     {
-        get => IsTelegramSourceSelected ? _telegramSearchText : AudibleSearchText;
+        get => IsTorrentSourceSelected ? _torrentSearchText : IsTelegramSourceSelected ? _telegramSearchText : AudibleSearchText;
         set
         {
-            if (IsTelegramSourceSelected)
+            if (IsTorrentSourceSelected)
+            {
+                if (_torrentSearchText == value) return;
+                _torrentSearchText = value;
+                RefreshTorrentBooks(_allBooks);
+            }
+            else if (IsTelegramSourceSelected)
             {
                 if (_telegramSearchText == value) return;
                 _telegramSearchText = value;
@@ -569,11 +664,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public void SelectLibrarySource(int index)
     {
-        index = Math.Clamp(index, 0, 1);
+        index = Math.Clamp(index, 0, 2);
         if (_librarySourceIndex == index) return;
         _librarySourceIndex = index;
         OnPropertyChanged(nameof(IsAudibleSourceSelected));
         OnPropertyChanged(nameof(IsTelegramSourceSelected));
+        OnPropertyChanged(nameof(IsTorrentSourceSelected));
         OnPropertyChanged(nameof(CanSyncActiveSource));
         OnPropertyChanged(nameof(ActiveLibrarySearchText));
     }
@@ -1075,7 +1171,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
     /// <summary>Own imports can be deleted; an Audible title on this device can be removed from the device.</summary>
     private static bool CanRemove(Audiobook book) =>
-        book.Source != AudiobookSource.Local ? !string.IsNullOrWhiteSpace(book.AudioFilePath) : book.CanDelete;
+        book.Source == AudiobookSource.Torrent ? true
+        : book.Source != AudiobookSource.Local ? !string.IsNullOrWhiteSpace(book.AudioFilePath) : book.CanDelete;
 
     public void RequestRemoveBook(string audiobookId)
     {
@@ -1084,6 +1181,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _pendingRemovalIds = [book.Id];
         _removalConfirmationMessage = book.IsProviderCatalogueEntry
             ? $"Remove \"{book.Title}\" from this device? It stays in your Audible library and can be downloaded again."
+            : book.Source == AudiobookSource.Torrent
+            ? $"Remove \"{book.Title}\" from your torrent list and delete its audio from this device?"
             : $"Remove \"{book.Title}\" from your library?";
         _isRemovalConfirmationVisible = true;
         OnPropertyChanged(nameof(RemovalConfirmationMessage));
@@ -1330,8 +1429,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         SelectedBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
     }
 
-    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, IAudiobookDetailsProvider? audiobookDetailsProvider = null, IDownloadSettingsStore? downloadSettingsStore = null, ITelegramAccountService? telegramAccount = null, TelegramCatalogueService? telegramCatalogue = null)
+    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, IAudiobookDetailsProvider? audiobookDetailsProvider = null, IDownloadSettingsStore? downloadSettingsStore = null, ITelegramAccountService? telegramAccount = null, TelegramCatalogueService? telegramCatalogue = null, ITorrentLibrary? torrentLibrary = null)
     {
+        _torrentLibrary = torrentLibrary;
         _telegramAccount = telegramAccount;
         _telegramCatalogue = telegramCatalogue;
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
@@ -1890,7 +1990,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             _selectedAudiobookIds.Remove(audiobookId);
             RaiseSelectionState();
             RaiseNavigationState();
-            if (book.Source != AudiobookSource.Local)
+            if (book.Source is AudiobookSource.Audible or AudiobookSource.Telegram)
             {
                 // A catalogue title (Audible, Telegram): forget only the copy on this device. Your own files are never deleted;
                 // a copy the app made itself is.
@@ -1919,6 +2019,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
             }
             else
             {
+                if (book.Source == AudiobookSource.Torrent)
+                {
+                    // The app made these copies itself; the entry and its staging data go too.
+                    foreach (var path in book.Tracks.Select(t => t.Path).Append(book.AudioFilePath).Where(p => !string.IsNullOrWhiteSpace(p) && !AudioPath.IsReference(p)))
+                    {
+                        try { if (File.Exists(path)) File.Delete(path!); } catch (Exception) { }
+                    }
+                    if (_torrentLibrary is not null) await _torrentLibrary.ForgetAsync(audiobookId, cancellationToken);
+                }
                 await _repository.RemoveAsync(audiobookId, cancellationToken);
             }
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
@@ -2649,6 +2758,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasNoAudibleBooks));
         OnPropertyChanged(nameof(AudibleLibraryEmptyMessage));
         RefreshTelegramBooks(source);
+        RefreshTorrentBooks(source);
     }
 
     private void RefreshRecentlyPlayedBooks()

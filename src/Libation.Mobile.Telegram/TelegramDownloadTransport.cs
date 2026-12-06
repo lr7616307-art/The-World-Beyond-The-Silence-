@@ -31,10 +31,8 @@ public sealed class TelegramDownloadTransport(
         Report(0, null, DownloadStages.Resolving);
         var book = await FindBookAsync(item.AudiobookId, cancellationToken);
         var directory = Path.Combine(stagingRoot, Hash(item.AudiobookId));
-        var finalDirectory = Path.Combine(directory, "final");
-        var marker = Path.Combine(directory, "ready.txt");
 
-        if (TryReadReady(marker, finalDirectory) is { } ready) return ready;
+        if (StagedBook.TryReadReady(directory) is { } ready) return ready;
         Directory.CreateDirectory(directory);
 
         var total = book.TotalBytes;
@@ -86,42 +84,10 @@ public sealed class TelegramDownloadTransport(
             Report(done, total, DownloadStages.Downloading, Percent(done, total));
         }
 
-        // ---- archive ----
-        var audio = new List<string>();
-        if (book.IsArchive)
-        {
-            Report(done, total, DownloadStages.Extracting, 0);
-            var extractedDirectory = Path.Combine(directory, "extracted");
-            if (Directory.Exists(extractedDirectory)) Directory.Delete(extractedDirectory, true);
-            var result = await ArchiveExtractor.ExtractAsync(downloaded[0], extractedDirectory,
-                extraction ?? new ArchiveExtractionOptions(), cancellationToken);
-            audio.AddRange(result.Files.Where(ArchiveRules.IsAudio));
-            if (audio.Count == 0)
-                throw new InvalidDataException("The archive contains no audio files.");
-            audio = AudioTrackTimeline.NaturalOrder(audio, f => Path.GetRelativePath(extractedDirectory, f)).ToList();
-            ArchiveHandling(downloaded[0]);
-        }
-        else
-        {
-            audio.AddRange(downloaded);
-        }
-
-        // ---- final layout: one file, or a directory of numbered tracks ----
-        Report(done, total, DownloadStages.Verifying);
-        if (Directory.Exists(finalDirectory)) Directory.Delete(finalDirectory, true);
-        Directory.CreateDirectory(finalDirectory);
-        var finals = new List<string>();
-        for (var i = 0; i < audio.Count; i++)
-        {
-            var dest = Path.Combine(finalDirectory, $"{i + 1:000} - {StripNumberPrefix(Path.GetFileName(audio[i]))}");
-            File.Move(audio[i], dest, overwrite: true);
-            if (new FileInfo(dest).Length == 0) throw new InvalidDataException("A downloaded audio file is empty.");
-            finals.Add(dest);
-        }
-        TryDelete(Path.Combine(directory, "dl"));
-        TryDelete(Path.Combine(directory, "extracted"));
-        File.WriteAllLines(marker, finals.Select(f => Path.GetFileName(f)));
-        return finals.Count == 1 ? finals[0] : finalDirectory;
+        // ---- archive extraction and final layout (shared with the torrent transport) ----
+        return await StagedBook.FinalizeAsync(directory, downloaded, extraction, deleteArchivesAfterImport(),
+            Path.Combine(stagingRoot, "kept-archives"),
+            stage => Report(done, total, stage, stage == DownloadStages.Extracting ? 0 : null), cancellationToken);
     }
 
     private async Task<TelegramBook> FindBookAsync(string id, CancellationToken token)
@@ -136,29 +102,7 @@ public sealed class TelegramDownloadTransport(
         throw new TelegramDownloadException("This Telegram book is no longer in the catalogue. Scan the chat again.");
     }
 
-    private void ArchiveHandling(string archivePath)
-    {
-        try
-        {
-            if (deleteArchivesAfterImport()) { File.Delete(archivePath); return; }
-            var kept = Path.Combine(stagingRoot, "kept-archives");
-            Directory.CreateDirectory(kept);
-            File.Move(archivePath, Path.Combine(kept, Path.GetFileName(archivePath)), overwrite: true);
-        }
-        catch (IOException) { /* leftover staging is cleaned with the book */ }
-    }
 
-    private static string? TryReadReady(string marker, string finalDirectory)
-    {
-        try
-        {
-            if (!File.Exists(marker) || !Directory.Exists(finalDirectory)) return null;
-            var names = File.ReadAllLines(marker).Where(l => l.Length > 0).ToList();
-            if (names.Count == 0 || names.Any(n => !File.Exists(Path.Combine(finalDirectory, n)))) return null;
-            return names.Count == 1 ? Path.Combine(finalDirectory, names[0]) : finalDirectory;
-        }
-        catch (IOException) { return null; }
-    }
 
     private static long AlreadyDownloaded(string directory)
     {
@@ -167,15 +111,8 @@ public sealed class TelegramDownloadTransport(
     }
 
     private static double? Percent(long done, long total) => total > 0 ? Math.Min(100, done * 100.0 / total) : null;
-    private static void TryDelete(string directory) { try { if (Directory.Exists(directory)) Directory.Delete(directory, true); } catch (IOException) { } }
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant()[..24];
 
-    private static string StripNumberPrefix(string name)
-    {
-        // "003 - part.mp3" from earlier staging steps becomes "part.mp3" before the final numbering.
-        var idx = name.IndexOf(" - ", StringComparison.Ordinal);
-        return idx == 3 && name[..3].All(char.IsDigit) ? name[(idx + 3)..] : name;
-    }
 
     private static string SafeName(string fileName, long messageId)
     {

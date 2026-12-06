@@ -1,0 +1,88 @@
+using System.Text.RegularExpressions;
+using Libation.Mobile.Archives;
+using Libation.Mobile.Core;
+
+namespace Libation.Mobile.Torrent;
+
+/// <summary>
+/// Downloads the audio of one torrent into app-private staging (no seeding afterwards) and returns a single
+/// audio file or a directory of ordered tracks, exactly like the Telegram transport.
+/// </summary>
+public sealed class TorrentDownloadTransport(
+    ITorrentStore store,
+    ITorrentEngine engine,
+    string stagingRoot,
+    Func<bool> deleteArchivesAfterImport,
+    ArchiveExtractionOptions? extraction = null,
+    Func<string, long?>? freeSpace = null,
+    Func<string, string, Task>? onNameResolved = null) : IDownloadTransport
+{
+    private const long ReserveBytes = 100L * 1024 * 1024;
+    private static readonly Regex HashPattern = new("^[0-9a-f]{40}$", RegexOptions.Compiled);
+    private readonly Func<string, long?> _freeSpace = freeSpace ?? extraction?.FreeSpace ?? new ArchiveExtractionOptions().FreeSpace;
+
+    public bool CanHandle(DownloadQueueItem item) => item.Source == AudiobookSource.Torrent;
+
+    public async Task<string> FetchAsync(DownloadQueueItem item, IProgress<DownloadQueueProgress> progress, CancellationToken cancellationToken = default)
+    {
+        void Report(long bytes, long? total, string stage, double? percent = null)
+            => progress.Report(new DownloadQueueProgress(item.AudiobookId, bytes, total, percent, stage));
+
+        Report(0, null, DownloadStages.Resolving);
+        var hash = item.AudiobookId[AudiobookIds.TorrentPrefix.Length..].ToLowerInvariant();
+        var data = await store.LoadAsync(cancellationToken);
+        var entry = HashPattern.IsMatch(hash) ? data.Entries.FirstOrDefault(e => e.InfoHash == hash) : null;
+        if (entry is null) throw new TorrentException("This torrent is no longer in your list. Add it again.");
+
+        var directory = Path.Combine(stagingRoot, hash);
+        if (StagedBook.TryReadReady(directory) is { } ready) return ready;
+        var downloadDirectory = Path.Combine(directory, "dl");
+        Directory.CreateDirectory(downloadDirectory);
+
+        long chosenBytes = 0;
+        var result = await engine.DownloadAsync(entry, downloadDirectory, files =>
+        {
+            var indexes = TorrentFileSelection.Select(files);
+            chosenBytes = indexes.Sum(i => files[i].Size);
+            var isArchive = indexes.Any(i => ArchiveRules.IsArchive(files[i].Path));
+            var needed = (long)(chosenBytes * (isArchive ? 2.6 : 1.1)) + ReserveBytes;
+            if (_freeSpace(stagingRoot) is { } free && needed > free + AlreadyDownloaded(downloadDirectory))
+                throw new IOException("There is not enough free storage to download this torrent. Free up space and retry.");
+            return indexes;
+        }, new InlineProgress(p =>
+        {
+            if (p.GettingMetadata) Report(0, null, DownloadStages.Resolving);
+            else Report(p.BytesDownloaded, p.TotalBytes, DownloadStages.Downloading,
+                p.TotalBytes > 0 ? Math.Min(100, p.BytesDownloaded * 100.0 / p.TotalBytes) : null);
+        }), cancellationToken);
+
+        // Remember what metadata told us (name and files) so the list can show it and retries skip the lookup.
+        if (entry.Files.Count == 0 || string.IsNullOrWhiteSpace(entry.Name))
+        {
+            entry.Files = result.Metadata.Files.ToList();
+            if (string.IsNullOrWhiteSpace(entry.Name)) entry.Name = result.Metadata.Name;
+            await store.SaveAsync(data, cancellationToken);
+        }
+        if (onNameResolved is not null && !string.IsNullOrWhiteSpace(result.Metadata.Name))
+            await onNameResolved(item.AudiobookId, result.Metadata.Name);
+
+        var downloaded = result.RelativePaths.Select(p => Path.Combine(downloadDirectory, p)).ToList();
+        if (downloaded.Count == 0 || downloaded.Any(p => !File.Exists(p)))
+            throw new TorrentException("The torrent finished but some files are missing. Please retry.");
+
+        return await StagedBook.FinalizeAsync(directory, downloaded, extraction, deleteArchivesAfterImport(),
+            Path.Combine(stagingRoot, "kept-archives"),
+            stage => Report(chosenBytes, chosenBytes, stage, stage == DownloadStages.Extracting ? 0 : null), cancellationToken);
+    }
+
+    private static long AlreadyDownloaded(string directory)
+    {
+        try { return Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) : 0; }
+        catch (IOException) { return 0; }
+    }
+
+    private sealed class InlineProgress(Action<TorrentProgress> action) : IProgress<TorrentProgress>
+    {
+        public void Report(TorrentProgress value) => action(value);
+    }
+}

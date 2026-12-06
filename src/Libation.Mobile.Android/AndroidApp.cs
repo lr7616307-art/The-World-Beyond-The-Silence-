@@ -137,6 +137,8 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         MainView.PlatformTelegramMessageSourceFactory = () => telegramSource;
         MainView.PlatformTelegramTransportFactory = (store, staging, deleteArchives) =>
             new Libation.Mobile.Telegram.TelegramDownloadTransport(store, telegramSource, staging, deleteArchives);
+        MainView.PlatformTorrentFactory = (library, dataDirectory, deleteArchives) =>
+            Libation.Mobile.Torrent.TorrentPlatform.Create(library, dataDirectory, deleteArchives);
         MainView.PlatformUnprotectedAudioConverterFactory =
             () => new AndroidUnprotectedAudioConverter(this);
     }

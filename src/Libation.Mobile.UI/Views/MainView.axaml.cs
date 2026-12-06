@@ -82,13 +82,16 @@ public partial class MainView : UserControl
         var coverDirectory = Path.Combine(dataDirectory, "covers");
         var audioImport = new LocalAudioImportService(audioDirectory);
         var telegramStore = new JsonTelegramCatalogueStore(Path.Combine(dataDirectory, "telegram-catalogue.json"));
+        var torrentServices = PlatformTorrentFactory?.Invoke(
+            repository, dataDirectory, () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport);
         _viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
             syncStateStore, PlatformWidevineDiagnosticFactory, new AudiobookFileImportService(audioImport, coverDirectory),
             PlatformAudiobookDetailsProviderFactory?.Invoke(), downloadSettingsStore,
             PlatformTelegramAccountServiceFactory?.Invoke(),
             PlatformTelegramMessageSourceFactory?.Invoke() is { } telegramSource
                 ? new TelegramCatalogueService(telegramSource, telegramStore, repository)
-                : null);
+                : null,
+            torrentServices?.Library);
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
             () => CurrentStorageProvider(),
             downloadSettingsStore, repository, audioImport,
@@ -122,7 +125,8 @@ public partial class MainView : UserControl
             {
                 PlatformTelegramTransportFactory?.Invoke(
                     telegramStore, Path.Combine(dataDirectory, "telegram-staging"),
-                    () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport)
+                    () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport),
+                torrentServices?.Transport
             }.OfType<IDownloadTransport>().ToArray());
         _localAudioPlayer = PlatformLocalAudioPlayerFactory?.Invoke();
         InitializeComponent();
@@ -1647,6 +1651,34 @@ public partial class MainView : UserControl
 
     private void LibrarySourceAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(0);
     private void LibrarySourceTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(1);
+    private void LibrarySourceTorrentClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(2);
+    private async void AddTorrentMagnetClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTorrentMagnetAsync();
+
+    private async void AddTorrentFileClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (provider is null) return;
+        var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Add a .torrent file",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("Torrent files") { Patterns = ["*.torrent"], MimeTypes = ["application/x-bittorrent"] }]
+        });
+        if (files.Count == 0) return;
+        var temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".torrent");
+        try
+        {
+            await using (var input = await files[0].OpenReadAsync())
+            await using (var output = File.Create(temp))
+                await input.CopyToAsync(output);
+            await _viewModel.AddTorrentFileAsync(temp);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _viewModel.ReportTorrentStatus("Could not read that file: " + ex.Message);
+        }
+        finally { try { File.Delete(temp); } catch (IOException) { } }
+    }
     private async void TelegramSendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramStartLoginAsync();
     private async void TelegramVerifyCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSubmitCodeAsync();
     private async void TelegramVerifyPasswordClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSubmitPasswordAsync();
@@ -1668,7 +1700,7 @@ public partial class MainView : UserControl
 
     private async Task DownloadOrPlayAudibleBookAsync(Audiobook book)
     {
-        if (book.Source == AudiobookSource.Telegram)
+        if (book.Source is AudiobookSource.Telegram or AudiobookSource.Torrent)
         {
             await DownloadOrPlayTelegramBookAsync(book);
             return;
@@ -1730,7 +1762,7 @@ public partial class MainView : UserControl
             _viewModel.ReportAudioStatus("The download queue is not available in this build.");
             return;
         }
-        _viewModel.ReportAudioStatus("Downloading from Telegram…");
+        _viewModel.ReportAudioStatus(book.Source == AudiobookSource.Torrent ? "Downloading the torrent…" : "Downloading from Telegram…");
         await _viewModel.EnqueueSourceDownloadAsync(book);
         await _viewModel.RefreshDownloadQueueAsync();
         await StartPendingDownloadsAsync(book.Id);
@@ -1739,7 +1771,7 @@ public partial class MainView : UserControl
         _viewModel.ReportAudioStatus(item?.Status switch
         {
             DownloadStatus.Completed when !string.IsNullOrWhiteSpace(refreshed.AudioFilePath) => "Download finished. Tap ▶ to play.",
-            DownloadStatus.Failed => item.ErrorMessage ?? "The Telegram download failed. Try again.",
+            DownloadStatus.Failed => item.ErrorMessage ?? (book.Source == AudiobookSource.Torrent ? "The torrent download failed. Try again." : "The Telegram download failed. Try again."),
             DownloadStatus.Downloading => "The download is running. See Settings → Downloads for progress.",
             _ => "Download queued."
         });
