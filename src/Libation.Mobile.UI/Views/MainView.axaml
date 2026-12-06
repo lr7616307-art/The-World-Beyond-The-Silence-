@@ -411,12 +411,12 @@
                 <TextBlock Text="Telegram" FontSize="18" FontWeight="Bold"/>
                 <TextBlock Text="{Binding TelegramAccountStatus}" FontSize="13" Foreground="#C4B5FD" TextWrapping="Wrap"/>
                 <StackPanel Spacing="8" IsVisible="{Binding IsTelegramSignedOut}">
-                  <TextBox PlaceholderText="Phone number, e.g. +91 98765 43210" Text="{Binding TelegramPhoneInput}" InputScope="TelephoneNumber"/>
+                  <TextBox PlaceholderText="Phone number, e.g. +91 98765 43210" Text="{Binding TelegramPhoneInput}"/>
                   <Button Content="Send code" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramSendCodeClicked"/>
                 </StackPanel>
                 <StackPanel Spacing="8" IsVisible="{Binding IsTelegramAwaitingCode}">
-                  <TextBox PlaceholderText="Code from Telegram" Text="{Binding TelegramCodeInput}" InputScope="Number"/>
+                  <TextBox PlaceholderText="Code from Telegram" Text="{Binding TelegramCodeInput}"/>
                   <Button Content="Verify code" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramVerifyCodeClicked"/>
                   <Button Content="Use a different number" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
