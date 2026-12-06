@@ -106,6 +106,17 @@ public sealed class TelegramCatalogueService(
         return data.Chats.Select(kv => kv.Value).ToList();
     }
 
+    /// <summary>Size and file count of every book that is plain audio (archives hide their contents).</summary>
+    public async Task<IReadOnlyDictionary<string, SourceFileSet>> GetFileSetsAsync(CancellationToken cancellationToken = default)
+    {
+        var data = await store.LoadAsync(cancellationToken);
+        return data.Chats
+            .Where(kv => kv.Value.Selected)
+            .SelectMany(kv => TelegramCatalogueBuilder.Build(kv.Key, kv.Value.Title, kv.Value.Items))
+            .Where(b => !b.IsArchive && b.TotalBytes > 0)
+            .ToDictionary(b => b.Id, b => new SourceFileSet(b.TotalBytes, b.Files.Count));
+    }
+
     /// <summary>Refreshes the list of chats from Telegram, keeping each chat's selection and checkpoint.</summary>
     public async Task<IReadOnlyList<(TelegramChatInfo Chat, bool Selected)>> RefreshChatsAsync(CancellationToken cancellationToken = default)
     {

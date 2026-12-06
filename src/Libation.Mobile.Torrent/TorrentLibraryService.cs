@@ -1,3 +1,4 @@
+using Libation.Mobile.Archives;
 using Libation.Mobile.Core;
 
 namespace Libation.Mobile.Torrent;
@@ -75,6 +76,23 @@ public sealed class TorrentLibraryService(
         }
         if (hash.Length == 40 && hash.All(Uri.IsHexDigit))
             try { var dir = Path.Combine(stagingRoot, hash); if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (IOException) { }
+    }
+
+    public async Task<IReadOnlyDictionary<string, SourceFileSet>> GetFileSetsAsync(CancellationToken cancellationToken = default)
+    {
+        var result = new Dictionary<string, SourceFileSet>();
+        foreach (var entry in (await store.LoadAsync(cancellationToken)).Entries)
+        {
+            if (entry.Files.Count == 0) continue;
+            try
+            {
+                var chosen = TorrentFileSelection.Select(entry.Files);
+                if (chosen.Any(i => ArchiveRules.IsArchive(entry.Files[i].Path))) continue;
+                result[AudiobookIds.ForTorrent(entry.InfoHash)] = new SourceFileSet(chosen.Sum(i => entry.Files[i].Size), chosen.Count);
+            }
+            catch (TorrentException) { }
+        }
+        return result;
     }
 
     /// <summary>Gives a card that still has the placeholder title the torrent's real name.</summary>

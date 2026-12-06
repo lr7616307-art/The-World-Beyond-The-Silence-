@@ -100,6 +100,8 @@ public interface ITorrentLibrary
     Task<TorrentAddResult> AddTorrentFileAsync(string localTorrentFilePath, CancellationToken cancellationToken = default);
     /// <summary>Forgets the entry and its staging data. The library card is removed by the caller.</summary>
     Task ForgetAsync(string audiobookId, CancellationToken cancellationToken = default);
+    /// <summary>Known audio size and file count per book id, for matching against files already on the device.</summary>
+    Task<IReadOnlyDictionary<string, SourceFileSet>> GetFileSetsAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>Everything a platform supplies for torrents.</summary>

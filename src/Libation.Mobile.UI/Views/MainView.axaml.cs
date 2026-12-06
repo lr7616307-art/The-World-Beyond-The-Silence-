@@ -1532,8 +1532,9 @@ public partial class MainView : UserControl
 
     private async void SyncLibraryClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_viewModel.IsTelegramSourceSelected) await _viewModel.ScanTelegramAsync();
-        else await SyncLibraryAndUpdateAccountAsync();
+        await _viewModel.SyncAllSourcesAsync();
+        await AuditWidevineOfflineLibraryAsync(CancellationToken.None);
+        UpdateAudibleAccountSummary();
     }
 
     private async void ChooseTelegramChatsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.OpenTelegramChatPickerAsync();

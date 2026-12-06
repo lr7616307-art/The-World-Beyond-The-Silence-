@@ -602,8 +602,11 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
 
     public async Task ScanTelegramAsync(CancellationToken cancellationToken = default)
+        => await ScanTelegramCoreAsync(cancellationToken);
+
+    private async Task<SourceSyncOutcome> ScanTelegramCoreAsync(CancellationToken cancellationToken)
     {
-        if (_telegramCatalogue is null || !CanScanTelegram) return;
+        if (_telegramCatalogue is null || !CanScanTelegram) return new SourceSyncOutcome(true, string.Empty, Skipped: true);
         _isTelegramScanning = true;
         RaiseTelegramScanState();
         try
@@ -615,9 +618,19 @@ public sealed class MainViewModel : INotifyPropertyChanged
             TelegramScanStatus = result.Message ?? (result.Incomplete
                 ? $"Found {result.BooksFound} books so far. Scan again to continue."
                 : $"Found {result.BooksFound} books" + (result.NeedsReview > 0 ? $" ({result.NeedsReview} need review)." : "."));
+            return new SourceSyncOutcome(true, TelegramScanStatus);
         }
-        catch (OperationCanceledException) { TelegramScanStatus = "Scan stopped. It will continue where it left off."; }
-        catch (Exception ex) { TelegramScanStatus = TelegramErrorMessages.Describe(ex.Message); }
+        catch (OperationCanceledException)
+        {
+            TelegramScanStatus = "Scan stopped. It will continue where it left off.";
+            if (cancellationToken.IsCancellationRequested) throw;
+            return new SourceSyncOutcome(false, TelegramScanStatus);
+        }
+        catch (Exception ex)
+        {
+            TelegramScanStatus = TelegramErrorMessages.Describe(ex.Message);
+            return new SourceSyncOutcome(false, TelegramScanStatus);
+        }
         finally
         {
             _isTelegramScanning = false;
@@ -625,8 +638,64 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
     }
 
+    // ---- One Sync for every source ----
+    private bool _isSyncingAllSources;
+    private string _librarySyncSummary = string.Empty;
+    public bool HasLibrarySyncSummary => !string.IsNullOrWhiteSpace(_librarySyncSummary);
+    public string LibrarySyncSummaryText { get => _librarySyncSummary; private set { if (_librarySyncSummary == value) return; _librarySyncSummary = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasLibrarySyncSummary)); } }
+
+    /// <summary>Runs Audible, Telegram and the local-media matching one after another; one failing never affects the others.</summary>
+    public async Task<LibrarySyncSummary> SyncAllSourcesAsync(CancellationToken cancellationToken = default)
+    {
+        if (_isSyncingAllSources) return new LibrarySyncSummary([]);
+        _isSyncingAllSources = true;
+        OnPropertyChanged(nameof(CanSyncActiveSource));
+        try
+        {
+            LibrarySyncSummaryText = "Syncing…";
+            var reconciler = new LocalMediaReconciler(_repository, async token =>
+            {
+                var sets = new Dictionary<string, SourceFileSet>();
+                if (_telegramCatalogue is not null)
+                    foreach (var (id, set) in await _telegramCatalogue.GetFileSetsAsync(token)) sets[id] = set;
+                if (_torrentLibrary is not null)
+                    foreach (var (id, set) in await _torrentLibrary.GetFileSetsAsync(token)) sets[id] = set;
+                return sets;
+            });
+            var jobs = new ISourceSyncJob[]
+            {
+                new SourceSyncJob("Audible", async token =>
+                {
+                    if (!CanSync) return new SourceSyncOutcome(true, string.Empty, Skipped: true);
+                    var before = LastSuccessfulSync;
+                    await SyncLibraryAsync(token);
+                    var ok = LastSuccessfulSync != before;
+                    return new SourceSyncOutcome(ok, string.IsNullOrWhiteSpace(SyncStatus) ? (ok ? "library updated" : "nothing changed") : SyncStatus);
+                }),
+                new SourceSyncJob("Telegram", ScanTelegramCoreAsync),
+                new SourceSyncJob("Local files", async token =>
+                {
+                    var result = await reconciler.RunAsync(token);
+                    if (result.Linked == 0 && result.NeedsReview == 0) return new SourceSyncOutcome(true, string.Empty, Skipped: true);
+                    await ReloadAsync(token);
+                    return new SourceSyncOutcome(true, $"{result.Linked} matched to files already on this device"
+                        + (result.NeedsReview > 0 ? $", {result.NeedsReview} need review" : ""));
+                })
+            };
+            var summary = await new LibrarySyncCoordinator().RunAsync(jobs, cancellationToken);
+            LibrarySyncSummaryText = summary.Text;
+            return summary;
+        }
+        finally
+        {
+            _isSyncingAllSources = false;
+            OnPropertyChanged(nameof(CanSyncActiveSource));
+        }
+    }
+
     public bool HasNoTelegramBooks => TelegramBooks.Count == 0;
-    public bool CanSyncActiveSource => IsAudibleSourceSelected ? CanSync : IsTelegramSourceSelected && CanScanTelegram;
+    /// <summary>The one Sync icon works on every source at once, whichever tab is showing.</summary>
+    public bool CanSyncActiveSource => !_isSyncingAllSources && (CanSync || CanScanTelegram);
     public string TelegramLibraryEmptyMessage => !string.IsNullOrWhiteSpace(_telegramSearchText)
         ? "No Telegram books match your search."
         : IsTelegramSignedIn
@@ -1994,14 +2063,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
             {
                 // A catalogue title (Audible, Telegram): forget only the copy on this device. Your own files are never deleted;
                 // a copy the app made itself is.
+                // Audio that another card or import also uses stays on the device.
+                var usedElsewhere = _allBooks.Where(other => other.Id != book.Id)
+                    .SelectMany(other => other.Tracks.Select(t => t.Path).Append(other.AudioFilePath))
+                    .Where(p => !string.IsNullOrWhiteSpace(p)).ToHashSet(StringComparer.Ordinal);
                 var path = book.AudioFilePath;
-                if (!string.IsNullOrWhiteSpace(path) && !AudioPath.IsReference(path))
+                if (!string.IsNullOrWhiteSpace(path) && !AudioPath.IsReference(path) && !usedElsewhere.Contains(path))
                 {
                     try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
                 }
                 foreach (var track in book.Tracks)
                 {
-                    if (!string.IsNullOrWhiteSpace(track.Path) && !AudioPath.IsReference(track.Path))
+                    if (!string.IsNullOrWhiteSpace(track.Path) && !AudioPath.IsReference(track.Path) && !usedElsewhere.Contains(track.Path))
                     {
                         try { if (File.Exists(track.Path)) File.Delete(track.Path); } catch (Exception) { }
                     }
@@ -2022,7 +2095,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 if (book.Source == AudiobookSource.Torrent)
                 {
                     // The app made these copies itself; the entry and its staging data go too.
-                    foreach (var path in book.Tracks.Select(t => t.Path).Append(book.AudioFilePath).Where(p => !string.IsNullOrWhiteSpace(p) && !AudioPath.IsReference(p)))
+                    var sharedPaths = _allBooks.Where(other => other.Id != book.Id)
+                        .SelectMany(other => other.Tracks.Select(t => t.Path).Append(other.AudioFilePath)).ToHashSet(StringComparer.Ordinal);
+                    foreach (var path in book.Tracks.Select(t => t.Path).Append(book.AudioFilePath).Where(p => !string.IsNullOrWhiteSpace(p) && !AudioPath.IsReference(p) && !sharedPaths.Contains(p!)))
                     {
                         try { if (File.Exists(path)) File.Delete(path!); } catch (Exception) { }
                     }

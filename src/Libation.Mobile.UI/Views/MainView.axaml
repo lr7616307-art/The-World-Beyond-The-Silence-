@@ -365,6 +365,8 @@
                 <TextBlock Text="⟳" FontSize="26" Foreground="#B9A5E8" HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Button>
             </Grid>
+            <TextBlock Text="{Binding LibrarySyncSummaryText}" IsVisible="{Binding HasLibrarySyncSummary}"
+                       FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
             <Grid ColumnDefinitions="*,*,*">
               <Button Grid.Column="0" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch"
                       HorizontalContentAlignment="Center" Padding="0,8" Click="LibrarySourceAudibleClicked">
