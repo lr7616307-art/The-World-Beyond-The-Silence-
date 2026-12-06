@@ -85,7 +85,14 @@ public sealed record Audiobook(
     /// Ordered audio files when the book is made of several. Empty for ordinary single-file books,
     /// which keep using <see cref="AudioFilePath"/> only. For multi-track books AudioFilePath is the first track.
     /// </summary>
-    public IReadOnlyList<AudioTrack> Tracks { get; init; } = Array.Empty<AudioTrack>();
+    public IReadOnlyList<AudioTrack> Tracks
+    {
+        get => _tracks;
+        // An empty list always becomes the shared empty array so record equality
+        // still holds after a JSON round trip.
+        init => _tracks = value is null || value.Count == 0 ? Array.Empty<AudioTrack>() : value;
+    }
+    private readonly IReadOnlyList<AudioTrack> _tracks = Array.Empty<AudioTrack>();
 
     [JsonIgnore]
     public bool IsMultiTrack => Tracks.Count > 1;
