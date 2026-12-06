@@ -80,6 +80,9 @@ public partial class MainView
     /// <summary>Legacy external title launcher, retained for non-download navigation only.</summary>
     public static Func<string, Task>? PlatformOpenAudibleTitleFactory { get; set; }
 
+    /// <summary>The user's Telegram account service; null on platforms without Telegram support.</summary>
+    public static Func<ITelegramAccountService?>? PlatformTelegramAccountServiceFactory { get; set; }
+
     /// <summary>Creates the platform audio player before the shared view is shown.</summary>
     public static Func<ILocalAudioPlayer>? PlatformLocalAudioPlayerFactory { get; set; }
 

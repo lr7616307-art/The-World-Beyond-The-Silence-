@@ -83,7 +83,8 @@ public partial class MainView : UserControl
         var audioImport = new LocalAudioImportService(audioDirectory);
         _viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
             syncStateStore, PlatformWidevineDiagnosticFactory, new AudiobookFileImportService(audioImport, coverDirectory),
-            PlatformAudiobookDetailsProviderFactory?.Invoke(), downloadSettingsStore);
+            PlatformAudiobookDetailsProviderFactory?.Invoke(), downloadSettingsStore,
+            PlatformTelegramAccountServiceFactory?.Invoke());
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
             () => CurrentStorageProvider(),
             downloadSettingsStore, repository, audioImport);
@@ -1624,6 +1625,11 @@ public partial class MainView : UserControl
 
     private void LibrarySourceAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(0);
     private void LibrarySourceTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(1);
+    private async void TelegramSendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramStartLoginAsync();
+    private async void TelegramVerifyCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSubmitCodeAsync();
+    private async void TelegramVerifyPasswordClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSubmitPasswordAsync();
+    private async void TelegramDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSignOutAsync();
+    private void TelegramCancelLoginClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.TelegramCancelLogin();
     private void ConnectTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectTab(2);
 
     private async void DownloadAudibleBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

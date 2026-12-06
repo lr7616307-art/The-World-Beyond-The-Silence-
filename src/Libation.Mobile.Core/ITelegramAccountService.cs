@@ -1,0 +1,75 @@
+namespace Libation.Mobile.Core;
+
+public enum TelegramLoginStep
+{
+    /// <summary>This build has no Telegram api_id/api_hash.</summary>
+    NotConfigured,
+    SignedOut,
+    AwaitingCode,
+    AwaitingPassword,
+    SignedIn
+}
+
+/// <summary>Result of every account call. <see cref="Message"/> carries a user-safe error or hint.</summary>
+public sealed record TelegramAccountState(
+    TelegramLoginStep Step,
+    string? DisplayName = null,
+    string? Message = null)
+{
+    public bool IsSignedIn => Step == TelegramLoginStep.SignedIn;
+}
+
+/// <summary>The user's own Telegram account. Independent of the Audible account.</summary>
+public interface ITelegramAccountService
+{
+    bool IsConfigured { get; }
+
+    /// <summary>Reads the saved state without touching the network.</summary>
+    Task<TelegramAccountState> GetStateAsync(CancellationToken cancellationToken = default);
+
+    Task<TelegramAccountState> StartLoginAsync(string phoneNumber, CancellationToken cancellationToken = default);
+    Task<TelegramAccountState> SubmitCodeAsync(string code, CancellationToken cancellationToken = default);
+    Task<TelegramAccountState> SubmitPasswordAsync(string password, CancellationToken cancellationToken = default);
+
+    /// <summary>Logs out on Telegram (best effort) and deletes the saved session from this device.</summary>
+    Task<TelegramAccountState> SignOutAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Turns Telegram's raw error codes into short messages a user can act on. No I/O.</summary>
+public static class TelegramErrorMessages
+{
+    public static string Describe(string? raw)
+    {
+        var text = raw ?? string.Empty;
+        if (text.Contains("PHONE_NUMBER_INVALID", StringComparison.OrdinalIgnoreCase))
+            return "That phone number is not valid. Include the country code, for example +91…";
+        if (text.Contains("PHONE_CODE_INVALID", StringComparison.OrdinalIgnoreCase))
+            return "That code is not correct. Check the latest message from Telegram and try again.";
+        if (text.Contains("PHONE_CODE_EXPIRED", StringComparison.OrdinalIgnoreCase))
+            return "That code has expired. Go back and request a new one.";
+        if (text.Contains("PASSWORD_HASH_INVALID", StringComparison.OrdinalIgnoreCase))
+            return "That password is not correct.";
+        if (text.Contains("PHONE_NUMBER_BANNED", StringComparison.OrdinalIgnoreCase))
+            return "Telegram does not allow this number to sign in.";
+        if (text.Contains("API_ID_INVALID", StringComparison.OrdinalIgnoreCase))
+            return "Telegram rejected this build's app keys. Telegram sign-in is not available in this build.";
+        if (text.Contains("FLOOD", StringComparison.OrdinalIgnoreCase))
+        {
+            var digits = new string(text.Where(char.IsDigit).ToArray());
+            return int.TryParse(digits, out var seconds) && seconds > 0
+                ? $"Telegram asked to wait {FormatWait(seconds)} before trying again."
+                : "Telegram asked to wait before trying again.";
+        }
+        if (text.Contains("network", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("socket", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("connect", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("timed out", StringComparison.OrdinalIgnoreCase))
+            return "Could not reach Telegram. Check your connection and try again.";
+        return "Telegram sign-in failed. Please try again.";
+    }
+
+    private static string FormatWait(int seconds)
+        => seconds >= 3600 ? $"{(seconds + 3599) / 3600} h"
+         : seconds >= 60 ? $"{(seconds + 59) / 60} min"
+         : $"{seconds} s";
+}

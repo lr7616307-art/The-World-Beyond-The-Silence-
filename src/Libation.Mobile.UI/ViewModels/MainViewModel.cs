@@ -368,12 +368,91 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<Audiobook> TelegramBooks { get; } = [];
     public bool IsAudibleSourceSelected => _librarySourceIndex == 0;
     public bool IsTelegramSourceSelected => _librarySourceIndex == 1;
+    // ---- Telegram account ----
+    private readonly ITelegramAccountService? _telegramAccount;
+    private TelegramAccountState _telegramState = new(TelegramLoginStep.NotConfigured);
+    private bool _telegramBusy;
+    private string _telegramPhoneInput = string.Empty;
+    private string _telegramCodeInput = string.Empty;
+    private string _telegramPasswordInput = string.Empty;
+
+    public TelegramLoginStep TelegramStep => _telegramState.Step;
+    public bool IsTelegramNotConfigured => TelegramStep == TelegramLoginStep.NotConfigured;
+    public bool IsTelegramSignedOut => TelegramStep == TelegramLoginStep.SignedOut;
+    public bool IsTelegramAwaitingCode => TelegramStep == TelegramLoginStep.AwaitingCode;
+    public bool IsTelegramAwaitingPassword => TelegramStep == TelegramLoginStep.AwaitingPassword;
+    public bool IsTelegramSignedIn => TelegramStep == TelegramLoginStep.SignedIn;
+    public bool ShowConnectTelegramButton => !IsTelegramSignedIn;
+    public bool TelegramControlsEnabled => !_telegramBusy;
+    public bool HasTelegramMessage => !string.IsNullOrWhiteSpace(_telegramState.Message);
+    public string TelegramMessage => _telegramState.Message ?? string.Empty;
+    public string TelegramPhoneInput { get => _telegramPhoneInput; set { if (_telegramPhoneInput == value) return; _telegramPhoneInput = value; OnPropertyChanged(); } }
+    public string TelegramCodeInput { get => _telegramCodeInput; set { if (_telegramCodeInput == value) return; _telegramCodeInput = value; OnPropertyChanged(); } }
+    public string TelegramPasswordInput { get => _telegramPasswordInput; set { if (_telegramPasswordInput == value) return; _telegramPasswordInput = value; OnPropertyChanged(); } }
+
+    public string TelegramAccountStatus => TelegramStep switch
+    {
+        TelegramLoginStep.NotConfigured => "Telegram is not configured in this build.",
+        TelegramLoginStep.SignedIn => $"Connected as {_telegramState.DisplayName}.",
+        TelegramLoginStep.AwaitingCode => "Enter the code Telegram sent you.",
+        TelegramLoginStep.AwaitingPassword => "Enter your Telegram two-step verification password.",
+        _ => "Not connected. Sign in with your phone number."
+    };
+
+    private void ApplyTelegramState(TelegramAccountState state)
+    {
+        _telegramState = state;
+        if (state.Step != TelegramLoginStep.AwaitingCode) TelegramCodeInput = string.Empty;
+        if (state.Step != TelegramLoginStep.AwaitingPassword) TelegramPasswordInput = string.Empty;
+        if (state.Step == TelegramLoginStep.SignedIn) TelegramPhoneInput = string.Empty;
+        foreach (var name in new[]
+        {
+            nameof(TelegramStep), nameof(IsTelegramNotConfigured), nameof(IsTelegramSignedOut), nameof(IsTelegramAwaitingCode),
+            nameof(IsTelegramAwaitingPassword), nameof(IsTelegramSignedIn), nameof(ShowConnectTelegramButton),
+            nameof(HasTelegramMessage), nameof(TelegramMessage), nameof(TelegramAccountStatus), nameof(TelegramLibraryEmptyMessage)
+        }) OnPropertyChanged(name);
+    }
+
+    private async Task RunTelegramAsync(Func<ITelegramAccountService, Task<TelegramAccountState>> action)
+    {
+        if (_telegramAccount is null || _telegramBusy) return;
+        _telegramBusy = true;
+        OnPropertyChanged(nameof(TelegramControlsEnabled));
+        try { ApplyTelegramState(await action(_telegramAccount)); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ApplyTelegramState(_telegramState with { Message = TelegramErrorMessages.Describe(ex.Message) });
+        }
+        finally
+        {
+            _telegramBusy = false;
+            OnPropertyChanged(nameof(TelegramControlsEnabled));
+        }
+    }
+
+    public Task TelegramStartLoginAsync() => RunTelegramAsync(s => s.StartLoginAsync(TelegramPhoneInput));
+    public Task TelegramSubmitCodeAsync() => RunTelegramAsync(s => s.SubmitCodeAsync(TelegramCodeInput));
+    public Task TelegramSubmitPasswordAsync() => RunTelegramAsync(s => s.SubmitPasswordAsync(TelegramPasswordInput));
+    public Task TelegramSignOutAsync() => RunTelegramAsync(s => s.SignOutAsync());
+
+    /// <summary>Abandons a half-finished login (wrong number, no code) and returns to the phone step.</summary>
+    public void TelegramCancelLogin() => _ = RunTelegramAsync(s => s.SignOutAsync());
+
+    private async Task LoadTelegramStateAsync(CancellationToken cancellationToken)
+    {
+        if (_telegramAccount is null) return;
+        try { ApplyTelegramState(await _telegramAccount.GetStateAsync(cancellationToken)); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception) { ApplyTelegramState(new TelegramAccountState(TelegramLoginStep.SignedOut)); }
+    }
+
     public bool HasNoTelegramBooks => TelegramBooks.Count == 0;
     public bool CanSyncActiveSource => IsAudibleSourceSelected && CanSync;
-    public string TelegramAccountStatus => "Not connected. Telegram sign-in arrives in a later update.";
-    public string TelegramLibraryEmptyMessage => string.IsNullOrWhiteSpace(_telegramSearchText)
-        ? "Connect Telegram to bring audiobooks from your chats and channels into this library."
-        : "No Telegram books match your search.";
+    public string TelegramLibraryEmptyMessage => !string.IsNullOrWhiteSpace(_telegramSearchText)
+        ? "No Telegram books match your search."
+        : IsTelegramSignedIn
+            ? "Telegram is connected. Choosing which chats to read arrives in the next update."
+            : "Connect Telegram to bring audiobooks from your chats and channels into this library.";
 
     public bool IsLibrarySearchOpen
     {
@@ -1161,8 +1240,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
         SelectedBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
     }
 
-    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, IAudiobookDetailsProvider? audiobookDetailsProvider = null, IDownloadSettingsStore? downloadSettingsStore = null)
+    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, IAudiobookDetailsProvider? audiobookDetailsProvider = null, IDownloadSettingsStore? downloadSettingsStore = null, ITelegramAccountService? telegramAccount = null)
     {
+        _telegramAccount = telegramAccount;
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _downloadQueue = downloadQueue ?? throw new ArgumentNullException(nameof(downloadQueue));
         _syncService = syncService;
@@ -1410,6 +1490,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             ErrorMessage = string.Empty;
             await _repository.EnsureInitializedAsync(InitialSamples, cancellationToken);
             await LoadDownloadSettingsAsync(cancellationToken);
+            await LoadTelegramStateAsync(cancellationToken);
             if (_syncStateStore is not null)
                 LastSuccessfulSync = await _syncStateStore.GetLastSuccessfulSyncAsync(cancellationToken);
             var stored = await _repository.GetBooksAsync(cancellationToken);

@@ -35,6 +35,7 @@
     <ProjectReference Include="..\Libation.Mobile.UI\Libation.Mobile.UI.csproj" />
     <ProjectReference Include="..\Libation.Mobile.Audible\Libation.Mobile.Audible.csproj" />
     <ProjectReference Include="..\Libation.Mobile.Archives\Libation.Mobile.Archives.csproj" />
+    <ProjectReference Include="..\Libation.Mobile.Telegram\Libation.Mobile.Telegram.csproj" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Libation.Mobile.Rust\Libation.Mobile.Rust.csproj" />
@@ -45,5 +46,17 @@
                           Condition="Exists('native-libs/arm64-v8a/librust_core.so')" />
     <AndroidNativeLibrary Include="native-libs/armeabi-v7a/librust_core.so" Abi="armeabi-v7a"
                           Condition="Exists('native-libs/armeabi-v7a/librust_core.so')" />
+  </ItemGroup>
+  <!-- Telegram app keys are supplied by CI from repository secrets (-p:TelegramApiId / -p:TelegramApiHash).
+       They are embedded as assembly metadata; empty when the secrets are missing. -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>TelegramApiId</_Parameter1>
+      <_Parameter2>$(TelegramApiId)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>TelegramApiHash</_Parameter1>
+      <_Parameter2>$(TelegramApiHash)</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
 </Project>

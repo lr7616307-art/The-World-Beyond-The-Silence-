@@ -126,6 +126,13 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         var libriSyncFetcher = new LibriSyncDirectFetcher(libriSyncDownloader);
         MainView.PlatformDirectAudiobookFetcherFactory = () => libriSyncFetcher;
         MainView.PlatformLocalAudioPlayerFactory = () => new AndroidLocalAudioPlayer();
+        var assemblyMetadata = System.Reflection.CustomAttributeExtensions
+            .GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>(typeof(AndroidApp).Assembly)
+            .ToDictionary(x => x.Key, x => x.Value);
+        var telegramKeys = Libation.Mobile.Telegram.TelegramAppKeys.TryCreate(
+            assemblyMetadata.GetValueOrDefault("TelegramApiId"), assemblyMetadata.GetValueOrDefault("TelegramApiHash"));
+        var telegramAccount = new Libation.Mobile.Telegram.TelegramAccountService(secrets, telegramKeys);
+        MainView.PlatformTelegramAccountServiceFactory = () => telegramAccount;
         MainView.PlatformUnprotectedAudioConverterFactory =
             () => new AndroidUnprotectedAudioConverter(this);
     }
