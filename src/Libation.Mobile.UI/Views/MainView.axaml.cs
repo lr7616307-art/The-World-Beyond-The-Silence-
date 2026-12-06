@@ -84,7 +84,10 @@ public partial class MainView : UserControl
         _viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
             syncStateStore, PlatformWidevineDiagnosticFactory, new AudiobookFileImportService(audioImport, coverDirectory),
             PlatformAudiobookDetailsProviderFactory?.Invoke(), downloadSettingsStore,
-            PlatformTelegramAccountServiceFactory?.Invoke());
+            PlatformTelegramAccountServiceFactory?.Invoke(),
+            PlatformTelegramMessageSourceFactory?.Invoke() is { } telegramSource
+                ? new TelegramCatalogueService(telegramSource, new JsonTelegramCatalogueStore(Path.Combine(dataDirectory, "telegram-catalogue.json")), repository)
+                : null);
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
             () => CurrentStorageProvider(),
             downloadSettingsStore, repository, audioImport);
@@ -1516,7 +1519,18 @@ public partial class MainView : UserControl
         => await _viewModel.ReloadAsync();
 
     private async void SyncLibraryClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => await SyncLibraryAndUpdateAccountAsync();
+    {
+        if (_viewModel.IsTelegramSourceSelected) await _viewModel.ScanTelegramAsync();
+        else await SyncLibraryAndUpdateAccountAsync();
+    }
+
+    private async void ChooseTelegramChatsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.OpenTelegramChatPickerAsync();
+    private void CloseTelegramChatsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseTelegramChatPicker();
+    private async void ScanTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ScanTelegramAsync();
+    private async void TelegramChatToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TelegramChatItem item }) await _viewModel.ToggleTelegramChatAsync(item);
+    }
 
     internal async Task SyncLibraryAndUpdateAccountAsync()
     {

@@ -395,6 +395,38 @@
             </StackPanel>
 
             <StackPanel IsVisible="{Binding IsTelegramSourceSelected}" Spacing="14">
+              <StackPanel Spacing="8" IsVisible="{Binding CanChooseTelegramChats}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <TextBlock Grid.Column="0" Text="{Binding TelegramSelectedLabel}" FontSize="13" Foreground="#C4B5FD" VerticalAlignment="Center"/>
+                  <Button Grid.Column="1" Content="Choose chats" Padding="14,8" Click="ChooseTelegramChatsClicked"
+                          IsEnabled="{Binding !IsTelegramScanning}"/>
+                </Grid>
+                <StackPanel Spacing="6" IsVisible="{Binding IsTelegramChatPickerOpen}">
+                  <ItemsControl ItemsSource="{Binding TelegramChats}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,10" Margin="0,0,0,4"
+                                Background="#171321" BorderBrush="#51416F" BorderThickness="1" Click="TelegramChatToggleClicked">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Grid.Column="0" Spacing="1">
+                              <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                              <TextBlock Text="{Binding Kind}" FontSize="11" Opacity="0.6"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text="{Binding SelectionMark}" FontSize="18" Foreground="#B9A5E8" VerticalAlignment="Center"/>
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Button Content="Done" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="CloseTelegramChatsClicked"/>
+                </StackPanel>
+                <Button Content="Scan selected chats" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12"
+                        IsEnabled="{Binding CanScanTelegram}" Click="ScanTelegramClicked"/>
+                <TextBlock Text="{Binding TelegramScanStatus}" IsVisible="{Binding HasTelegramScanStatus}"
+                           FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
+                <TextBlock Text="Only metadata is read while scanning. Nothing is downloaded until you tap a book."
+                           FontSize="11" Opacity="0.6" TextWrapping="Wrap"/>
+              </StackPanel>
               <StackPanel Spacing="10" IsVisible="{Binding HasNoTelegramBooks}" Margin="0,12">
                 <TextBlock Text="{Binding TelegramLibraryEmptyMessage}" FontSize="14" Opacity="0.75" TextWrapping="Wrap"/>
                 <Button Content="Connect Telegram" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"

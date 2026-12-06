@@ -409,7 +409,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         {
             nameof(TelegramStep), nameof(IsTelegramNotConfigured), nameof(IsTelegramSignedOut), nameof(IsTelegramAwaitingCode),
             nameof(IsTelegramAwaitingPassword), nameof(IsTelegramSignedIn), nameof(ShowConnectTelegramButton),
-            nameof(HasTelegramMessage), nameof(TelegramMessage), nameof(TelegramAccountStatus), nameof(TelegramLibraryEmptyMessage)
+            nameof(HasTelegramMessage), nameof(TelegramMessage), nameof(TelegramAccountStatus), nameof(TelegramLibraryEmptyMessage),
+            nameof(CanChooseTelegramChats), nameof(CanScanTelegram), nameof(CanSyncActiveSource)
         }) OnPropertyChanged(name);
     }
 
@@ -441,17 +442,106 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private async Task LoadTelegramStateAsync(CancellationToken cancellationToken)
     {
         if (_telegramAccount is null) return;
-        try { ApplyTelegramState(await _telegramAccount.GetStateAsync(cancellationToken)); }
+        try
+        {
+            ApplyTelegramState(await _telegramAccount.GetStateAsync(cancellationToken));
+            if (_telegramCatalogue is not null)
+            {
+                _telegramSelectedCount = await _telegramCatalogue.SelectedCountAsync(cancellationToken);
+                RaiseTelegramScanState();
+            }
+        }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception) { ApplyTelegramState(new TelegramAccountState(TelegramLoginStep.SignedOut)); }
     }
 
+    // ---- Telegram chats and scan ----
+    private readonly TelegramCatalogueService? _telegramCatalogue;
+    private bool _isTelegramScanning;
+    private bool _isTelegramChatPickerOpen;
+    private int _telegramSelectedCount;
+    private string _telegramScanStatus = string.Empty;
+    public ObservableCollection<TelegramChatItem> TelegramChats { get; } = [];
+
+    public bool CanChooseTelegramChats => IsTelegramSignedIn && _telegramCatalogue is not null;
+    public bool CanScanTelegram => CanChooseTelegramChats && !_isTelegramScanning && _telegramSelectedCount > 0;
+    public bool IsTelegramScanning => _isTelegramScanning;
+    public bool IsTelegramChatPickerOpen { get => _isTelegramChatPickerOpen; private set { if (_isTelegramChatPickerOpen == value) return; _isTelegramChatPickerOpen = value; OnPropertyChanged(); } }
+    public bool HasTelegramScanStatus => !string.IsNullOrWhiteSpace(_telegramScanStatus);
+    public string TelegramScanStatus { get => _telegramScanStatus; private set { if (_telegramScanStatus == value) return; _telegramScanStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasTelegramScanStatus)); } }
+    public string TelegramSelectedLabel => _telegramSelectedCount == 0 ? "No chats chosen yet" : _telegramSelectedCount == 1 ? "1 chat chosen" : $"{_telegramSelectedCount} chats chosen";
+
+    private void RaiseTelegramScanState()
+    {
+        OnPropertyChanged(nameof(CanChooseTelegramChats));
+        OnPropertyChanged(nameof(CanScanTelegram));
+        OnPropertyChanged(nameof(CanSyncActiveSource));
+        OnPropertyChanged(nameof(IsTelegramScanning));
+        OnPropertyChanged(nameof(TelegramSelectedLabel));
+    }
+
+    public async Task OpenTelegramChatPickerAsync()
+    {
+        if (_telegramCatalogue is null) return;
+        try
+        {
+            TelegramScanStatus = "Loading your chats…";
+            var chats = await _telegramCatalogue.RefreshChatsAsync();
+            TelegramChats.Clear();
+            foreach (var (chat, selected) in chats)
+                TelegramChats.Add(new TelegramChatItem(chat.Id, chat.Title, chat.Kind) { IsSelected = selected });
+            _telegramSelectedCount = TelegramChats.Count(c => c.IsSelected);
+            TelegramScanStatus = chats.Count == 0 ? "No channels or groups found in this Telegram account." : string.Empty;
+            IsTelegramChatPickerOpen = true;
+            RaiseTelegramScanState();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            TelegramScanStatus = TelegramErrorMessages.Describe(ex.Message);
+        }
+    }
+
+    public void CloseTelegramChatPicker() => IsTelegramChatPickerOpen = false;
+
+    public async Task ToggleTelegramChatAsync(TelegramChatItem item)
+    {
+        if (_telegramCatalogue is null) return;
+        item.IsSelected = !item.IsSelected;
+        _telegramSelectedCount = TelegramChats.Count(c => c.IsSelected);
+        await _telegramCatalogue.SetSelectedAsync(item.Id, item.IsSelected);
+        RaiseTelegramScanState();
+    }
+
+    public async Task ScanTelegramAsync(CancellationToken cancellationToken = default)
+    {
+        if (_telegramCatalogue is null || !CanScanTelegram) return;
+        _isTelegramScanning = true;
+        RaiseTelegramScanState();
+        try
+        {
+            var progress = new Progress<TelegramScanProgress>(p => TelegramScanStatus = p.Note
+                ?? $"Scanning {p.ChatTitle} ({p.ChatsDone + 1} of {p.ChatsTotal}): {p.MessagesScanned:N0} messages read, {p.BooksFound} books found.");
+            var result = await Task.Run(() => _telegramCatalogue.ScanAsync(progress, cancellationToken), cancellationToken);
+            await ReloadAsync(cancellationToken);
+            TelegramScanStatus = result.Message ?? (result.Incomplete
+                ? $"Found {result.BooksFound} books so far. Scan again to continue."
+                : $"Found {result.BooksFound} books" + (result.NeedsReview > 0 ? $" ({result.NeedsReview} need review)." : "."));
+        }
+        catch (OperationCanceledException) { TelegramScanStatus = "Scan stopped. It will continue where it left off."; }
+        catch (Exception ex) { TelegramScanStatus = TelegramErrorMessages.Describe(ex.Message); }
+        finally
+        {
+            _isTelegramScanning = false;
+            RaiseTelegramScanState();
+        }
+    }
+
     public bool HasNoTelegramBooks => TelegramBooks.Count == 0;
-    public bool CanSyncActiveSource => IsAudibleSourceSelected && CanSync;
+    public bool CanSyncActiveSource => IsAudibleSourceSelected ? CanSync : CanScanTelegram;
     public string TelegramLibraryEmptyMessage => !string.IsNullOrWhiteSpace(_telegramSearchText)
         ? "No Telegram books match your search."
         : IsTelegramSignedIn
-            ? "Telegram is connected. Choosing which chats to read arrives in the next update."
+            ? "Choose the chats that hold your audiobooks, then scan them. Only metadata is read until you download a book."
             : "Connect Telegram to bring audiobooks from your chats and channels into this library.";
 
     public bool IsLibrarySearchOpen
@@ -1240,9 +1330,10 @@ public sealed class MainViewModel : INotifyPropertyChanged
         SelectedBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
     }
 
-    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, IAudiobookDetailsProvider? audiobookDetailsProvider = null, IDownloadSettingsStore? downloadSettingsStore = null, ITelegramAccountService? telegramAccount = null)
+    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, IAudiobookDetailsProvider? audiobookDetailsProvider = null, IDownloadSettingsStore? downloadSettingsStore = null, ITelegramAccountService? telegramAccount = null, TelegramCatalogueService? telegramCatalogue = null)
     {
         _telegramAccount = telegramAccount;
+        _telegramCatalogue = telegramCatalogue;
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _downloadQueue = downloadQueue ?? throw new ArgumentNullException(nameof(downloadQueue));
         _syncService = syncService;

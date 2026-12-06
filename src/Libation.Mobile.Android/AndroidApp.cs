@@ -133,6 +133,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             assemblyMetadata.GetValueOrDefault("TelegramApiId"), assemblyMetadata.GetValueOrDefault("TelegramApiHash"));
         var telegramAccount = new Libation.Mobile.Telegram.TelegramAccountService(secrets, telegramKeys);
         MainView.PlatformTelegramAccountServiceFactory = () => telegramAccount;
+        MainView.PlatformTelegramMessageSourceFactory = () => new Libation.Mobile.Telegram.TelegramMessageSource(telegramAccount);
         MainView.PlatformUnprotectedAudioConverterFactory =
             () => new AndroidUnprotectedAudioConverter(this);
     }

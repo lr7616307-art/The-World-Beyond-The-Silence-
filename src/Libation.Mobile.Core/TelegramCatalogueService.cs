@@ -1,0 +1,256 @@
+using System.Text.Json;
+
+namespace Libation.Mobile.Core;
+
+/// <summary>Telegram told us to wait. The scan sleeps (short waits) or stops and resumes later (long ones).</summary>
+public sealed class TelegramFloodWaitException(int seconds)
+    : Exception($"Telegram asked to wait {seconds} seconds.")
+{
+    public int Seconds { get; } = seconds;
+}
+
+public sealed record TelegramHistoryPage(IReadOnlyList<TelegramMediaItem> Items, long OldestMessageId, long NewestMessageId, int MessagesRead);
+
+/// <summary>Reads chats and history from Telegram. The real one lives in Libation.Mobile.Telegram.</summary>
+public interface ITelegramMessageSource
+{
+    Task<IReadOnlyList<TelegramChatInfo>> ListChatsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// One page of messages, newest first. <paramref name="offsetId"/> 0 starts at the newest message,
+    /// otherwise the page holds messages older than it. <paramref name="minId"/> stops at messages newer than it.
+    /// </summary>
+    Task<TelegramHistoryPage> ReadPageAsync(long chatId, long offsetId, long minId, int limit, CancellationToken cancellationToken = default);
+}
+
+public sealed class TelegramChatState
+{
+    public string Title { get; set; } = string.Empty;
+    public string Kind { get; set; } = string.Empty;
+    public bool Selected { get; set; }
+    /// <summary>Highest message id ever read (new messages are fetched above it).</summary>
+    public long NewestSeen { get; set; }
+    /// <summary>Oldest message id read so far; the next backfill page starts below it.</summary>
+    public long BackfillCursor { get; set; }
+    public bool BackfillComplete { get; set; }
+    public long MessagesScanned { get; set; }
+    public List<TelegramMediaItem> Items { get; set; } = [];
+}
+
+public sealed class TelegramCatalogueData
+{
+    public Dictionary<long, TelegramChatState> Chats { get; set; } = [];
+}
+
+public interface ITelegramCatalogueStore
+{
+    Task<TelegramCatalogueData> LoadAsync(CancellationToken cancellationToken = default);
+    Task SaveAsync(TelegramCatalogueData data, CancellationToken cancellationToken = default);
+}
+
+public sealed class JsonTelegramCatalogueStore(string filePath) : ITelegramCatalogueStore
+{
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public async Task<TelegramCatalogueData> LoadAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!File.Exists(filePath)) return new TelegramCatalogueData();
+            await using var stream = File.OpenRead(filePath);
+            return await JsonSerializer.DeserializeAsync<TelegramCatalogueData>(stream, Options, cancellationToken)
+                ?? new TelegramCatalogueData();
+        }
+        catch (JsonException) { return new TelegramCatalogueData(); }
+        finally { _gate.Release(); }
+    }
+
+    public async Task SaveAsync(TelegramCatalogueData data, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
+            var temp = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            await using (var stream = File.Create(temp))
+                await JsonSerializer.SerializeAsync(stream, data, Options, cancellationToken);
+            File.Move(temp, filePath, overwrite: true);
+        }
+        finally { _gate.Release(); }
+    }
+}
+
+public sealed record TelegramScanProgress(string ChatTitle, int ChatsDone, int ChatsTotal, long MessagesScanned, int BooksFound, string? Note = null);
+
+public sealed record TelegramScanResult(int ChatsScanned, int BooksFound, int NeedsReview, bool Incomplete, string? Message);
+
+/// <summary>
+/// Scans the chats the user selected: all available history, in pages, with a checkpoint after
+/// every page so an interrupted scan resumes. Only metadata is read; downloads happen on tap.
+/// </summary>
+public sealed class TelegramCatalogueService(
+    ITelegramMessageSource source,
+    ITelegramCatalogueStore store,
+    ILibraryRepository library)
+{
+    public const int PageSize = 100;
+    public static TimeSpan MaxInlineFloodWait { get; set; } = TimeSpan.FromMinutes(2);
+    /// <summary>Test hook; production waits for real.</summary>
+    public Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = (t, c) => Task.Delay(t, c);
+
+    public async Task<IReadOnlyList<TelegramChatState>> GetChatsAsync(CancellationToken cancellationToken = default)
+    {
+        var data = await store.LoadAsync(cancellationToken);
+        return data.Chats.Select(kv => kv.Value).ToList();
+    }
+
+    /// <summary>Refreshes the list of chats from Telegram, keeping each chat's selection and checkpoint.</summary>
+    public async Task<IReadOnlyList<(TelegramChatInfo Chat, bool Selected)>> RefreshChatsAsync(CancellationToken cancellationToken = default)
+    {
+        var chats = await source.ListChatsAsync(cancellationToken);
+        var data = await store.LoadAsync(cancellationToken);
+        foreach (var chat in chats)
+        {
+            if (!data.Chats.TryGetValue(chat.Id, out var state)) data.Chats[chat.Id] = state = new TelegramChatState();
+            state.Title = chat.Title;
+            state.Kind = chat.Kind;
+        }
+        await store.SaveAsync(data, cancellationToken);
+        return chats.Select(c => (c, data.Chats[c.Id].Selected)).ToList();
+    }
+
+    public async Task SetSelectedAsync(long chatId, bool selected, CancellationToken cancellationToken = default)
+    {
+        var data = await store.LoadAsync(cancellationToken);
+        if (!data.Chats.TryGetValue(chatId, out var state)) data.Chats[chatId] = state = new TelegramChatState();
+        state.Selected = selected;
+        await store.SaveAsync(data, cancellationToken);
+    }
+
+    public async Task<int> SelectedCountAsync(CancellationToken cancellationToken = default)
+        => (await store.LoadAsync(cancellationToken)).Chats.Values.Count(c => c.Selected);
+
+    public async Task<TelegramScanResult> ScanAsync(IProgress<TelegramScanProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var data = await store.LoadAsync(cancellationToken);
+        var selected = data.Chats.Where(kv => kv.Value.Selected).ToList();
+        var done = 0;
+        var incomplete = false;
+        string? message = null;
+        foreach (var (chatId, state) in selected)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await ScanChatAsync(chatId, state, data, done, selected.Count, progress, cancellationToken);
+            }
+            catch (TelegramFloodWaitException flood)
+            {
+                incomplete = true;
+                message = $"Telegram asked to wait {FormatWait(flood.Seconds)}. The scan keeps its place and will continue next time.";
+                await store.SaveAsync(data, cancellationToken);
+                break;
+            }
+            done++;
+        }
+        var books = await PublishAsync(data, cancellationToken);
+        var review = books.Count(b => b.NeedsReview);
+        incomplete |= selected.Any(kv => !kv.Value.BackfillComplete);
+        return new TelegramScanResult(done, books.Count, review, incomplete, message);
+    }
+
+    private async Task ScanChatAsync(long chatId, TelegramChatState state, TelegramCatalogueData data, int done, int total,
+        IProgress<TelegramScanProgress>? progress, CancellationToken token)
+    {
+        void Report(string? note = null) => progress?.Report(new TelegramScanProgress(
+            state.Title, done, total, state.MessagesScanned,
+            TelegramCatalogueBuilder.Build(chatId, state.Title, state.Items).Count, note));
+
+        // Pass A: anything newer than what we have already seen (everything, on the first run).
+        await TraverseAsync(chatId, state, data, offsetId: 0, minId: state.NewestSeen, trackCursor: !state.BackfillComplete && state.BackfillCursor == 0, Report, token);
+        // Pass B: carry on backwards from the checkpoint until the start of the chat.
+        if (!state.BackfillComplete && state.BackfillCursor > 0)
+            await TraverseAsync(chatId, state, data, offsetId: state.BackfillCursor, minId: 0, trackCursor: true, Report, token);
+        state.BackfillComplete = true;
+        await store.SaveAsync(data, token);
+        Report();
+    }
+
+    private async Task TraverseAsync(long chatId, TelegramChatState state, TelegramCatalogueData data, long offsetId, long minId,
+        bool trackCursor, Action<string?> report, CancellationToken token)
+    {
+        var offset = offsetId;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            var page = await ReadWithWaitAsync(chatId, offset, minId, report, token);
+            if (page.MessagesRead == 0) break;
+            var known = state.Items.Select(i => i.MessageId).ToHashSet();
+            state.Items.AddRange(page.Items.Where(i => known.Add(i.MessageId)));
+            state.MessagesScanned += page.MessagesRead;
+            if (page.NewestMessageId > state.NewestSeen) state.NewestSeen = page.NewestMessageId;
+            if (trackCursor && (state.BackfillCursor == 0 || page.OldestMessageId < state.BackfillCursor))
+                state.BackfillCursor = page.OldestMessageId;
+            await store.SaveAsync(data, token); // checkpoint after every page
+            report(null);
+            if (page.MessagesRead < PageSize || page.OldestMessageId <= 1) break;
+            offset = page.OldestMessageId;
+        }
+    }
+
+    private async Task<TelegramHistoryPage> ReadWithWaitAsync(long chatId, long offset, long minId, Action<string?> report, CancellationToken token)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await source.ReadPageAsync(chatId, offset, minId, PageSize, token); }
+            catch (TelegramFloodWaitException flood) when (attempt < 3 && TimeSpan.FromSeconds(flood.Seconds) <= MaxInlineFloodWait)
+            {
+                report($"Waiting {FormatWait(flood.Seconds)} (Telegram asked us to slow down)…");
+                await Delay(TimeSpan.FromSeconds(flood.Seconds + 1), token);
+            }
+        }
+    }
+
+    /// <summary>Rebuilds the Telegram cards of every chat and merges them into the library.</summary>
+    private async Task<IReadOnlyList<TelegramBook>> PublishAsync(TelegramCatalogueData data, CancellationToken token)
+    {
+        var books = data.Chats
+            .Where(kv => kv.Value.Selected)
+            .SelectMany(kv => TelegramCatalogueBuilder.Build(kv.Key, kv.Value.Title, kv.Value.Items))
+            .ToList();
+        var existing = (await library.GetBooksAsync(token)).Where(b => b.Source == AudiobookSource.Telegram).ToDictionary(b => b.Id);
+        var wantedIds = books.Select(b => b.Id).ToHashSet();
+
+        foreach (var book in books)
+        {
+            if (existing.ContainsKey(book.Id)) continue; // the user's edits and device state always win
+            await library.UpsertAsync(ToAudiobook(book), token);
+        }
+        // Metadata-only cards that no longer match a group (a series just grew) are replaced, never ones with audio.
+        foreach (var old in existing.Values.Where(b => !wantedIds.Contains(b.Id)
+                     && string.IsNullOrWhiteSpace(b.AudioFilePath) && b.Tracks.Count == 0 && b.PlaybackPositionMilliseconds == 0))
+            await library.RemoveAsync(old.Id, token);
+        return books;
+    }
+
+    public static Audiobook ToAudiobook(TelegramBook book) => new(
+        book.Id, book.Title, book.Author, string.Empty,
+        book.DurationSeconds > 0 ? FormatDuration(book.DurationSeconds) : string.Empty,
+        book.NeedsReview ? TelegramCatalogueBuilder.ReviewStatus : TelegramCatalogueBuilder.SourceStatus)
+    {
+        Description = book.NeedsReview && book.ReviewReason is not null
+            ? $"{book.ReviewReason}\n\n{book.Description}".Trim()
+            : book.Description
+    };
+
+    private static string FormatDuration(int seconds)
+    {
+        var t = TimeSpan.FromSeconds(seconds);
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}h {t.Minutes}m" : $"{Math.Max(1, t.Minutes)}m";
+    }
+
+    private static string FormatWait(int seconds)
+        => seconds >= 3600 ? $"{(seconds + 3599) / 3600} h" : seconds >= 60 ? $"{(seconds + 59) / 60} min" : $"{seconds} s";
+}
