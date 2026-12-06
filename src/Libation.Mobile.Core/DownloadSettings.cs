@@ -21,7 +21,8 @@ public sealed record DownloadSettings(
     DownloadFolderOrganization FolderOrganization = DownloadFolderOrganization.AuthorBook,
     AudibleDownloadQuality AudibleQuality = AudibleDownloadQuality.Normal,
     bool SaveCoverImage = true,
-    int MaxParallelDownloads = 1)
+    int MaxParallelDownloads = 1,
+    bool DeleteArchivesAfterImport = true)
 {
     public bool HasSelectedDirectory => !string.IsNullOrWhiteSpace(DirectoryBookmark);
 
@@ -68,6 +69,21 @@ public sealed record DownloadSettings(
             MaxParallelDownloads = Math.Clamp(MaxParallelDownloads, 1, 5)
         };
     }
+}
+
+/// <summary>Where each source keeps its files below the chosen download folder.</summary>
+public static class DownloadFolders
+{
+    /// <summary>
+    /// Sub-folder for a source. Audible and local books keep their existing layout (null) so books
+    /// already on disk are never moved; Telegram and torrent downloads go to their own folder.
+    /// </summary>
+    public static string? SourceFolderName(AudiobookSource source) => source switch
+    {
+        AudiobookSource.Telegram => "Telegram",
+        AudiobookSource.Torrent => "Torrent",
+        _ => null
+    };
 }
 
 public interface IDownloadSettingsStore

@@ -14,6 +14,20 @@ public enum DownloadStatus
     Paused
 }
 
+/// <summary>
+/// Steps a download goes through, whatever the transport. The live step is shown through
+/// <see cref="DownloadQueueItem.Stage"/> using these names.
+/// </summary>
+public static class DownloadStages
+{
+    public const string Resolving = "Resolving";
+    public const string Downloading = "Downloading";
+    public const string Verifying = "Verifying";
+    public const string Extracting = "Extracting";
+    public const string Importing = "Importing";
+    public const string Saving = "Saving";
+}
+
 public sealed record DownloadQueueItem(
     string AudiobookId,
     DownloadStatus Status,
@@ -25,6 +39,10 @@ public sealed record DownloadQueueItem(
     long BytesReceived = 0,
     long? TotalBytes = null)
 {
+    /// <summary>Which source this download belongs to (derived from the id).</summary>
+    [JsonIgnore]
+    public AudiobookSource Source => AudiobookIds.SourceOf(AudiobookId);
+
     [JsonIgnore]
     public bool CanRetry => Status == DownloadStatus.Failed;
 

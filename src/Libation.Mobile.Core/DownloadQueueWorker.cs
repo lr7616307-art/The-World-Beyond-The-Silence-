@@ -62,8 +62,7 @@ public sealed class DownloadQueueWorker
     private readonly AudioFileDownloader _downloader;
     private readonly IAuthorizedAudioDownloadSource _source;
     private readonly IAudioDownloadCompletionHandler? _completionHandler;
-    private readonly IDirectAudiobookFetcher? _directFetcher;
-    private readonly Func<AudibleDownloadQuality>? _quality;
+    private readonly List<IDownloadTransport> _transports = [];
     private readonly SemaphoreSlim _runGate = new(1, 1);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _itemTokens = new();
 
@@ -81,10 +80,12 @@ public sealed class DownloadQueueWorker
         IAuthorizedAudioDownloadSource source,
         IAudioDownloadCompletionHandler? completionHandler = null,
         IDirectAudiobookFetcher? directFetcher = null,
-        Func<AudibleDownloadQuality>? quality = null)
+        Func<AudibleDownloadQuality>? quality = null,
+        IEnumerable<IDownloadTransport>? transports = null)
     {
-        _directFetcher = directFetcher;
-        _quality = quality;
+        // Other sources are tried first; the Audible pipeline keeps behaving exactly as before.
+        if (transports is not null) _transports.AddRange(transports);
+        if (directFetcher is not null) _transports.Add(new DirectFetcherTransport(directFetcher, quality));
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _downloader = downloader ?? throw new ArgumentNullException(nameof(downloader));
         _source = source ?? throw new ArgumentNullException(nameof(source));
@@ -148,18 +149,17 @@ public sealed class DownloadQueueWorker
             string? directPath = null;
             try
             {
-                if (_directFetcher is not null && _directFetcher.CanHandle(item))
+                var transport = _transports.FirstOrDefault(t => t.CanHandle(item));
+                if (transport is not null)
                 {
                     // Licence, unlock, and copying a book into the user's folder are heavy I/O.
                     // They must never run on the caller's (UI) thread or Android reports
                     // "app isn't responding".
-                    var fetcher = _directFetcher;
                     var directProgress = new DirectProgress(_queue, item.AudiobookId, progress);
-                    var quality = _quality?.Invoke() ?? AudibleDownloadQuality.High;
                     DiagnosticLog.Write($"worker start book={item.AudiobookId}");
                     directPath = await Task.Run(async () =>
                     {
-                        var path = await fetcher.FetchAsync(item, quality, directProgress, itemToken)
+                        var path = await transport.FetchAsync(item, directProgress, itemToken)
                             .ConfigureAwait(false);
                         await directProgress.FlushAsync().ConfigureAwait(false);
                         if (_completionHandler is not null)

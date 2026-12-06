@@ -112,6 +112,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string AudibleDownloadQualityLabel => _downloadSettings.AudibleQuality == AudibleDownloadQuality.High
         ? "High quality"
         : "Normal quality";
+    public string DeleteArchivesLabel => _downloadSettings.DeleteArchivesAfterImport ? "On" : "Off";
     public int MaxParallelDownloads => _downloadSettings.MaxParallelDownloads;
     public string ParallelDownloadsLabel => MaxParallelDownloads == 1
         ? "1 at a time"
@@ -193,6 +194,17 @@ public sealed class MainViewModel : INotifyPropertyChanged
             : "Cover pictures will no longer be saved beside new audiobooks. The cover stays inside the audio file.";
     }
 
+    public async Task ToggleDeleteArchivesAfterImportAsync(CancellationToken cancellationToken = default)
+    {
+        _downloadSettings = (_downloadSettings with { DeleteArchivesAfterImport = !_downloadSettings.DeleteArchivesAfterImport }).Normalize();
+        if (_downloadSettingsStore is not null)
+            await _downloadSettingsStore.SaveAsync(_downloadSettings, cancellationToken);
+        RaiseDownloadSettingsChanged();
+        DownloadSettingsStatus = _downloadSettings.DeleteArchivesAfterImport
+            ? "Downloaded ZIP/RAR/7z files will be deleted after their audiobook is imported."
+            : "Downloaded ZIP/RAR/7z files will be kept after import.";
+    }
+
     public void ReportDownloadSettingsStatus(string message) => DownloadSettingsStatus = message;
 
     private async Task LoadDownloadSettingsAsync(CancellationToken cancellationToken)
@@ -218,6 +230,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(AudibleDownloadQualityLabel));
         OnPropertyChanged(nameof(ParallelDownloadsLabel));
         OnPropertyChanged(nameof(SaveCoverImageLabel));
+        OnPropertyChanged(nameof(DeleteArchivesLabel));
         OnPropertyChanged(nameof(DownloadFolderOrganizationExample));
         OnPropertyChanged(nameof(HasSelectedDownloadDirectory));
     }

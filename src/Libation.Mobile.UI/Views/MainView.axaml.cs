@@ -1997,6 +1997,15 @@ public partial class MainView : UserControl
         }
     }
 
+    private async void ToggleDeleteArchivesClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        try { await _viewModel.ToggleDeleteArchivesAfterImportAsync(); }
+        catch (Exception)
+        {
+            _viewModel.ReportDownloadSettingsStatus("Could not save the archive preference.");
+        }
+    }
+
     private async void PlayDownloadedBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: Audiobook book })
