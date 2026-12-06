@@ -7,12 +7,12 @@ CI is the only compiler; run `gh workflow run android.yml --ref claude/telegram-
 
 ## 0. Scope decision (needs user confirmation, see questions)
 - IN: Telegram connector, shared multi-track audiobooks, shared archive extraction, generic torrent/magnet transport, library tabs, universal settings, sync coordinator.
-- OUT (proposed): an Audiobook Bay site scraper/login connector. Its catalogue is overwhelmingly unlicensed copies; the assistant will not build it. A neutral "Add magnet link / .torrent file" import (user supplies the link) covers legitimate torrents (public-domain, LibriVox, own files).
+- OUT (assistant's decision, independent of whether a login is needed): an Audiobook Bay site scraper/login connector. Its catalogue is overwhelmingly unlicensed copies; the assistant will not build it. A neutral "Add magnet link / .torrent file" import (user supplies the link) covers legitimate torrents (public-domain, LibriVox, own files).
 - Telegram: only the user's own account and chats they selected; protected (no-forward/no-save) media is never downloaded.
 
 ## 0.1 Decisions confirmed by the user (2026-12-06)
 1. Scope: Telegram + shared infrastructure + generic magnet/.torrent import. No Audiobook Bay site connector.
-2. Telegram api_id / api_hash: entered by the user in Telegram Settings, stored encrypted (`AndroidSecretStore`); nothing in the repo or CI secrets. The Connect button stays disabled until both are filled.
+2. Telegram login is simple for the end user: phone number -> code -> (2FA password only if the account has one). The app's own api_id/api_hash (one-time, from my.telegram.org, created by the owner) are injected at build time from GitHub Actions secrets `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` and compiled into the build; never committed, never typed in the app. If the secrets are missing, the Connect button shows 'Telegram is not configured in this build'.  (Supersedes the earlier 'paste keys in settings' answer.)
 3. First scan of a selected chat: ALL available history. Must therefore be paged (e.g. 100 messages per request), resumable via a per-chat checkpoint, cancellable, with visible progress ("chat X: 4,200 messages checked"), flood-wait aware, and must never block the UI thread.
 4. Defaults accepted: download only on Download tap; "Needs review" for uncertain groups; separate cards per source with shared local audio; search icon searches active tab; stop seeding after download; delete archives after successful import.
 
