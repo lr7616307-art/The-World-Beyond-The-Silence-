@@ -2,6 +2,7 @@ using Libation.Mobile.Core;
 using MonoTorrent;
 using MonoTorrent.Client;
 using MtTorrent = MonoTorrent.Torrent;
+using TorrentException = Libation.Mobile.Core.TorrentException;
 
 namespace Libation.Mobile.Torrent;
 
