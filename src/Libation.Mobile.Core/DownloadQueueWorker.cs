@@ -14,6 +14,18 @@ public interface IAuthorizedAudioDownloadSource
         => ResolveAsync(item.AudiobookId, cancellationToken);
 }
 
+/// <summary>
+/// Implemented by handlers that can publish a book made of several audio files. A transport signals
+/// this by returning a directory: its audio files, in natural name order, are the book's tracks.
+/// </summary>
+public interface IMultiFileDownloadCompletionHandler
+{
+    Task PublishTracksAsync(
+        DownloadQueueItem item,
+        IReadOnlyList<string> stagingFilePaths,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IAudioDownloadCompletionHandler
 {
     /// <summary>
@@ -168,8 +180,19 @@ public sealed class DownloadQueueWorker
                                 item.AudiobookId, 0, null, 100, "Saving"));
                             try
                             {
-                                await _completionHandler.PublishAsync(item, path, itemToken)
-                                    .ConfigureAwait(false);
+                                if (Directory.Exists(path))
+                                {
+                                    if (_completionHandler is not IMultiFileDownloadCompletionHandler multi)
+                                        throw new InvalidOperationException("This build cannot save books made of several files.");
+                                    var files = AudioTrackTimeline.NaturalOrder(
+                                        Directory.GetFiles(path).Where(f => LocalAudioImportService.IsSupportedFileName(f)),
+                                        f => Path.GetFileName(f)).ToList();
+                                    if (files.Count == 0) throw new InvalidDataException("The download contained no audio files.");
+                                    await multi.PublishTracksAsync(item, files, itemToken).ConfigureAwait(false);
+                                }
+                                else
+                                    await _completionHandler.PublishAsync(item, path, itemToken)
+                                        .ConfigureAwait(false);
                             }
                             catch (DownloadFailureException) { throw; }
                             catch (Exception publishException) when (publishException is not OperationCanceledException)

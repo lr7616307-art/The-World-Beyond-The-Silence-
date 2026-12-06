@@ -131,6 +131,40 @@ public sealed class LocalAudioImportService
         }
     }
 
+    /// <summary>
+    /// Like <see cref="ImportByMoveAsync"/> for one file of a multi-file book. Each track keeps its own
+    /// stable private name (id hash + track number) so the files of a book never collide.
+    /// </summary>
+    public async Task<string> ImportTrackByMoveAsync(
+        string audiobookId, int trackIndex, string sourceFileName, string sourcePath,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+        var extension = Path.GetExtension(sourceFileName);
+        if (!SupportedExtensions.Contains(extension))
+            throw new NotSupportedException("Choose an MP3, M4A, M4B, AAC, FLAC, OGG, OPUS or WAV audio file.");
+        var info = new FileInfo(sourcePath);
+        if (!info.Exists || info.Length == 0) throw new InvalidDataException("The audio file is empty.");
+        if (info.Length > _maximumFileBytes)
+            throw new InvalidDataException($"Audio file exceeds the {_maximumFileBytes} byte import limit.");
+        Directory.CreateDirectory(_storageDirectory);
+        var idHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(audiobookId))).ToLowerInvariant();
+        var destination = Path.Combine(_storageDirectory, $"{idHash}-{trackIndex:000}{extension.ToLowerInvariant()}");
+        try
+        {
+            File.Move(sourcePath, destination, overwrite: true);
+        }
+        catch (IOException)
+        {
+            await using (var input = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true))
+            await using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, useAsync: true))
+                await input.CopyToAsync(output, BufferSize, cancellationToken);
+            try { File.Delete(sourcePath); } catch (IOException) { }
+        }
+        return destination;
+    }
+
     public static bool IsSupportedFileName(string? fileName)
         => !string.IsNullOrWhiteSpace(fileName)
            && SupportedExtensions.Contains(Path.GetExtension(fileName));

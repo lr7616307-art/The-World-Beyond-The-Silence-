@@ -13,5 +13,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Libation.Mobile.Core/Libation.Mobile.Core.csproj" />
+    <ProjectReference Include="../Libation.Mobile.Archives/Libation.Mobile.Archives.csproj" />
   </ItemGroup>
 </Project>

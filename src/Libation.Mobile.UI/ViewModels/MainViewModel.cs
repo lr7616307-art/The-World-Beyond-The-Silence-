@@ -1075,7 +1075,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     }
     /// <summary>Own imports can be deleted; an Audible title on this device can be removed from the device.</summary>
     private static bool CanRemove(Audiobook book) =>
-        book.IsProviderCatalogueEntry ? !string.IsNullOrWhiteSpace(book.AudioFilePath) : book.CanDelete;
+        book.Source != AudiobookSource.Local ? !string.IsNullOrWhiteSpace(book.AudioFilePath) : book.CanDelete;
 
     public void RequestRemoveBook(string audiobookId)
     {
@@ -1890,23 +1890,31 @@ public sealed class MainViewModel : INotifyPropertyChanged
             _selectedAudiobookIds.Remove(audiobookId);
             RaiseSelectionState();
             RaiseNavigationState();
-            if (book.IsProviderCatalogueEntry)
+            if (book.Source != AudiobookSource.Local)
             {
-                // An Audible title: forget only the copy on this device. Your own files are never deleted;
+                // A catalogue title (Audible, Telegram): forget only the copy on this device. Your own files are never deleted;
                 // a copy the app made itself is.
                 var path = book.AudioFilePath;
                 if (!string.IsNullOrWhiteSpace(path) && !AudioPath.IsReference(path))
                 {
                     try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
                 }
+                foreach (var track in book.Tracks)
+                {
+                    if (!string.IsNullOrWhiteSpace(track.Path) && !AudioPath.IsReference(track.Path))
+                    {
+                        try { if (File.Exists(track.Path)) File.Delete(track.Path); } catch (Exception) { }
+                    }
+                }
                 await _repository.UpsertAsync(book with
                 {
                     AudioFilePath = null,
+                    Tracks = Array.Empty<AudioTrack>(),
                     FileSizeBytes = 0,
                     PlaybackPositionMilliseconds = 0,
                     LastPlayedUtcTicks = 0,
                     ListeningStatus = "Not started",
-                    Status = "Library"
+                    Status = book.Source == AudiobookSource.Telegram ? TelegramCatalogueBuilder.SourceStatus : "Library"
                 }, cancellationToken);
             }
             else
@@ -2265,6 +2273,25 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception) { ErrorMessage = "Could not update the local download queue."; }
+    }
+
+    /// <summary>Queues a download for a catalogue book from a non-Audible source (Telegram, later torrents).</summary>
+    public async Task EnqueueSourceDownloadAsync(Audiobook book, CancellationToken cancellationToken = default)
+    {
+        if (book.Source is AudiobookSource.Local or AudiobookSource.Audible) return;
+        try
+        {
+            await _downloadQueue.EnqueueAsync(book.Id, cancellationToken);
+            await ReloadQueueAsync(cancellationToken);
+            ErrorMessage = string.Empty;
+            DownloadSettingsStatus = "Added to the download queue.";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception)
+        {
+            ErrorMessage = "Could not add this book to the download queue.";
+            DownloadSettingsStatus = ErrorMessage;
+        }
     }
 
     public async Task EnqueueAudibleDownloadAsync(

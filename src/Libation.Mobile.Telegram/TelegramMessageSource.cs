@@ -7,7 +7,7 @@ namespace Libation.Mobile.Telegram;
 /// Reads the user's chats and their audio/archive files through WTelegramClient.
 /// Reads metadata only. Voice notes and files Telegram protects from saving are never listed.
 /// </summary>
-public sealed class TelegramMessageSource(TelegramAccountService account) : ITelegramMessageSource
+public sealed class TelegramMessageSource(TelegramAccountService account) : ITelegramMessageSource, ITelegramFileSource
 {
     private readonly Dictionary<long, InputPeer> _peers = [];
     private readonly Dictionary<long, bool> _chatProtected = [];
@@ -60,6 +60,33 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
                 message.message ?? string.Empty, isProtected));
         }
         return new TelegramHistoryPage(items, oldest, newest, read);
+    }
+
+    public async Task DownloadAsync(TelegramMediaItem item, Stream destination, IProgress<long> bytesWritten, CancellationToken cancellationToken = default)
+    {
+        var client = await RequireClientAsync(cancellationToken);
+        if (!_peers.ContainsKey(item.ChatId)) await ListChatsAsync(cancellationToken);
+        if (!_peers.TryGetValue(item.ChatId, out var peer))
+            throw new TelegramDownloadException("You no longer have access to this Telegram chat.");
+
+        var fetched = await Call(() => client.GetMessages(peer, new InputMessageID { id = (int)item.MessageId }));
+        var message = fetched.Messages.OfType<Message>().FirstOrDefault();
+        if (message?.media is not MessageMediaDocument { document: Document document })
+            throw new TelegramDownloadException("This file was removed from the Telegram chat.");
+        if (_chatProtected.GetValueOrDefault(item.ChatId) || message.flags.HasFlag(Message.Flags.noforwards))
+            throw new TelegramDownloadException("Telegram marks this file as protected, so it cannot be saved.");
+
+        try
+        {
+            await client.DownloadFileAsync(document, destination, progress: (transmitted, total) => bytesWritten.Report(transmitted))
+                .WaitAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && ex is not TelegramDownloadException
+            && ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase))
+        {
+            var digits = new string(ex.Message.Where(char.IsDigit).ToArray());
+            throw new TelegramFloodWaitException(int.TryParse(digits, out var s) ? s : 60);
+        }
     }
 
     private async Task<WTelegram.Client> RequireClientAsync(CancellationToken cancellationToken)

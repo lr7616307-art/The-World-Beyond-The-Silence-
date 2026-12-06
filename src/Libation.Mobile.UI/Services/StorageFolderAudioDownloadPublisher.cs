@@ -8,19 +8,22 @@ namespace Libation.Mobile.UI.Services;
 /// Storage Access Framework folder selected in Settings and attaches a private
 /// playable copy to the local catalogue.
 /// </summary>
-public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompletionHandler, IProtectedAudioDownloadCompletionHandler
+public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompletionHandler, IProtectedAudioDownloadCompletionHandler, IMultiFileDownloadCompletionHandler
 {
     private readonly Func<IStorageProvider?> _storageProviderFactory;
     private readonly IDownloadSettingsStore _settingsStore;
     private readonly ILibraryRepository _repository;
     private readonly LocalAudioImportService _audioImportService;
+    private readonly AudiobookFileImportService? _fileImportService;
 
     public StorageFolderAudioDownloadPublisher(
         Func<IStorageProvider?> storageProviderFactory,
         IDownloadSettingsStore settingsStore,
         ILibraryRepository repository,
-        LocalAudioImportService audioImportService)
+        LocalAudioImportService audioImportService,
+        AudiobookFileImportService? fileImportService = null)
     {
+        _fileImportService = fileImportService;
         _storageProviderFactory = storageProviderFactory ?? throw new ArgumentNullException(nameof(storageProviderFactory));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
@@ -89,6 +92,144 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
                 "Saved in the app, but copying to your folder failed: " +
                 DownloadDiagnostics.Describe("Copying to your folder", exception),
                 exception);
+        }
+    }
+
+    /// <summary>
+    /// Publishes a book made of several files: private copies first (so the book is playable at once),
+    /// then a copy of every file into the user's folder, after which the book plays from there.
+    /// </summary>
+    public async Task PublishTracksAsync(
+        DownloadQueueItem item,
+        IReadOnlyList<string> stagingFilePaths,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(stagingFilePaths);
+        if (stagingFilePaths.Count == 0) throw new InvalidDataException("The download contained no audio files.");
+        if (_fileImportService is null)
+            throw new InvalidOperationException("This build cannot read the details of multi-file audiobooks.");
+
+        var book = (await _repository.GetBooksAsync(cancellationToken))
+            .FirstOrDefault(entry => string.Equals(entry.Id, item.AudiobookId, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException("The audiobook is no longer in the local catalogue.");
+
+        // 1. Private copies, then read durations and chapters from them.
+        DiagnosticLog.Phase = "register";
+        var names = stagingFilePaths.Select(Path.GetFileName).ToList();
+        var privatePaths = new List<string>();
+        for (var i = 0; i < stagingFilePaths.Count; i++)
+            privatePaths.Add(await _audioImportService.ImportTrackByMoveAsync(book.Id, i, names[i]!, stagingFilePaths[i], cancellationToken));
+
+        var streams = new List<FileStream>();
+        AudiobookImportResult imported;
+        try
+        {
+            var sources = privatePaths.Select((path, i) =>
+            {
+                var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
+                streams.Add(stream);
+                return new AudioTrackSource(names[i]!, path, stream);
+            }).ToList();
+            imported = await _fileImportService.ImportTracksReferenceAsync(book.Id, sources, cancellationToken);
+        }
+        finally { foreach (var stream in streams) stream.Dispose(); }
+
+        // Keep the user's title/author; fill in only what the files add.
+        var registered = book with
+        {
+            AudioFilePath = imported.AudioFilePath,
+            Tracks = imported.Tracks,
+            Chapters = imported.Chapters.Count > 0 ? imported.Chapters : book.Chapters,
+            FileSizeBytes = imported.FileSizeBytes,
+            Length = string.IsNullOrWhiteSpace(book.Length) ? imported.Length : book.Length,
+            Narrator = string.IsNullOrWhiteSpace(book.Narrator) ? imported.Narrator : book.Narrator,
+            CoverImagePath = string.IsNullOrWhiteSpace(book.CoverImagePath) ? imported.CoverImagePath : book.CoverImagePath,
+            Status = "Downloaded"
+        };
+        await _repository.UpsertAsync(registered, cancellationToken);
+
+        // 2. Copy every track into the user's folder; on success play from there.
+        DiagnosticLog.Phase = "export";
+        try
+        {
+            var references = await ExportTracksToSelectedFolderAsync(registered, privatePaths, names!, cancellationToken);
+            var moved = registered.Tracks
+                .Select((track, i) => track with { Path = references[i] }).ToList();
+            await _repository.UpsertAsync(registered with { AudioFilePath = references[0], Tracks = moved }, cancellationToken);
+            foreach (var path in privatePaths) { try { File.Delete(path); } catch (Exception) { } }
+            try
+            {
+                var directory = Path.GetDirectoryName(stagingFilePaths[0]);
+                if (directory is not null && Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+                    Directory.Delete(directory);
+            }
+            catch (Exception) { /* empty staging folder is harmless */ }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            DiagnosticLog.Write($"export failed: {exception.GetType().Name}: {exception.Message}");
+            throw new DownloadFailureException(
+                "Saved in the app, but copying to your folder failed: " +
+                DownloadDiagnostics.Describe("Copying to your folder", exception),
+                exception);
+        }
+    }
+
+    private async Task<IReadOnlyList<string>> ExportTracksToSelectedFolderAsync(
+        Audiobook book, IReadOnlyList<string> privatePaths, IReadOnlyList<string> fileNames,
+        CancellationToken cancellationToken)
+    {
+        var settings = (await _settingsStore.GetAsync(cancellationToken)).Normalize();
+        if (!settings.HasSelectedDirectory)
+            throw new InvalidOperationException("Choose a download folder in Settings before starting downloads.");
+        var storageProvider = _storageProviderFactory()
+            ?? throw new InvalidOperationException("Android storage access is unavailable. Reopen the app and retry.");
+        var root = await storageProvider.OpenFolderBookmarkAsync(settings.DirectoryBookmark!)
+            ?? throw new UnauthorizedAccessException("The saved download folder permission expired. Choose the folder again in Settings.");
+
+        var opened = new List<IStorageFolder> { root };
+        var created = new List<IStorageFile>();
+        var references = new List<string>();
+        var ok = false;
+        try
+        {
+            IStorageFolder destination = root;
+            var segments = GetOrganizationSegments(book, settings.FolderOrganization).ToList();
+            // A multi-file book always gets its own folder, even with "flat" organisation.
+            if (settings.FolderOrganization == DownloadFolderOrganization.Flat) segments.Add(SafeSegment(book.Title));
+            foreach (var segment in segments)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var next = await destination.GetFolderAsync(segment) ?? await destination.CreateFolderAsync(segment)
+                    ?? throw new IOException("Could not create a folder in the selected download location.");
+                opened.Add(next);
+                destination = next;
+            }
+
+            for (var i = 0; i < privatePaths.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var extension = Path.GetExtension(fileNames[i]);
+                var stem = SafeSegment(Path.GetFileNameWithoutExtension(fileNames[i]));
+                var file = await destination.CreateFileAsync($"{stem}{extension}")
+                    ?? throw new IOException("Could not create an audiobook file in the selected folder.");
+                created.Add(file);
+                await using var input = new FileStream(privatePaths[i], FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
+                await using var output = await file.OpenWriteAsync();
+                await input.CopyToAsync(output, 64 * 1024, cancellationToken);
+                await output.FlushAsync(cancellationToken);
+                references.Add(file.Path.AbsoluteUri);
+            }
+            ok = true;
+            return references;
+        }
+        finally
+        {
+            if (!ok)
+                foreach (var file in created) { try { await file.DeleteAsync(); } catch (Exception) { } }
+            foreach (var file in created) file.Dispose();
+            for (var index = opened.Count - 1; index >= 0; index--) opened[index].Dispose();
         }
     }
 
@@ -315,6 +456,14 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
     private static IEnumerable<string> GetOrganizationSegments(
         Audiobook book,
         DownloadFolderOrganization organization)
+    {
+        // Telegram and torrent downloads live in their own folder; Audible keeps its existing layout.
+        var sourceFolder = DownloadFolders.SourceFolderName(book.Source);
+        IEnumerable<string> prefix = sourceFolder is null ? [] : [sourceFolder];
+        return prefix.Concat(GetBookSegments(book, organization));
+    }
+
+    private static IEnumerable<string> GetBookSegments(Audiobook book, DownloadFolderOrganization organization)
     {
         if (organization == DownloadFolderOrganization.Flat)
             return [];

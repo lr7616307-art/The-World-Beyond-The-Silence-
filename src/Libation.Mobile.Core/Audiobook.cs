@@ -53,7 +53,9 @@ public sealed record Audiobook(
     public bool HasNoCoverArt => string.IsNullOrWhiteSpace(CoverImagePath);
 
     [JsonIgnore]
-    public string DownloadActionIcon => !IsProviderCatalogueEntry
+    public string DownloadActionIcon => Source is AudiobookSource.Telegram or AudiobookSource.Torrent
+        ? (string.IsNullOrWhiteSpace(AudioFilePath) ? "⇩" : "▶")
+        : !IsProviderCatalogueEntry
         ? "＋"
         : !string.IsNullOrWhiteSpace(AudioFilePath) ? "▶"
             : !string.IsNullOrWhiteSpace(ProtectedAudioFileName) ? "✓"

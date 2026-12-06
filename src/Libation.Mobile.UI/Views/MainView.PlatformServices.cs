@@ -86,6 +86,9 @@ public partial class MainView
     /// <summary>Reads the user's Telegram chats and files; null where Telegram is unsupported.</summary>
     public static Func<ITelegramMessageSource?>? PlatformTelegramMessageSourceFactory { get; set; }
 
+    /// <summary>Builds the Telegram download transport from (catalogue store, staging folder, delete-archives setting).</summary>
+    public static Func<ITelegramCatalogueStore, string, Func<bool>, IDownloadTransport?>? PlatformTelegramTransportFactory { get; set; }
+
     /// <summary>Creates the platform audio player before the shared view is shown.</summary>
     public static Func<ILocalAudioPlayer>? PlatformLocalAudioPlayerFactory { get; set; }
 

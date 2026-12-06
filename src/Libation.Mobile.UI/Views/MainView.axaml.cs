@@ -81,16 +81,18 @@ public partial class MainView : UserControl
         var audioDirectory = Path.Combine(dataDirectory, "audiobooks");
         var coverDirectory = Path.Combine(dataDirectory, "covers");
         var audioImport = new LocalAudioImportService(audioDirectory);
+        var telegramStore = new JsonTelegramCatalogueStore(Path.Combine(dataDirectory, "telegram-catalogue.json"));
         _viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
             syncStateStore, PlatformWidevineDiagnosticFactory, new AudiobookFileImportService(audioImport, coverDirectory),
             PlatformAudiobookDetailsProviderFactory?.Invoke(), downloadSettingsStore,
             PlatformTelegramAccountServiceFactory?.Invoke(),
             PlatformTelegramMessageSourceFactory?.Invoke() is { } telegramSource
-                ? new TelegramCatalogueService(telegramSource, new JsonTelegramCatalogueStore(Path.Combine(dataDirectory, "telegram-catalogue.json")), repository)
+                ? new TelegramCatalogueService(telegramSource, telegramStore, repository)
                 : null);
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
             () => CurrentStorageProvider(),
-            downloadSettingsStore, repository, audioImport);
+            downloadSettingsStore, repository, audioImport,
+            new AudiobookFileImportService(audioImport, coverDirectory));
         _downloadCompletionHandler = downloadPublisher;
         var ordinaryDownloadSource = new QueuedHttpsAudioDownloadSource(Path.Combine(dataDirectory, "download-staging"));
         var routedDownloadSource = new RoutedAudioDownloadSource(
@@ -115,7 +117,13 @@ public partial class MainView : UserControl
             routedDownloadSource,
             downloadPublisher,
             directFetcher,
-            () => _viewModel.CurrentDownloadSettings.AudibleQuality);
+            () => _viewModel.CurrentDownloadSettings.AudibleQuality,
+            new[]
+            {
+                PlatformTelegramTransportFactory?.Invoke(
+                    telegramStore, Path.Combine(dataDirectory, "telegram-staging"),
+                    () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport)
+            }.OfType<IDownloadTransport>().ToArray());
         _localAudioPlayer = PlatformLocalAudioPlayerFactory?.Invoke();
         InitializeComponent();
         DataContext = _viewModel;
@@ -1660,6 +1668,11 @@ public partial class MainView : UserControl
 
     private async Task DownloadOrPlayAudibleBookAsync(Audiobook book)
     {
+        if (book.Source == AudiobookSource.Telegram)
+        {
+            await DownloadOrPlayTelegramBookAsync(book);
+            return;
+        }
         if (!AudiobookIds.IsAudible(book.Id))
             return;
 
@@ -1703,6 +1716,33 @@ public partial class MainView : UserControl
             _viewModel.ReportAudioStatus(
                 "The protected offline copy was reported complete, but its status could not be refreshed: " + message);
         }
+    }
+
+    private async Task DownloadOrPlayTelegramBookAsync(Audiobook book)
+    {
+        if (!string.IsNullOrWhiteSpace(book.AudioFilePath))
+        {
+            await PlayAudiobookAsync(book);
+            return;
+        }
+        if (_downloadQueue is null)
+        {
+            _viewModel.ReportAudioStatus("The download queue is not available in this build.");
+            return;
+        }
+        _viewModel.ReportAudioStatus("Downloading from Telegram…");
+        await _viewModel.EnqueueSourceDownloadAsync(book);
+        await _viewModel.RefreshDownloadQueueAsync();
+        await StartPendingDownloadsAsync(book.Id);
+        var refreshed = await _viewModel.RefreshAudiobookStateAsync(book.Id) ?? book;
+        var item = (await _downloadQueue.GetItemsAsync()).FirstOrDefault(x => x.AudiobookId == book.Id);
+        _viewModel.ReportAudioStatus(item?.Status switch
+        {
+            DownloadStatus.Completed when !string.IsNullOrWhiteSpace(refreshed.AudioFilePath) => "Download finished. Tap ▶ to play.",
+            DownloadStatus.Failed => item.ErrorMessage ?? "The Telegram download failed. Try again.",
+            DownloadStatus.Downloading => "The download is running. See Settings → Downloads for progress.",
+            _ => "Download queued."
+        });
     }
 
     private async Task DownloadProtectedAudibleBackupAsync(Audiobook book)
