@@ -456,7 +456,7 @@
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
               <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="LibraryPageBackClicked">
-                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#B9A5E8" StrokeThickness="2.4" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#B9A5E8" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Button>
               <TextBlock Grid.Column="1" Text="Find an audiobook" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </Grid>
@@ -496,7 +496,7 @@
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
               <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="LibraryPageBackClicked">
-                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#B9A5E8" StrokeThickness="2.4" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#B9A5E8" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Button>
               <TextBlock Grid.Column="1" Text="Telegram channels &amp; groups" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </Grid>
@@ -523,7 +523,7 @@
                           <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
                           <TextBlock Text="{Binding Kind}" FontSize="11" Opacity="0.6"/>
                         </StackPanel>
-                        <Path Grid.Column="2" Width="14" Height="14" Stretch="Uniform" Data="M 8,4 L 16,12 L 8,20" Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                        <Path Grid.Column="2" Width="14" Height="14" Stretch="Uniform" Data="M 8,4 L 16,12 L 8,20" Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
                       </Grid>
                     </Button>
                 </DataTemplate>
@@ -536,7 +536,7 @@
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
               <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="LibraryPageBackClicked">
-                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#B9A5E8" StrokeThickness="2.4" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#B9A5E8" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Button>
               <TextBlock Grid.Column="1" Text="{Binding TelegramChannelTitle}" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </Grid>
@@ -574,7 +574,7 @@
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
               <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="LibraryPageBackClicked">
-                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#B9A5E8" StrokeThickness="2.4" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#B9A5E8" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Button>
               <TextBlock Grid.Column="1" Text="Add torrents" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </Grid>
@@ -595,7 +595,7 @@
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
               <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="TelegramUploadBackClicked">
-                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#B9A5E8" StrokeThickness="2.4" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#B9A5E8" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Button>
               <TextBlock Grid.Column="1" Text="{Binding TelegramUploadTitle}" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </Grid>
