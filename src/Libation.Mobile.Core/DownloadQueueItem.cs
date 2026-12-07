@@ -86,6 +86,11 @@ public sealed record DownloadQueueItem(
         AudiobookIds.IsAudible(AudiobookId) &&
         Status is DownloadStatus.Queued or DownloadStatus.Downloading or DownloadStatus.Paused;
 
+    /// <summary>Pause / Resume / Start is offered for every source, not only Audible.</summary>
+    [JsonIgnore]
+    public bool CanToggleDownload =>
+        Status is DownloadStatus.Queued or DownloadStatus.Downloading or DownloadStatus.Paused;
+
     [JsonIgnore]
     public string DownloadActionLabel => Status switch
     {

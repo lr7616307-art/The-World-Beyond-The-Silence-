@@ -253,13 +253,13 @@ public sealed class DownloadQueueWorker
                 }
                 return true;
             }
-            catch (OperationCanceledException) when (itemToken.IsCancellationRequested)
+            catch (Exception) when (itemToken.IsCancellationRequested)
             {
+                // Pausing stops a transport in many ways (cancelled task, closed stream, stopped
+                // engine). Whatever it throws once the user asked to stop is a pause, not a failure.
                 if (transferProgress is not null)
                     await transferProgress.FlushAsync();
-                await _queue.UpdateStatusAsync(
-                    item.AudiobookId, DownloadStatus.Paused,
-                    cancellationToken: CancellationToken.None);
+                await TrySetStatusAsync(item.AudiobookId, DownloadStatus.Paused, null);
                 if (cancellationToken.IsCancellationRequested)
                     throw; // the whole run was paused
                 return true; // only this book was paused; keep serving the queue
@@ -272,10 +272,7 @@ public sealed class DownloadQueueWorker
                 // Persist only a stable, user-safe category; never store raw exception text.
                 DiagnosticLog.Write($"worker failed book={item.AudiobookId} {exception.GetType().Name}"
                     + (exception is TorrentException or TelegramDownloadException ? ": " + exception.Message : string.Empty));
-                await _queue.UpdateStatusAsync(
-                    item.AudiobookId, DownloadStatus.Failed,
-                    GetSafeFailureMessage(exception),
-                    cancellationToken: CancellationToken.None);
+                await TrySetStatusAsync(item.AudiobookId, DownloadStatus.Failed, GetSafeFailureMessage(exception));
                 return true;
             }
             finally
@@ -294,6 +291,14 @@ public sealed class DownloadQueueWorker
             if (gateHeld)
                 _runGate.Release();
         }
+    }
+
+    // A book removed from the queue while it was stopping no longer exists; that is fine.
+    private async Task TrySetStatusAsync(string id, DownloadStatus status, string? error)
+    {
+        try { await _queue.UpdateStatusAsync(id, status, error, CancellationToken.None); }
+        catch (KeyNotFoundException) { }
+        catch (InvalidOperationException) { }
     }
 
     /// <summary>Chooses the next book to run. Paused, failed and finished books are never chosen.</summary>

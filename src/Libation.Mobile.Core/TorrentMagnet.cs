@@ -3,7 +3,7 @@ using System.Text;
 namespace Libation.Mobile.Core;
 
 /// <summary>What a magnet link tells us before any network traffic: the info hash and an optional name.</summary>
-public sealed record TorrentLink(string InfoHash, string? Name, IReadOnlyList<string> Trackers);
+public sealed record TorrentLink(string InfoHash, string? Name, IReadOnlyList<string> Trackers, long? ExactLength = null);
 
 public static class TorrentMagnet
 {
@@ -17,6 +17,7 @@ public static class TorrentMagnet
         if (string.IsNullOrEmpty(value) || !value.StartsWith("magnet:?", StringComparison.OrdinalIgnoreCase)) return false;
 
         string? hash = null, name = null;
+        long? length = null;
         var trackers = new List<string>();
         foreach (var part in value[8..].Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -32,13 +33,16 @@ public static class TorrentMagnet
                 case "dn" when name is null && !string.IsNullOrWhiteSpace(data):
                     name = data.Trim();
                     break;
+                case "xl" when length is null && long.TryParse(data, out var xl) && xl > 0:
+                    length = xl;
+                    break;
                 case "tr" when !string.IsNullOrWhiteSpace(data):
                     trackers.Add(data.Trim());
                     break;
             }
         }
         if (hash is null) return false;
-        link = new TorrentLink(hash, name, trackers);
+        link = new TorrentLink(hash, name, trackers, length);
         return true;
     }
 

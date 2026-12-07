@@ -32,12 +32,16 @@ public sealed class TelegramDownloadTests : IDisposable
     {
         public List<long> Downloaded = [];
         public long? FailOn;
-        public async Task DownloadAsync(TelegramMediaItem item, Stream destination, IProgress<long> bytes, CancellationToken c = default)
+        public bool CrashMidway;
+        public long LastResumeFrom = -1;
+        public async Task DownloadAsync(TelegramMediaItem item, Stream destination, long resumeFrom, IProgress<long> bytes, CancellationToken c = default)
         {
+            LastResumeFrom = resumeFrom;
+            if (CrashMidway) { CrashMidway = false; await destination.WriteAsync(new byte[700_000], c); throw new InvalidOperationException("connection lost"); }
             if (FailOn == item.MessageId) { FailOn = null; await destination.WriteAsync(new byte[10], c); throw new TelegramDownloadException("boom"); }
             Downloaded.Add(item.MessageId);
             var data = content?.Invoke(item) ?? new byte[item.SizeBytes];
-            await destination.WriteAsync(data, c);
+            await destination.WriteAsync(data.AsMemory((int)resumeFrom), c);
             bytes.Report(data.Length);
         }
     }
@@ -66,6 +70,19 @@ public sealed class TelegramDownloadTests : IDisposable
         Assert.Contains(progress.Items, p => p.Stage == DownloadStages.Resolving);
         Assert.Contains(progress.Items, p => p.Stage == DownloadStages.Downloading && p.Percentage == 100);
         Assert.Empty(Directory.GetFiles(Path.Combine(_root, "staging"), "*.part", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task InterruptedDownload_ResumesAtLastWholeChunk()
+    {
+        var files = new FakeFiles { CrashMidway = true };
+        var store = new Store(File_(30, "Long.mp3", size: 1_500_000));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Transport(store, files).FetchAsync(Item(30), new Capture()));
+        Assert.Single(Directory.GetFiles(Path.Combine(_root, "staging"), "*.part", SearchOption.AllDirectories));
+
+        var path = await Transport(store, files).FetchAsync(Item(30), new Capture());
+        Assert.Equal(ITelegramFileSource.ChunkSize, files.LastResumeFrom); // 700,000 bytes kept -> one whole 512 KB chunk
+        Assert.Equal(1_500_000, new FileInfo(path).Length);
     }
 
     [Fact]

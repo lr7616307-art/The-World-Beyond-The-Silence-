@@ -21,6 +21,12 @@ public interface ITelegramMessageSource
     /// otherwise the page holds messages older than it. <paramref name="minId"/> stops at messages newer than it.
     /// </summary>
     Task<TelegramHistoryPage> ReadPageAsync(long chatId, long offsetId, long minId, int limit, CancellationToken cancellationToken = default);
+
+    /// <summary>Small profile picture of a channel or group as JPEG bytes, or null when it has none.</summary>
+    Task<byte[]?> DownloadChatPhotoAsync(long chatId, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
+
+    /// <summary>The embedded cover thumbnail of a file (an MP3's album art), or null.</summary>
+    Task<byte[]?> DownloadThumbnailAsync(TelegramMediaItem item, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
 }
 
 public sealed class TelegramChatState
@@ -96,6 +102,8 @@ public sealed class TelegramCatalogueService(
     ILibraryRepository library)
 {
     public const int PageSize = 100;
+    /// <summary>Where cover thumbnails taken from Telegram are saved. Null disables the cover import.</summary>
+    public string? CoverDirectory { get; set; }
     public static TimeSpan MaxInlineFloodWait { get; set; } = TimeSpan.FromMinutes(2);
     /// <summary>Test hook; production waits for real.</summary>
     public Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = (t, c) => Task.Delay(t, c);
@@ -138,6 +146,32 @@ public sealed class TelegramCatalogueService(
         if (!data.Chats.TryGetValue(chatId, out var state)) data.Chats[chatId] = state = new TelegramChatState();
         state.Selected = selected;
         await store.SaveAsync(data, cancellationToken);
+    }
+
+    /// <summary>
+    /// Path of a channel/group picture saved under <paramref name="directory"/> (downloaded on first use).
+    /// Null when the chat has no picture or Telegram could not be reached; never throws.
+    /// </summary>
+    public async Task<string?> GetChatAvatarAsync(long chatId, string directory, CancellationToken cancellationToken = default)
+    {
+        var file = Path.Combine(directory, $"chat-{chatId}.jpg");
+        var none = Path.Combine(directory, $"chat-{chatId}.none");
+        try
+        {
+            if (File.Exists(file)) return file;
+            if (File.Exists(none) && DateTime.UtcNow - File.GetLastWriteTimeUtc(none) < TimeSpan.FromDays(7)) return null;
+            Directory.CreateDirectory(directory);
+            var bytes = await source.DownloadChatPhotoAsync(chatId, cancellationToken);
+            if (bytes is { Length: > 0 })
+            {
+                await File.WriteAllBytesAsync(file, bytes, cancellationToken);
+                return file;
+            }
+            await File.WriteAllBytesAsync(none, [], cancellationToken);
+            return null;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { return null; }
     }
 
     public async Task<int> SelectedCountAsync(CancellationToken cancellationToken = default)
@@ -236,9 +270,16 @@ public sealed class TelegramCatalogueService(
 
         foreach (var book in books)
         {
-            if (existing.ContainsKey(book.Id)) continue; // the user's edits and device state always win
+            if (existing.TryGetValue(book.Id, out var card))
+            {
+                // The user's edits and device state always win; only a missing size is filled in.
+                if (card.FileSizeBytes <= 0 && book.TotalBytes > 0 && string.IsNullOrWhiteSpace(card.AudioFilePath) && card.Tracks.Count == 0)
+                    await library.UpsertAsync(card with { FileSizeBytes = book.TotalBytes }, token);
+                continue;
+            }
             await library.UpsertAsync(ToAudiobook(book), token);
         }
+        await ImportCoversAsync(books, token);
         // Metadata-only cards that no longer match a group (a series just grew) are replaced, never ones with audio.
         foreach (var old in existing.Values.Where(b => !wantedIds.Contains(b.Id)
                      && string.IsNullOrWhiteSpace(b.AudioFilePath) && b.Tracks.Count == 0 && b.PlaybackPositionMilliseconds == 0))
@@ -246,11 +287,41 @@ public sealed class TelegramCatalogueService(
         return books;
     }
 
+    /// <summary>Saves the embedded thumbnail of each book's first file as its cover. Best effort; stops on any Telegram wait.</summary>
+    private async Task ImportCoversAsync(IReadOnlyList<TelegramBook> books, CancellationToken token)
+    {
+        if (CoverDirectory is null) return;
+        var cards = (await library.GetBooksAsync(token)).Where(b => b.Source == AudiobookSource.Telegram).ToDictionary(b => b.Id);
+        var fetched = 0;
+        foreach (var book in books)
+        {
+            if (fetched >= 150) break;
+            if (!cards.TryGetValue(book.Id, out var card) || !string.IsNullOrWhiteSpace(card.CoverImagePath)) continue;
+            var file = book.Files.FirstOrDefault(f => f.HasThumbnail && !f.IsArchive);
+            if (file is null) continue;
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                fetched++;
+                var bytes = await source.DownloadThumbnailAsync(file, token);
+                if (bytes is not { Length: > 0 }) continue;
+                Directory.CreateDirectory(CoverDirectory);
+                var path = Path.Combine(CoverDirectory, $"telegram-{book.ChatId}-{book.Files.Min(f => f.MessageId)}.jpg");
+                await File.WriteAllBytesAsync(path, bytes, token);
+                await library.UpsertAsync(card with { CoverImagePath = path }, token);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (TelegramFloodWaitException) { break; }
+            catch (Exception) { /* a missing cover never fails a scan */ }
+        }
+    }
+
     public static Audiobook ToAudiobook(TelegramBook book) => new(
         book.Id, book.Title, book.Author, string.Empty,
         book.DurationSeconds > 0 ? FormatDuration(book.DurationSeconds) : string.Empty,
         book.NeedsReview ? TelegramCatalogueBuilder.ReviewStatus : TelegramCatalogueBuilder.SourceStatus)
     {
+        FileSizeBytes = book.TotalBytes,
         Description = book.NeedsReview && book.ReviewReason is not null
             ? $"{book.ReviewReason}\n\n{book.Description}".Trim()
             : book.Description

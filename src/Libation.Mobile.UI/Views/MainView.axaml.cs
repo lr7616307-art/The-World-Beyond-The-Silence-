@@ -89,7 +89,7 @@ public partial class MainView : UserControl
             PlatformAudiobookDetailsProviderFactory?.Invoke(), downloadSettingsStore,
             PlatformTelegramAccountServiceFactory?.Invoke(),
             PlatformTelegramMessageSourceFactory?.Invoke() is { } telegramSource
-                ? new TelegramCatalogueService(telegramSource, telegramStore, repository)
+                ? new TelegramCatalogueService(telegramSource, telegramStore, repository) { CoverDirectory = coverDirectory }
                 : null,
             torrentServices?.Library);
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
@@ -2403,8 +2403,9 @@ public partial class MainView : UserControl
         {
             var pendingItem = (await _downloadQueue.GetItemsAsync())
                 .FirstOrDefault(item => item.AudiobookId == pendingId);
+            // Stop it in the background; removal must not wait for a transport to unwind.
             if (pendingItem?.Status == DownloadStatus.Downloading)
-                await PauseOneDownloadAsync(pendingId, quiet: true);
+                _downloadWorker?.PauseItem(pendingId);
         }
 
         await _viewModel.ConfirmQueueRemovalAsync();
@@ -2754,8 +2755,8 @@ public partial class MainView : UserControl
             }
 
             await _viewModel.RetryFailedAsync(item.AudiobookId);
-            if (item.SourceUrl is not null)
-                await StartPendingDownloadsAsync();
+            await _viewModel.RefreshDownloadQueueAsync();
+            await StartPendingDownloadsAsync(item.AudiobookId);
         }
     }
 
@@ -2768,7 +2769,6 @@ public partial class MainView : UserControl
     private async void QueueAudibleDownloadActionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: DownloadQueueItem item } ||
-            !AudiobookIds.IsAudible(item.AudiobookId) ||
             _downloadQueue is null)
             return;
 

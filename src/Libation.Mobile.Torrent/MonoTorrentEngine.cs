@@ -118,8 +118,8 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter
         finally
         {
             // Stop (saves fast-resume data) and never keep seeding. Must run even when cancelled.
-            try { await manager.StopAsync().WaitAsync(TimeSpan.FromSeconds(10)); } catch (Exception) { }
-            try { await engine.RemoveAsync(manager).WaitAsync(TimeSpan.FromSeconds(10)); } catch (Exception) { }
+            try { await manager.StopAsync().WaitAsync(TimeSpan.FromSeconds(4)); } catch (Exception) { }
+            try { await engine.RemoveAsync(manager).WaitAsync(TimeSpan.FromSeconds(2)); } catch (Exception) { }
         }
     }
 

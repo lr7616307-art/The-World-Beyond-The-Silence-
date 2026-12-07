@@ -3,8 +3,18 @@ namespace Libation.Mobile.Core;
 /// <summary>Downloads the media of one Telegram message. The real one is in Libation.Mobile.Telegram.</summary>
 public interface ITelegramFileSource
 {
-    /// <summary>Writes the file to <paramref name="destination"/>, reporting bytes written so far.</summary>
-    Task DownloadAsync(TelegramMediaItem item, Stream destination, IProgress<long> bytesWritten, CancellationToken cancellationToken = default);
+    /// <summary>Size of one download request. Resuming always continues at a multiple of this.</summary>
+    public const int ChunkSize = 512 * 1024;
+
+    /// <summary>
+    /// Writes the file to <paramref name="destination"/>, which is already positioned at
+    /// <paramref name="resumeFrom"/> (a multiple of <see cref="ChunkSize"/>). Reports the
+    /// total bytes of the file present so far (including the resumed part).
+    /// </summary>
+    Task DownloadAsync(TelegramMediaItem item, Stream destination, long resumeFrom, IProgress<long> bytesWritten, CancellationToken cancellationToken = default);
+
+    /// <summary>Small thumbnail (cover) of the file, or null when it has none.</summary>
+    Task<byte[]?> DownloadThumbnailAsync(TelegramMediaItem item, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
 }
 
 /// <summary>A Telegram download failed for a reason the user can act on (protected, removed, no access).</summary>

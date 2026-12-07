@@ -485,10 +485,31 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public string TelegramCodeInput { get => _telegramCodeInput; set { if (_telegramCodeInput == value) return; _telegramCodeInput = value; OnPropertyChanged(); } }
     public string TelegramPasswordInput { get => _telegramPasswordInput; set { if (_telegramPasswordInput == value) return; _telegramPasswordInput = value; OnPropertyChanged(); } }
 
+    public string TelegramProfileName => _telegramState.DisplayName ?? "Telegram account";
+    public bool HasTelegramUsername => !string.IsNullOrWhiteSpace(_telegramState.Username);
+    public string TelegramUsernameLabel => HasTelegramUsername ? "@" + _telegramState.Username : string.Empty;
+    public string TelegramInitial => TelegramProfileName.Trim().Length > 0 ? TelegramProfileName.Trim()[..1].ToUpperInvariant() : "T";
+    private string? _telegramPhotoPath;
+    public string? TelegramPhotoPath { get => _telegramPhotoPath; private set { if (_telegramPhotoPath == value) return; _telegramPhotoPath = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasTelegramPhoto)); OnPropertyChanged(nameof(NoTelegramPhoto)); } }
+    public bool HasTelegramPhoto => !string.IsNullOrEmpty(_telegramPhotoPath);
+    public bool NoTelegramPhoto => !HasTelegramPhoto;
+    public string TelegramConnectedSummary => HasTelegramUsername ? $"{TelegramProfileName} · {TelegramUsernameLabel}" : TelegramProfileName;
+
+    private async Task LoadTelegramPhotoAsync()
+    {
+        if (_telegramAccount is null) return;
+        try
+        {
+            var path = await Task.Run(() => _telegramAccount.GetProfilePhotoPathAsync());
+            TelegramPhotoPath = path;
+        }
+        catch (Exception) { }
+    }
+
     public string TelegramAccountStatus => TelegramStep switch
     {
         TelegramLoginStep.NotConfigured => "Telegram is not configured in this build.",
-        TelegramLoginStep.SignedIn => $"Connected as {_telegramState.DisplayName}.",
+        TelegramLoginStep.SignedIn => "Connected",
         TelegramLoginStep.AwaitingCode => "Enter the code Telegram sent you.",
         TelegramLoginStep.AwaitingPassword => "Enter your Telegram two-step verification password.",
         _ => "Not connected. Sign in with your phone number."
@@ -505,8 +526,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
             nameof(TelegramStep), nameof(IsTelegramNotConfigured), nameof(IsTelegramSignedOut), nameof(IsTelegramAwaitingCode),
             nameof(IsTelegramAwaitingPassword), nameof(IsTelegramSignedIn), nameof(ShowConnectTelegramButton),
             nameof(HasTelegramMessage), nameof(TelegramMessage), nameof(TelegramAccountStatus), nameof(TelegramLibraryEmptyMessage),
-            nameof(CanChooseTelegramChats), nameof(CanScanTelegram), nameof(CanSyncActiveSource)
+            nameof(CanChooseTelegramChats), nameof(CanScanTelegram), nameof(CanSyncActiveSource),
+            nameof(TelegramProfileName), nameof(HasTelegramUsername), nameof(TelegramUsernameLabel), nameof(TelegramInitial),
+            nameof(TelegramConnectedSummary)
         }) OnPropertyChanged(name);
+        if (state.Step == TelegramLoginStep.SignedIn) _ = LoadTelegramPhotoAsync();
+        else TelegramPhotoPath = null;
     }
 
     private async Task RunTelegramAsync(Func<ITelegramAccountService, Task<TelegramAccountState>> action)
@@ -565,7 +590,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool IsTelegramChatPickerOpen { get => _isTelegramChatPickerOpen; private set { if (_isTelegramChatPickerOpen == value) return; _isTelegramChatPickerOpen = value; OnPropertyChanged(); } }
     public bool HasTelegramScanStatus => !string.IsNullOrWhiteSpace(_telegramScanStatus);
     public string TelegramScanStatus { get => _telegramScanStatus; private set { if (_telegramScanStatus == value) return; _telegramScanStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasTelegramScanStatus)); } }
-    public string TelegramSelectedLabel => _telegramSelectedCount == 0 ? "No chats chosen yet" : _telegramSelectedCount == 1 ? "1 chat chosen" : $"{_telegramSelectedCount} chats chosen";
+    public string TelegramSelectedLabel => _telegramSelectedCount == 0 ? "No channels or groups chosen yet" : _telegramSelectedCount == 1 ? "1 channel or group chosen" : $"{_telegramSelectedCount} channels and groups chosen";
 
     private void RaiseTelegramScanState()
     {
@@ -574,6 +599,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanSyncActiveSource));
         OnPropertyChanged(nameof(IsTelegramScanning));
         OnPropertyChanged(nameof(TelegramSelectedLabel));
+        OnPropertyChanged(nameof(TelegramLibraryEmptyMessage));
     }
 
     public async Task OpenTelegramChatPickerAsync()
@@ -581,7 +607,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (_telegramCatalogue is null) return;
         try
         {
-            TelegramScanStatus = "Loading your chats…";
+            TelegramScanStatus = "Loading your channels and groups…";
             var chats = await _telegramCatalogue.RefreshChatsAsync();
             TelegramChats.Clear();
             foreach (var (chat, selected) in chats)
@@ -590,11 +616,31 @@ public sealed class MainViewModel : INotifyPropertyChanged
             TelegramScanStatus = chats.Count == 0 ? "No channels or groups found in this Telegram account." : string.Empty;
             IsTelegramChatPickerOpen = true;
             RaiseTelegramScanState();
+            _ = LoadTelegramAvatarsAsync(TelegramChats.ToList());
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             TelegramScanStatus = TelegramErrorMessages.Describe(ex.Message);
         }
+    }
+
+    private static string TelegramAvatarDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "telegram", "avatars");
+
+    /// <summary>Fills in the picture of each channel or group one at a time; pictures are kept on the device.</summary>
+    private async Task LoadTelegramAvatarsAsync(IReadOnlyList<TelegramChatItem> items)
+    {
+        if (_telegramCatalogue is null) return;
+        try
+        {
+            foreach (var item in items)
+            {
+                if (!IsTelegramChatPickerOpen && !TelegramChats.Contains(item)) break;
+                var path = await Task.Run(() => _telegramCatalogue.GetChatAvatarAsync(item.Id, TelegramAvatarDirectory));
+                if (path is not null) item.AvatarPath = path;
+            }
+        }
+        catch (Exception) { }
     }
 
     public void CloseTelegramChatPicker() => IsTelegramChatPickerOpen = false;
@@ -613,6 +659,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     private async Task<SourceSyncOutcome> ScanTelegramCoreAsync(CancellationToken cancellationToken)
     {
+        if (_telegramCatalogue is not null && CanChooseTelegramChats && _telegramSelectedCount == 0 && !_isTelegramScanning)
+        {
+            // Nothing chosen yet: Sync opens the picker instead of doing nothing.
+            await OpenTelegramChatPickerAsync();
+            return new SourceSyncOutcome(true, string.Empty, Skipped: true);
+        }
         if (_telegramCatalogue is null || !CanScanTelegram) return new SourceSyncOutcome(true, string.Empty, Skipped: true);
         _isTelegramScanning = true;
         RaiseTelegramScanState();
@@ -687,12 +739,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public bool HasNoTelegramBooks => TelegramBooks.Count == 0;
     /// <summary>Each tab has its own Sync: Audible metadata, the Telegram scan, or the torrent file check.</summary>
-    public bool CanSyncActiveSource => IsAudibleSourceSelected ? CanSync : IsTelegramSourceSelected ? CanScanTelegram : CanSyncTorrents;
+    public bool CanSyncActiveSource => IsAudibleSourceSelected ? CanSync : IsTelegramSourceSelected ? (CanChooseTelegramChats && !_isTelegramScanning) : CanSyncTorrents;
     public string TelegramLibraryEmptyMessage => !string.IsNullOrWhiteSpace(_telegramSearchText)
         ? "No Telegram books match your search."
         : IsTelegramSignedIn
-            ? "Choose the chats that hold your audiobooks, then scan them. Only metadata is read until you download a book."
-            : "Connect Telegram to bring audiobooks from your chats and channels into this library.";
+            ? (_telegramSelectedCount == 0
+                ? "Telegram is connected. Choose the channels and groups that hold your audiobooks, then tap Sync."
+                : "Telegram is connected. Tap Sync to scan your chosen channels and groups for audiobooks.")
+            : "Connect Telegram to bring audiobooks from your channels and groups into this library.";
 
     public bool IsLibrarySearchOpen
     {
@@ -1442,8 +1496,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _isFullPlayerVisible = true;
         RaiseNavigationState();
     }
+    /// <summary>Numbered rows for the chapter list (number left, title stretching, time right).</summary>
+    public IReadOnlyList<ChapterRow> NowPlayingChapterRows =>
+        (NowPlayingBook?.Chapters ?? Array.Empty<AudiobookChapter>())
+            .Select((c, i) => new ChapterRow(i + 1, c.Title, c.StartTimeLabel, c.StartPositionMilliseconds)).ToList();
+
     public void OpenChapters()
     {
+        OnPropertyChanged(nameof(NowPlayingChapterRows));
         if (NowPlayingBook is null) return;
         _isFullPlayerVisible = false;
         _isBookDetailsVisible = false; // the chapter list must never share the screen with a details page

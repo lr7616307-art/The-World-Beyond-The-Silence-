@@ -14,7 +14,9 @@ public enum TelegramLoginStep
 public sealed record TelegramAccountState(
     TelegramLoginStep Step,
     string? DisplayName = null,
-    string? Message = null)
+    string? Message = null,
+    string? Username = null,
+    string? PhotoPath = null)
 {
     public bool IsSignedIn => Step == TelegramLoginStep.SignedIn;
 }
@@ -34,6 +36,9 @@ public interface ITelegramAccountService
     /// <summary>Asks Telegram to send the code another way (SMS or call) when it did not arrive.</summary>
     Task<TelegramAccountState> ResendCodeAsync(CancellationToken cancellationToken = default)
         => Task.FromResult(new TelegramAccountState(TelegramLoginStep.AwaitingCode, Message: "Sending the code another way is not available."));
+
+    /// <summary>The account's profile picture saved on this device (downloaded once), or null.</summary>
+    Task<string?> GetProfilePhotoPathAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
 
     /// <summary>Logs out on Telegram (best effort) and deletes the saved session from this device.</summary>
     Task<TelegramAccountState> SignOutAsync(CancellationToken cancellationToken = default);

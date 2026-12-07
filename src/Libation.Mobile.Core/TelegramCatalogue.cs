@@ -17,7 +17,8 @@ public sealed record TelegramMediaItem(
     string AudioTitle,
     string Performer,
     string Caption,
-    bool IsProtected)
+    bool IsProtected,
+    bool HasThumbnail = false)
 {
     public bool IsArchive => ArchiveNames.IsArchive(FileName, MimeType);
     public bool IsAudio => !IsArchive && (MimeType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)

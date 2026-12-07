@@ -61,6 +61,13 @@ public sealed record Audiobook(
             : !string.IsNullOrWhiteSpace(ProtectedAudioFileName) ? "✓"
             : "⇩";
 
+    /// <summary>True when the round action button plays the book (drawn as a vector icon, never an emoji).</summary>
+    [JsonIgnore]
+    public bool DownloadActionIsPlay => DownloadActionIcon == "▶";
+
+    [JsonIgnore]
+    public bool DownloadActionIsNotPlay => !DownloadActionIsPlay;
+
     [JsonIgnore]
     public string DownloadActionLabel => IsProviderCatalogueEntry
         ? !string.IsNullOrWhiteSpace(AudioFilePath) ? "▶  Play"

@@ -59,23 +59,35 @@ public sealed class TelegramDownloadTransport(
                 continue;
             }
             var part = target + ".part";
-            try { File.Delete(part); } catch (IOException) { }
             try
             {
-                await using (var output = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, useAsync: true))
+                // Keep what was already downloaded and continue from the last whole chunk.
+                long resumeFrom = 0;
+                if (File.Exists(part))
                 {
+                    var length = new FileInfo(part).Length;
+                    resumeFrom = file.SizeBytes > 0 && length > file.SizeBytes
+                        ? 0
+                        : length / ITelegramFileSource.ChunkSize * ITelegramFileSource.ChunkSize;
+                }
+                await using (var output = new FileStream(part, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 256 * 1024, useAsync: true))
+                {
+                    output.SetLength(resumeFrom);
+                    output.Seek(resumeFrom, SeekOrigin.Begin);
                     var baseline = done;
-                    var reporter = new Progress<long>(written =>
+                    var reporter = new ImmediateProgress(written =>
                         Report(baseline + written, total, DownloadStages.Downloading, Percent(baseline + written, total)));
-                    await files.DownloadAsync(file, output, reporter, cancellationToken);
+                    reporter.Report(resumeFrom);
+                    await files.DownloadAsync(file, output, resumeFrom, reporter, cancellationToken);
                     await output.FlushAsync(cancellationToken);
                 }
                 if (file.SizeBytes > 0 && new FileInfo(part).Length != file.SizeBytes)
                     throw new TelegramDownloadException("The download ended early. Please retry.");
                 File.Move(part, target, overwrite: true);
             }
-            catch
+            catch (TelegramDownloadException)
             {
+                // A file Telegram refuses or that ended early is not worth resuming.
                 try { File.Delete(part); } catch (IOException) { }
                 throw;
             }
@@ -96,6 +108,12 @@ public sealed class TelegramDownloadTransport(
             // Archive and layout problems have clear messages; show them instead of a generic failure.
             throw new TelegramDownloadException(ex.Message, ex);
         }
+    }
+
+    // Progress<T> posts to a captured context; the worker already runs off the UI thread, so call directly.
+    private sealed class ImmediateProgress(Action<long> action) : IProgress<long>
+    {
+        public void Report(long value) => action(value);
     }
 
     private async Task<TelegramBook> FindBookAsync(string id, CancellationToken token)

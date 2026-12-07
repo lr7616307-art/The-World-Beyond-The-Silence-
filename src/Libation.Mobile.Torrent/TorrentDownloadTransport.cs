@@ -15,7 +15,8 @@ public sealed class TorrentDownloadTransport(
     Func<bool> deleteArchivesAfterImport,
     ArchiveExtractionOptions? extraction = null,
     Func<string, long?>? freeSpace = null,
-    Func<string, string, Task>? onNameResolved = null) : IDownloadTransport
+    Func<string, string, Task>? onNameResolved = null,
+    Func<string, long, Task>? onSizeResolved = null) : IDownloadTransport
 {
     private const long ReserveBytes = 100L * 1024 * 1024;
     private static readonly Regex HashPattern = new("^[0-9a-f]{40}$", RegexOptions.Compiled);
@@ -40,6 +41,7 @@ public sealed class TorrentDownloadTransport(
         Directory.CreateDirectory(downloadDirectory);
 
         long chosenBytes = 0;
+        var sizeReported = 0;
         var result = await engine.DownloadAsync(entry, downloadDirectory, files =>
         {
             var indexes = TorrentFileSelection.Select(files);
@@ -53,6 +55,12 @@ public sealed class TorrentDownloadTransport(
         {
             if (p.GettingMetadata)
                 Report(0, null, p.Peers > 0 ? $"Getting torrent details ({p.Peers} peers)" : "Looking for peers");
+            else if (Interlocked.Exchange(ref sizeReported, 1) == 0 && onSizeResolved is not null && chosenBytes > 0)
+            {
+                _ = onSizeResolved(item.AudiobookId, chosenBytes);
+                Report(p.BytesDownloaded, p.TotalBytes, DownloadStages.Downloading,
+                    p.TotalBytes > 0 ? Math.Min(100, p.BytesDownloaded * 100.0 / p.TotalBytes) : null);
+            }
             else Report(p.BytesDownloaded, p.TotalBytes, DownloadStages.Downloading,
                 p.TotalBytes > 0 ? Math.Min(100, p.BytesDownloaded * 100.0 / p.TotalBytes) : null);
         }), cancellationToken);

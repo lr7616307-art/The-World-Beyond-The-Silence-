@@ -13,10 +13,13 @@
                   <Border CornerRadius="16" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
                     <Grid ColumnDefinitions="78,*,Auto">
                       <Button Grid.Column="0" Grid.ColumnSpan="2" Background="Transparent" BorderThickness="0"
-                              Padding="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                              Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                              HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
                               Click="AudibleBookClicked">
-                        <Grid ColumnDefinitions="78,*">
-                          <Border Grid.Column="0" Width="68" Height="92" CornerRadius="8" ClipToBounds="True" Background="#292238">
+                        <Grid ColumnDefinitions="68,*" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                          <Border Grid.Column="0" Width="68" Height="92" CornerRadius="8" ClipToBounds="True"
+                                  HorizontalAlignment="Left" VerticalAlignment="Center"
+                                  Background="#292238" BorderBrush="#3D3157" BorderThickness="1">
                             <Grid>
                               <Image Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
                               <TextBlock Text="◉" FontSize="28" Foreground="#B9A5E8"
@@ -24,20 +27,28 @@
                                          IsVisible="{Binding HasNoCoverArt}"/>
                             </Grid>
                           </Border>
-                          <StackPanel Grid.Column="1" Margin="12,0" Spacing="3" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.78"/>
-                            <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.68"/>
-                            <TextBlock Text="{Binding Length}" FontSize="11" Opacity="0.6"/>
+                          <StackPanel Grid.Column="1" Margin="12,0,8,0" Spacing="3" VerticalAlignment="Center" HorizontalAlignment="Stretch">
+                            <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Left" HorizontalAlignment="Left"/>
+                            <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.78" TextAlignment="Left" HorizontalAlignment="Left"/>
+                            <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.68" TextAlignment="Left" HorizontalAlignment="Left"/>
+                            <TextBlock Text="{Binding Length}" FontSize="11" Opacity="0.6" TextAlignment="Left" HorizontalAlignment="Left"/>
+                            <TextBlock Text="{Binding FileSizeLabel}" FontSize="11" Foreground="#C4B5FD" TextAlignment="Left" HorizontalAlignment="Left"/>
                           </StackPanel>
                         </Grid>
                       </Button>
-                      <Button Grid.Column="2" Content="{Binding DownloadActionIcon}" FontSize="20" Padding="0"
+                      <Button Grid.Column="2" Padding="0"
                               Width="44" Height="44" MinWidth="44" MinHeight="44" CornerRadius="22"
                               HorizontalAlignment="Right" VerticalAlignment="Center" Margin="4,0,0,0"
                               HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                               ToolTip.Tip="{Binding DownloadActionLabel}"
-                              Click="DownloadAudibleBookClicked"/>
+                              Click="DownloadAudibleBookClicked">
+                        <Grid>
+                          <Path Data="{StaticResource PlayIconGeometry}" Fill="#B9A5E8" Width="16" Height="16" Stretch="Uniform"
+                                Margin="3,0,0,0" IsVisible="{Binding DownloadActionIsPlay}"/>
+                          <TextBlock Text="{Binding DownloadActionIcon}" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                     IsVisible="{Binding DownloadActionIsNotPlay}"/>
+                        </Grid>
+                      </Button>
                     </Grid>
                   </Border>
     </DataTemplate>
@@ -404,24 +415,45 @@
             </StackPanel>
 
             <StackPanel IsVisible="{Binding IsTelegramSourceSelected}" Spacing="14">
-              <StackPanel Spacing="8" IsVisible="{Binding CanChooseTelegramChats}">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                  <TextBlock Grid.Column="0" Text="{Binding TelegramSelectedLabel}" FontSize="13" Foreground="#C4B5FD" VerticalAlignment="Center"/>
-                  <Button Grid.Column="1" Content="Choose chats" Padding="14,8" Click="ChooseTelegramChatsClicked"
-                          IsEnabled="{Binding !IsTelegramScanning}"/>
+              <Border CornerRadius="16" Padding="14" Background="#171321" BorderBrush="#51416F" BorderThickness="1"
+                      IsVisible="{Binding CanChooseTelegramChats}">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <Border Grid.Column="0" Width="40" Height="40" CornerRadius="20" ClipToBounds="True" Background="#33285A">
+                    <Grid>
+                      <TextBlock Text="{Binding TelegramInitial}" FontSize="18" FontWeight="Bold" Foreground="#D8C7FF"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding NoTelegramPhoto}"/>
+                      <Image Source="{Binding TelegramPhotoPath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"
+                             IsVisible="{Binding HasTelegramPhoto}"/>
+                    </Grid>
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="{Binding TelegramConnectedSummary}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding TelegramSelectedLabel}" FontSize="12" Foreground="#C4B5FD"/>
+                  </StackPanel>
                 </Grid>
+                <Button Content="Choose channels &amp; groups" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        Padding="14,10" Click="ChooseTelegramChatsClicked" IsEnabled="{Binding !IsTelegramScanning}"/>
                 <StackPanel Spacing="6" IsVisible="{Binding IsTelegramChatPickerOpen}">
                   <ItemsControl ItemsSource="{Binding TelegramChats}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
                         <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,10" Margin="0,0,0,4"
                                 Background="#171321" BorderBrush="#51416F" BorderThickness="1" Click="TelegramChatToggleClicked">
-                          <Grid ColumnDefinitions="*,Auto">
-                            <StackPanel Grid.Column="0" Spacing="1">
+                          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                            <Border Grid.Column="0" Width="44" Height="44" CornerRadius="22" ClipToBounds="True" Background="#33285A">
+                              <Grid>
+                                <TextBlock Text="{Binding Initial}" FontSize="18" FontWeight="Bold" Foreground="#D8C7FF"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding NoAvatar}"/>
+                                <Image Source="{Binding AvatarPath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"
+                                       IsVisible="{Binding HasAvatar}"/>
+                              </Grid>
+                            </Border>
+                            <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
                               <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
                               <TextBlock Text="{Binding Kind}" FontSize="11" Opacity="0.6"/>
                             </StackPanel>
-                            <TextBlock Grid.Column="1" Text="{Binding SelectionMark}" FontSize="18" Foreground="#B9A5E8" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Text="{Binding SelectionMark}" FontSize="20" Foreground="#B9A5E8" VerticalAlignment="Center"/>
                           </Grid>
                         </Button>
                       </DataTemplate>
@@ -429,13 +461,14 @@
                   </ItemsControl>
                   <Button Content="Done" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="CloseTelegramChatsClicked"/>
                 </StackPanel>
-                <Button Content="Scan selected chats" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12"
+                <Button Content="Scan chosen channels &amp; groups" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12"
                         IsEnabled="{Binding CanScanTelegram}" Click="ScanTelegramClicked"/>
                 <TextBlock Text="{Binding TelegramScanStatus}" IsVisible="{Binding HasTelegramScanStatus}"
                            FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
                 <TextBlock Text="Only metadata is read while scanning. Nothing is downloaded until you tap a book."
                            FontSize="11" Opacity="0.6" TextWrapping="Wrap"/>
               </StackPanel>
+              </Border>
               <StackPanel Spacing="10" IsVisible="{Binding HasNoTelegramBooks}" Margin="0,12">
                 <TextBlock Text="{Binding TelegramLibraryEmptyMessage}" FontSize="14" Opacity="0.75" TextWrapping="Wrap"/>
                 <Button Content="Connect Telegram" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -468,7 +501,26 @@
             <Border x:Name="TelegramAccountCard" CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="6">
                 <TextBlock Text="Telegram" FontSize="18" FontWeight="Bold"/>
-                <TextBlock Text="{Binding TelegramAccountStatus}" FontSize="13" Foreground="#C4B5FD" TextWrapping="Wrap"/>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" Margin="0,6" IsVisible="{Binding IsTelegramSignedIn}">
+                  <Border Grid.Column="0" Width="64" Height="64" CornerRadius="32" ClipToBounds="True" Background="#33285A"
+                          BorderBrush="#51416F" BorderThickness="1">
+                    <Grid>
+                      <TextBlock Text="{Binding TelegramInitial}" FontSize="28" FontWeight="Bold" Foreground="#D8C7FF"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding NoTelegramPhoto}"/>
+                      <Image Source="{Binding TelegramPhotoPath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"
+                             IsVisible="{Binding HasTelegramPhoto}"/>
+                    </Grid>
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{Binding TelegramProfileName}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding TelegramUsernameLabel}" FontSize="13" Foreground="#C4B5FD" IsVisible="{Binding HasTelegramUsername}"/>
+                    <Border CornerRadius="10" Padding="8,2" Background="#1F3B2D" HorizontalAlignment="Left" Margin="0,4,0,0">
+                      <TextBlock Text="● Connected" FontSize="11" Foreground="#8EE3A8"/>
+                    </Border>
+                  </StackPanel>
+                </Grid>
+                <TextBlock Text="{Binding TelegramAccountStatus}" FontSize="13" Foreground="#C4B5FD" TextWrapping="Wrap"
+                           IsVisible="{Binding !IsTelegramSignedIn}"/>
                 <StackPanel Spacing="8" IsVisible="{Binding IsTelegramSignedOut}">
                   <TextBox PlaceholderText="Phone number, e.g. +91 98765 43210" Text="{Binding TelegramPhoneInput}"/>
                   <Button Content="Send code" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -644,7 +696,7 @@
                           </StackPanel>
                           <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
                             <Button Grid.Column="0" Content="{Binding DownloadActionLabel}" Padding="8,8"
-                                    IsVisible="{Binding CanToggleAudibleDownload}"
+                                    IsVisible="{Binding CanToggleDownload}"
                                     Click="QueueAudibleDownloadActionClicked"/>
                             <Button Grid.Column="1" Content="Retry" Padding="8,8"
                                     IsVisible="{Binding CanRetry}" Click="RetryQueueClicked"/>
@@ -677,8 +729,13 @@
                             <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.72" TextWrapping="Wrap" MaxLines="1"/>
                             <TextBlock Text="{Binding FileSizeLabel}" FontSize="11" Foreground="#C4B5FD"/>
                           </StackPanel>
-                          <Button Grid.Column="2" Content="▶  Play" Padding="12,9" VerticalAlignment="Center"
-                                  Click="PlayDownloadedBookClicked"/>
+                          <Button Grid.Column="2" Padding="14,9" VerticalAlignment="Center"
+                                  Click="PlayDownloadedBookClicked">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                              <Path Data="{StaticResource PlayIconGeometry}" Fill="#B9A5E8" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center"/>
+                              <TextBlock Text="Play" VerticalAlignment="Center"/>
+                            </StackPanel>
+                          </Button>
                         </Grid>
                       </Border>
                     </DataTemplate>
@@ -694,16 +751,18 @@
               <Button Grid.Column="1" Content="Done" Click="CloseChaptersClicked"/>
             </Grid>
             <TextBlock Text="{Binding NowPlayingBook.Title}" FontSize="13" Opacity="0.65" TextWrapping="Wrap"/>
-            <ItemsControl ItemsSource="{Binding NowPlayingBook.Chapters}">
+            <ItemsControl ItemsSource="{Binding NowPlayingChapterRows}" HorizontalAlignment="Stretch">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Button HorizontalContentAlignment="Stretch" Padding="14,12" Margin="0,0,0,8" CornerRadius="14"
+                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14,12" Margin="0,0,0,8" CornerRadius="14"
                           Background="#171321" BorderBrush="#51416F" BorderThickness="1"
                           Click="ChapterSelectedClicked" Tag="{Binding StartPositionMilliseconds}">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                      <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
-                                 TextWrapping="Wrap" VerticalAlignment="Center"/>
-                      <Border Grid.Column="1" CornerRadius="10" Padding="8,3" Background="#2B2240" VerticalAlignment="Center">
+                    <Grid ColumnDefinitions="32,*,Auto" ColumnSpacing="12" HorizontalAlignment="Stretch">
+                      <TextBlock Grid.Column="0" Text="{Binding Number}" FontSize="13" Opacity="0.6" FontWeight="SemiBold"
+                                 VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                                 TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                      <Border Grid.Column="2" CornerRadius="10" Padding="8,3" Background="#2B2240" VerticalAlignment="Center" HorizontalAlignment="Right">
                         <TextBlock Text="{Binding StartTimeLabel}" FontSize="11" Foreground="#D8C7FF"/>
                       </Border>
                     </Grid>

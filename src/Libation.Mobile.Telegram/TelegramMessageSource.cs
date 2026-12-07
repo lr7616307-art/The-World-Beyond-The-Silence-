@@ -11,6 +11,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
 {
     private readonly Dictionary<long, InputPeer> _peers = [];
     private readonly Dictionary<long, bool> _chatProtected = [];
+    private readonly Dictionary<long, ChatBase> _chatObjects = [];
 
     public async Task<IReadOnlyList<TelegramChatInfo>> ListChatsAsync(CancellationToken cancellationToken = default)
     {
@@ -23,10 +24,20 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             var kind = chat is Channel ch0 && ch0.flags.HasFlag(Channel.Flags.broadcast) ? "Channel" : "Group";
             result.Add(new TelegramChatInfo(id, chat.Title ?? $"Chat {id}", kind));
             _peers[id] = chat.ToInputPeer();
+            _chatObjects[id] = chat;
             _chatProtected[id] = (chat is Channel ch1 && ch1.flags.HasFlag(Channel.Flags.noforwards))
                 || (chat is Chat ch2 && ch2.flags.HasFlag(Chat.Flags.noforwards));
         }
         return result.OrderBy(c => c.Title, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public async Task<byte[]?> DownloadChatPhotoAsync(long chatId, CancellationToken cancellationToken = default)
+    {
+        if (!_chatObjects.TryGetValue(chatId, out var chat)) return null;
+        var client = await RequireClientAsync(cancellationToken);
+        using var stream = new MemoryStream();
+        await client.DownloadProfilePhotoAsync(chat, stream).WaitAsync(cancellationToken);
+        return stream.Length > 0 ? stream.ToArray() : null;
     }
 
     public async Task<TelegramHistoryPage> ReadPageAsync(long chatId, long offsetId, long minId, int limit, CancellationToken cancellationToken = default)
@@ -57,29 +68,26 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
                 name, document.mime_type ?? string.Empty, document.size,
                 audio is null ? 0 : (int)audio.duration,
                 audio?.title ?? string.Empty, audio?.performer ?? string.Empty,
-                message.message ?? string.Empty, isProtected));
+                message.message ?? string.Empty, isProtected,
+                document.thumbs?.OfType<PhotoSize>().Any() == true));
         }
         return new TelegramHistoryPage(items, oldest, newest, read);
     }
 
-    public async Task DownloadAsync(TelegramMediaItem item, Stream destination, IProgress<long> bytesWritten, CancellationToken cancellationToken = default)
+    public async Task DownloadAsync(TelegramMediaItem item, Stream destination, long resumeFrom, IProgress<long> bytesWritten, CancellationToken cancellationToken = default)
     {
+        var document = await FindDocumentAsync(item, cancellationToken);
         var client = await RequireClientAsync(cancellationToken);
-        if (!_peers.ContainsKey(item.ChatId)) await ListChatsAsync(cancellationToken);
-        if (!_peers.TryGetValue(item.ChatId, out var peer))
-            throw new TelegramDownloadException("You no longer have access to this Telegram chat.");
-
-        var fetched = await Call(() => client.GetMessages(peer, new InputMessageID { id = (int)item.MessageId }));
-        var message = fetched.Messages.OfType<Message>().FirstOrDefault();
-        if (message?.media is not MessageMediaDocument { document: Document document })
-            throw new TelegramDownloadException("This file was removed from the Telegram chat.");
-        if (_chatProtected.GetValueOrDefault(item.ChatId) || message.flags.HasFlag(Message.Flags.noforwards))
-            throw new TelegramDownloadException("Telegram marks this file as protected, so it cannot be saved.");
-
         try
         {
-            await client.DownloadFileAsync(document, destination, progress: (transmitted, total) => bytesWritten.Report(transmitted))
-                .WaitAsync(cancellationToken);
+            if (!await TryChunkedAsync(client, document, destination, resumeFrom, bytesWritten, cancellationToken))
+            {
+                // The file lives on a CDN or the fast path failed: use the library's own downloader from the start.
+                destination.SetLength(0);
+                destination.Seek(0, SeekOrigin.Begin);
+                await client.DownloadFileAsync(document, destination, progress: (transmitted, total) => bytesWritten.Report(transmitted))
+                    .WaitAsync(cancellationToken);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException && ex is not TelegramDownloadException
             && ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase))
@@ -87,6 +95,109 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             var digits = new string(ex.Message.Where(char.IsDigit).ToArray());
             throw new TelegramFloodWaitException(int.TryParse(digits, out var s) ? s : 60);
         }
+    }
+
+    private const int Parallel = 4;
+
+    /// <summary>
+    /// Fetches the file in 512 KB pieces, several requests in flight at once (WTelegram's own downloader asks
+    /// for one piece at a time, which is slow), writing them in order. Returns false to fall back.
+    /// </summary>
+    private async Task<bool> TryChunkedAsync(WTelegram.Client client, Document document, Stream destination, long resumeFrom,
+        IProgress<long> bytesWritten, CancellationToken token)
+    {
+        const int chunk = ITelegramFileSource.ChunkSize;
+        var size = document.size;
+        if (size <= 0) return false;
+        WTelegram.Client media;
+        try { media = await client.GetClientForDC(document.dc_id, true); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            DiagnosticLog.Write("telegram fast path: no media connection: " + ex.GetType().Name);
+            return false;
+        }
+        var location = document.ToFileLocation();
+        var pending = new Queue<(long Offset, Task<byte[]?> Task)>();
+        long nextRequest = resumeFrom, written = resumeFrom;
+        try
+        {
+            while (written < size)
+            {
+                token.ThrowIfCancellationRequested();
+                while (pending.Count < Parallel && nextRequest < size)
+                {
+                    var offset = nextRequest;
+                    pending.Enqueue((offset, FetchChunkAsync(media, location, offset, chunk, token)));
+                    nextRequest += chunk;
+                }
+                var (at, task) = pending.Dequeue();
+                var data = await task.WaitAsync(token);
+                if (data is null) return false; // CDN redirect
+                var expected = (int)Math.Min(chunk, size - at);
+                if (data.Length < expected) throw new TelegramDownloadException("The download ended early. Please retry.");
+                await destination.WriteAsync(data.AsMemory(0, expected), token);
+                written += expected;
+                bytesWritten.Report(written);
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && ex is not TelegramDownloadException
+            && !ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase) && written == resumeFrom)
+        {
+            // Nothing arrived through the fast path: let the library try.
+            DiagnosticLog.Write("telegram fast path failed: " + ex.GetType().Name + ": " + ex.Message);
+            return false;
+        }
+        finally
+        {
+            // Pieces still in flight after a pause: let them end quietly.
+            foreach (var entry in pending) _ = entry.Task.ContinueWith(t => { _ = t.Exception; }, TaskScheduler.Default);
+        }
+    }
+
+    private static async Task<byte[]?> FetchChunkAsync(WTelegram.Client media, InputFileLocationBase location, long offset, int limit, CancellationToken token)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                var result = await media.Upload_GetFile(location, offset, limit);
+                return result is Upload_File file ? file.bytes : null;
+            }
+            catch (Exception ex) when (attempt < 3 && ex is not OperationCanceledException
+                && !ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(400 * (attempt + 1)), token);
+            }
+        }
+    }
+
+    private async Task<Document> FindDocumentAsync(TelegramMediaItem item, CancellationToken cancellationToken)
+    {
+        var client = await RequireClientAsync(cancellationToken);
+        if (!_peers.ContainsKey(item.ChatId)) await ListChatsAsync(cancellationToken);
+        if (!_peers.TryGetValue(item.ChatId, out var peer))
+            throw new TelegramDownloadException("You no longer have access to this Telegram channel or group.");
+
+        var fetched = await Call(() => client.GetMessages(peer, new InputMessageID { id = (int)item.MessageId }));
+        var message = fetched.Messages.OfType<Message>().FirstOrDefault();
+        if (message?.media is not MessageMediaDocument { document: Document document })
+            throw new TelegramDownloadException("This file was removed from the Telegram channel or group.");
+        if (_chatProtected.GetValueOrDefault(item.ChatId) || message.flags.HasFlag(Message.Flags.noforwards))
+            throw new TelegramDownloadException("Telegram marks this file as protected, so it cannot be saved.");
+        return document;
+    }
+
+    public async Task<byte[]?> DownloadThumbnailAsync(TelegramMediaItem item, CancellationToken cancellationToken = default)
+    {
+        var document = await FindDocumentAsync(item, cancellationToken);
+        var thumb = document.thumbs?.OfType<PhotoSize>().OrderByDescending(t => t.w).FirstOrDefault();
+        if (thumb is null) return null;
+        var client = await RequireClientAsync(cancellationToken);
+        using var stream = new MemoryStream();
+        await client.DownloadFileAsync(document, stream, thumb).WaitAsync(cancellationToken);
+        return stream.Length > 0 ? stream.ToArray() : null;
     }
 
     private async Task<WTelegram.Client> RequireClientAsync(CancellationToken cancellationToken)

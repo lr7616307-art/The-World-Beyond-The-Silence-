@@ -35,7 +35,27 @@ internal sealed class SecretBackedSessionStream : MemoryStream
     public override void Flush()
     {
         base.Flush();
-        var bytes = ToArray();
+        Persist();
+    }
+
+    // MemoryStream.FlushAsync does not call Flush(), so a session saved asynchronously was never kept.
+    public override async Task FlushAsync(CancellationToken cancellationToken)
+    {
+        await base.FlushAsync(cancellationToken);
+        Persist();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { try { Persist(); } catch (Exception) { } }
+        base.Dispose(disposing);
+    }
+
+    /// <summary>Saves the current session into the secret store.</summary>
+    public void Persist()
+    {
+        byte[] bytes;
+        try { bytes = ToArray(); } catch (ObjectDisposedException) { return; }
         if (bytes.Length == 0) return;
         _secrets.SetAsync(_key, Convert.ToBase64String(bytes)).GetAwaiter().GetResult();
     }
@@ -45,18 +65,22 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
 {
     internal const string SessionKey = "telegram.session.v1";
     internal const string NameKey = "telegram.display_name.v1";
+    internal const string UsernameKey = "telegram.username.v1";
 
     private readonly ISecretStore _secrets;
     private readonly TelegramAppKeys? _keys;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private WTelegram.Client? _client;
+    private SecretBackedSessionStream? _sessionStream;
+    private readonly string? _dataDirectory;
     private TelegramLoginStep _pending = TelegramLoginStep.SignedOut;
     private string? _phone;
     private volatile string? _codeVia;
     private volatile int _waitSeconds;
 
-    public TelegramAccountService(ISecretStore secrets, TelegramAppKeys? keys)
+    public TelegramAccountService(ISecretStore secrets, TelegramAppKeys? keys, string? dataDirectory = null)
     {
+        _dataDirectory = dataDirectory;
         _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
         _keys = keys;
         // WTelegram's own progress and error lines go to the diagnostics log (never the phone number or code).
@@ -85,7 +109,35 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         var name = await _secrets.GetAsync(NameKey, cancellationToken);
         if (string.IsNullOrEmpty(session) || string.IsNullOrWhiteSpace(name))
             return new TelegramAccountState(TelegramLoginStep.SignedOut);
-        return new TelegramAccountState(TelegramLoginStep.SignedIn, name);
+        var username = await _secrets.GetAsync(UsernameKey, cancellationToken);
+        return new TelegramAccountState(TelegramLoginStep.SignedIn, name,
+            Username: string.IsNullOrWhiteSpace(username) ? null : username, PhotoPath: ExistingPhotoPath());
+    }
+
+    private string? PhotoPath => _dataDirectory is null ? null : Path.Combine(_dataDirectory, "telegram-profile.jpg");
+    private string? ExistingPhotoPath() => PhotoPath is { } p && File.Exists(p) ? p : null;
+
+    public async Task<string?> GetProfilePhotoPathAsync(CancellationToken cancellationToken = default)
+    {
+        if (ExistingPhotoPath() is { } existing) return existing;
+        if (PhotoPath is not { } path) return null;
+        try
+        {
+            var client = await GetConnectedClientAsync(cancellationToken);
+            if (client?.User is not { } user) return null;
+            Directory.CreateDirectory(_dataDirectory!);
+            using var stream = new MemoryStream();
+            await client.DownloadProfilePhotoAsync(user, stream, big: false).WaitAsync(cancellationToken);
+            if (stream.Length == 0) return null;
+            await File.WriteAllBytesAsync(path, stream.ToArray(), cancellationToken);
+            return path;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("telegram profile photo failed: " + ex.GetType().Name + ": " + ex.Message);
+            return null;
+        }
     }
 
     // WTelegram does its connection and key exchange synchronously before its first await. On a phone that
@@ -107,6 +159,8 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
             DisposeClient();
             await _secrets.RemoveAsync(SessionKey, cancellationToken);
             await _secrets.RemoveAsync(NameKey, cancellationToken);
+            await _secrets.RemoveAsync(UsernameKey, cancellationToken);
+            DeletePhoto();
             _client = await CreateClientAsync(existingSession: null, cancellationToken);
             _phone = phone;
             return await ContinueAsync(phone, TelegramLoginStep.SignedOut, cancellationToken);
@@ -188,9 +242,13 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                 var user = _client.User;
                 var name = string.Join(' ', new[] { user?.first_name, user?.last_name }.Where(x => !string.IsNullOrWhiteSpace(x)));
                 if (string.IsNullOrWhiteSpace(name)) name = user?.username ?? "Telegram account";
+                // Make sure the session is really saved before the account counts as signed in.
+                _sessionStream?.Persist();
                 await _secrets.SetAsync(NameKey, name, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(user?.username)) await _secrets.SetAsync(UsernameKey, user!.username, cancellationToken);
+                else await _secrets.RemoveAsync(UsernameKey, cancellationToken);
                 _pending = TelegramLoginStep.SignedOut;
-                return new TelegramAccountState(TelegramLoginStep.SignedIn, name);
+                return new TelegramAccountState(TelegramLoginStep.SignedIn, name, Username: user?.username);
             case "verification_code":
                 _pending = TelegramLoginStep.AwaitingCode;
                 return new TelegramAccountState(TelegramLoginStep.AwaitingCode, Message: DescribeDelivery(_codeVia));
@@ -235,6 +293,8 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
             DisposeClient();
             await _secrets.RemoveAsync(SessionKey, cancellationToken);
             await _secrets.RemoveAsync(NameKey, cancellationToken);
+            await _secrets.RemoveAsync(UsernameKey, cancellationToken);
+            DeletePhoto();
             _pending = TelegramLoginStep.SignedOut;
             return new TelegramAccountState(_keys is null ? TelegramLoginStep.NotConfigured : TelegramLoginStep.SignedOut);
         }
@@ -254,6 +314,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
             DisposeClient();
             _client = await CreateClientAsync(session, cancellationToken);
             await _client.LoginUserIfNeeded().WaitAsync(cancellationToken);
+            _sessionStream?.Persist();
             return _client;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -276,6 +337,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     {
         var keys = _keys!;
         var store = new SecretBackedSessionStream(_secrets, SessionKey, existingSession);
+        _sessionStream = store;
         string? Config(string what) => what switch
         {
             "api_id" => keys.ApiId.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -284,6 +346,11 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
             _ => null
         };
         return Task.FromResult(new WTelegram.Client(Config, store));
+    }
+
+    private void DeletePhoto()
+    {
+        try { if (PhotoPath is { } p && File.Exists(p)) File.Delete(p); } catch (IOException) { }
     }
 
     private static string? NormalizePhone(string? input)

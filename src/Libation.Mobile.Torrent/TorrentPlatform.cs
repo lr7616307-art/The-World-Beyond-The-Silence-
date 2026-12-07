@@ -11,7 +11,7 @@ public static class TorrentPlatform
         var staging = Path.Combine(dataDirectory, "torrent-staging");
         var engine = new MonoTorrentEngine(Path.Combine(dataDirectory, "torrent-cache"));
         var service = new TorrentLibraryService(store, library, engine, Path.Combine(dataDirectory, "torrent-files"), staging);
-        var transport = new TorrentDownloadTransport(store, engine, staging, deleteArchivesAfterImport, onNameResolved: service.NameResolvedAsync);
+        var transport = new TorrentDownloadTransport(store, engine, staging, deleteArchivesAfterImport, onNameResolved: service.NameResolvedAsync, onSizeResolved: service.SizeResolvedAsync);
         return new TorrentServices(service, transport);
     }
 }

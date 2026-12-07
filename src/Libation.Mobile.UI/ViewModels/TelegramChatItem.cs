@@ -10,6 +10,11 @@ public sealed class TelegramChatItem(long id, string title, string kind) : INoti
     public long Id { get; } = id;
     public string Title { get; } = title;
     public string Kind { get; } = kind;
+    private string? _avatarPath;
+    public string? AvatarPath { get => _avatarPath; set { if (_avatarPath == value) return; _avatarPath = value; Raise(); Raise(nameof(HasAvatar)); Raise(nameof(NoAvatar)); } }
+    public bool HasAvatar => !string.IsNullOrEmpty(_avatarPath);
+    public bool NoAvatar => !HasAvatar;
+    public string Initial => string.IsNullOrWhiteSpace(Title) ? "?" : Title.Trim()[..1].ToUpperInvariant();
     public string SelectionMark => _isSelected ? "✓" : "";
 
     public bool IsSelected

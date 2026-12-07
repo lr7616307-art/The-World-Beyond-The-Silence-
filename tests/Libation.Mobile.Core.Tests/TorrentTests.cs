@@ -29,6 +29,13 @@ public sealed class TorrentTests : IDisposable
         Assert.Equal(new string('0', 40), link!.InfoHash);
     }
 
+    [Fact]
+    public void Magnet_ExactLength_IsRead()
+    {
+        Assert.True(TorrentMagnet.TryParse($"magnet:?xt=urn:btih:{Hash}&xl=123456789", out var link));
+        Assert.Equal(123456789L, link!.ExactLength);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

@@ -294,6 +294,19 @@ public sealed class JsonDownloadQueueTests
         Assert.Equal(DownloadStatus.Downloading, item.Status);
     }
 
+    [Theory]
+    [InlineData("telegram:7:5")]
+    [InlineData("torrent:0123456789abcdef0123456789abcdef01234567")]
+    public async Task PauseResumeIsOfferedForEverySource(string id)
+    {
+        using var directory = new TemporaryDirectory();
+        var queue = new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json"));
+        await queue.EnqueueAsync(id);
+        var item = Assert.Single(await queue.GetItemsAsync());
+        Assert.True(item.CanToggleDownload);
+        Assert.False(item.CanToggleAudibleDownload);
+    }
+
     [Fact]
     public async Task ExistingAudibleOfflineMediaCanBeDisplayedAsProtectedInQueue()
     {
