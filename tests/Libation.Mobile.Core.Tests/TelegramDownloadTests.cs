@@ -226,6 +226,22 @@ public sealed class TelegramDownloadTests : IDisposable
             TelegramErrorMessages.Describe(new IOException("PHONE_NUMBER_INVALID")));
     }
 
+    [Fact]
+    public void StorageSpace_NeverReportsZero_ForAFolderThatDoesNotExistYet()
+    {
+        // A platform that cannot tell reports "unknown" (null), never 0, which would block every download.
+        var free = StorageSpace.GetFreeBytes(Path.Combine(_root, "not", "created", "yet"));
+        Assert.True(free is null || free > 0);
+    }
+
+    [Theory]
+    [InlineData("App", "Telegram app")]
+    [InlineData("Sms", "by SMS")]
+    [InlineData("Call", "call you")]
+    [InlineData(null, "Check your Telegram app")]
+    public void TelegramCodeDelivery_IsExplained(string? via, string expected)
+        => Assert.Contains(expected, TelegramAccountService.DescribeDelivery(via));
+
     private sealed class FailingTransport : IDownloadTransport
     {
         public bool CanHandle(DownloadQueueItem item) => true;

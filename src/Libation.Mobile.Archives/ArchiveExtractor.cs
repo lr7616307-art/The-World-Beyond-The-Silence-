@@ -16,12 +16,7 @@ public sealed class ArchiveExtractionOptions
 
     private static long? DefaultFreeSpace(string directory)
     {
-        try
-        {
-            var root = Path.GetPathRoot(Path.GetFullPath(directory));
-            return string.IsNullOrEmpty(root) ? null : new DriveInfo(root).AvailableFreeSpace;
-        }
-        catch (Exception) { return null; }
+        return Libation.Mobile.Core.StorageSpace.GetFreeBytes(directory);
     }
 }
 

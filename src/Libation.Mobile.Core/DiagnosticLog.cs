@@ -167,8 +167,7 @@ public static class DiagnosticLog
     {
         try
         {
-            var root = Path.GetPathRoot(Path.GetFullPath(path)) ?? "/";
-            return $"free={new DriveInfo(root).AvailableFreeSpace / 1048576}MB";
+            return StorageSpace.GetFreeBytes(path) is { } free ? $"free={free / 1048576}MB" : "free=n/a";
         }
         catch (Exception) { return "free=n/a"; }
     }

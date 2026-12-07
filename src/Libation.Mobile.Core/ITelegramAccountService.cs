@@ -31,6 +31,10 @@ public interface ITelegramAccountService
     Task<TelegramAccountState> SubmitCodeAsync(string code, CancellationToken cancellationToken = default);
     Task<TelegramAccountState> SubmitPasswordAsync(string password, CancellationToken cancellationToken = default);
 
+    /// <summary>Asks Telegram to send the code another way (SMS or call) when it did not arrive.</summary>
+    Task<TelegramAccountState> ResendCodeAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(new TelegramAccountState(TelegramLoginStep.AwaitingCode, Message: "Sending the code another way is not available."));
+
     /// <summary>Logs out on Telegram (best effort) and deletes the saved session from this device.</summary>
     Task<TelegramAccountState> SignOutAsync(CancellationToken cancellationToken = default);
 }

@@ -52,6 +52,8 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     private WTelegram.Client? _client;
     private TelegramLoginStep _pending = TelegramLoginStep.SignedOut;
     private string? _phone;
+    private volatile string? _codeVia;
+    private volatile int _waitSeconds;
 
     public TelegramAccountService(ISecretStore secrets, TelegramAppKeys? keys)
     {
@@ -60,6 +62,13 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         // WTelegram's own progress and error lines go to the diagnostics log (never the phone number or code).
         WTelegram.Helpers.Log = (level, text) =>
         {
+            if (text is not null)
+            {
+                var via = System.Text.RegularExpressions.Regex.Match(text, @"verification code has been sent via (\w+)");
+                if (via.Success) _codeVia = via.Groups[1].Value;
+                var wait = System.Text.RegularExpressions.Regex.Match(text, @"must wait (\d+) more seconds");
+                if (wait.Success && int.TryParse(wait.Groups[1].Value, out var seconds)) _waitSeconds = seconds;
+            }
             if (level >= 2) DiagnosticLog.Write($"wtelegram[{level}] " + System.Text.RegularExpressions.Regex.Replace(text ?? string.Empty, @"\d{7,}", "#"));
         };
     }
@@ -79,7 +88,12 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         return new TelegramAccountState(TelegramLoginStep.SignedIn, name);
     }
 
-    public async Task<TelegramAccountState> StartLoginAsync(string phoneNumber, CancellationToken cancellationToken = default)
+    // WTelegram does its connection and key exchange synchronously before its first await. On a phone that
+    // takes seconds, so the whole login step runs on the thread pool and never freezes the screen.
+    public Task<TelegramAccountState> StartLoginAsync(string phoneNumber, CancellationToken cancellationToken = default)
+        => Task.Run(() => StartLoginCoreAsync(phoneNumber, cancellationToken), cancellationToken);
+
+    private async Task<TelegramAccountState> StartLoginCoreAsync(string phoneNumber, CancellationToken cancellationToken)
     {
         if (_keys is null) return new TelegramAccountState(TelegramLoginStep.NotConfigured);
         var phone = NormalizePhone(phoneNumber);
@@ -107,10 +121,35 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     }
 
     public Task<TelegramAccountState> SubmitCodeAsync(string code, CancellationToken cancellationToken = default)
-        => SubmitAsync(code?.Trim(), TelegramLoginStep.AwaitingCode, cancellationToken);
+        // Telegram codes are digits; people paste "12 345" or "1-2345".
+        => Task.Run(() => SubmitAsync(new string((code ?? string.Empty).Where(char.IsDigit).ToArray()), TelegramLoginStep.AwaitingCode, cancellationToken), cancellationToken);
 
     public Task<TelegramAccountState> SubmitPasswordAsync(string password, CancellationToken cancellationToken = default)
-        => SubmitAsync(password, TelegramLoginStep.AwaitingPassword, cancellationToken);
+        => Task.Run(() => SubmitAsync(password, TelegramLoginStep.AwaitingPassword, cancellationToken), cancellationToken);
+
+    public Task<TelegramAccountState> ResendCodeAsync(CancellationToken cancellationToken = default)
+        => Task.Run(async () =>
+        {
+            if (_keys is null) return new TelegramAccountState(TelegramLoginStep.NotConfigured);
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                if (_client is null || _pending != TelegramLoginStep.AwaitingCode)
+                    return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: "Start again with your phone number.");
+                _waitSeconds = 0;
+                // An empty code tells WTelegram to ask Telegram for the next delivery method (SMS, then call).
+                var state = await ContinueAsync(string.Empty, TelegramLoginStep.AwaitingCode, cancellationToken);
+                if (_waitSeconds > 0)
+                    return state with { Message = $"Telegram makes you wait {_waitSeconds} seconds before sending the code another way. Try again after that." };
+                return state;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                DiagnosticLog.Write("telegram resend failed: " + ex.GetType().Name + ": " + ex.Message);
+                return new TelegramAccountState(TelegramLoginStep.AwaitingCode, Message: TelegramErrorMessages.Describe(ex));
+            }
+            finally { _gate.Release(); }
+        }, cancellationToken);
 
     private async Task<TelegramAccountState> SubmitAsync(string? value, TelegramLoginStep expected, CancellationToken cancellationToken)
     {
@@ -154,8 +193,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                 return new TelegramAccountState(TelegramLoginStep.SignedIn, name);
             case "verification_code":
                 _pending = TelegramLoginStep.AwaitingCode;
-                return new TelegramAccountState(TelegramLoginStep.AwaitingCode,
-                    Message: "Telegram sent a code to your Telegram app (or by SMS).");
+                return new TelegramAccountState(TelegramLoginStep.AwaitingCode, Message: DescribeDelivery(_codeVia));
             case "password":
                 _pending = TelegramLoginStep.AwaitingPassword;
                 return new TelegramAccountState(TelegramLoginStep.AwaitingPassword,
@@ -167,6 +205,16 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                     Message: "This number has no Telegram account. Create one in the Telegram app first.");
         }
     }
+
+    internal static string DescribeDelivery(string? via) => via switch
+    {
+        null or "" => "Telegram sent you a code. Check your Telegram app, or tap \"Send code by SMS\".",
+        var v when v.Contains("App", StringComparison.OrdinalIgnoreCase) =>
+            "Telegram sent the code to your Telegram app, not by SMS. Open Telegram on a device where you are signed in and look in the chat named \"Telegram\". No Telegram app? Tap \"Send code by SMS\".",
+        var v when v.Contains("Sms", StringComparison.OrdinalIgnoreCase) => "Telegram sent the code by SMS to your phone.",
+        var v when v.Contains("Call", StringComparison.OrdinalIgnoreCase) => "Telegram will call you and read out the code.",
+        var v => $"Telegram sent the code ({v}). Enter it below, or tap \"Send code by SMS\"."
+    };
 
     public async Task<TelegramAccountState> SignOutAsync(CancellationToken cancellationToken = default)
     {

@@ -478,6 +478,8 @@
                   <TextBox PlaceholderText="Code from Telegram" Text="{Binding TelegramCodeInput}"/>
                   <Button Content="Verify code" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramVerifyCodeClicked"/>
+                  <Button Content="Send code by SMS" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                          IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramResendCodeClicked"/>
                   <Button Content="Use a different number" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramCancelLoginClicked"/>
                 </StackPanel>

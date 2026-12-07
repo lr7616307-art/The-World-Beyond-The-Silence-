@@ -448,11 +448,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
             .Where(book => string.IsNullOrWhiteSpace(query) || book.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
             .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var same = TorrentBooks.Count == wanted.Length && TorrentBooks.Select((b, i) => b == wanted[i]).All(x => x);
-        if (!same)
+        // Refreshes can arrive from worker threads at the same time; one at a time, and never the same book twice.
+        lock (TorrentBooks)
         {
-            TorrentBooks.Clear();
-            foreach (var book in wanted) TorrentBooks.Add(book);
+            wanted = wanted.DistinctBy(b => b.Id).ToArray();
+            var same = TorrentBooks.Count == wanted.Length && TorrentBooks.Select((b, i) => b == wanted[i]).All(x => x);
+            if (!same)
+            {
+                TorrentBooks.Clear();
+                foreach (var book in wanted) TorrentBooks.Add(book);
+            }
         }
         OnPropertyChanged(nameof(HasNoTorrentBooks));
         OnPropertyChanged(nameof(TorrentLibraryEmptyMessage));
@@ -512,7 +517,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         try { ApplyTelegramState(await action(_telegramAccount)); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ApplyTelegramState(_telegramState with { Message = TelegramErrorMessages.Describe(ex.Message) });
+            ApplyTelegramState(_telegramState with { Message = TelegramErrorMessages.Describe(ex) });
         }
         finally
         {
@@ -523,6 +528,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public Task TelegramStartLoginAsync() => RunTelegramAsync(s => s.StartLoginAsync(TelegramPhoneInput));
     public Task TelegramSubmitCodeAsync() => RunTelegramAsync(s => s.SubmitCodeAsync(TelegramCodeInput));
+    public Task TelegramResendCodeAsync() => RunTelegramAsync(s => s.ResendCodeAsync());
     public Task TelegramSubmitPasswordAsync() => RunTelegramAsync(s => s.SubmitPasswordAsync(TelegramPasswordInput));
     public Task TelegramSignOutAsync() => RunTelegramAsync(s => s.SignOutAsync());
 
@@ -749,11 +755,15 @@ public sealed class MainViewModel : INotifyPropertyChanged
                 || book.Author.Contains(query, StringComparison.OrdinalIgnoreCase))
             .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var same = TelegramBooks.Count == wanted.Length && TelegramBooks.Select((b, i) => b == wanted[i]).All(x => x);
-        if (!same)
+        lock (TelegramBooks)
         {
-            TelegramBooks.Clear();
-            foreach (var book in wanted) TelegramBooks.Add(book);
+            wanted = wanted.DistinctBy(b => b.Id).ToArray();
+            var same = TelegramBooks.Count == wanted.Length && TelegramBooks.Select((b, i) => b == wanted[i]).All(x => x);
+            if (!same)
+            {
+                TelegramBooks.Clear();
+                foreach (var book in wanted) TelegramBooks.Add(book);
+            }
         }
         OnPropertyChanged(nameof(HasNoTelegramBooks));
         OnPropertyChanged(nameof(TelegramLibraryEmptyMessage));

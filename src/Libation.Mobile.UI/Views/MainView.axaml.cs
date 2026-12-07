@@ -1682,6 +1682,7 @@ public partial class MainView : UserControl
     }
     private async void TelegramSendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramStartLoginAsync();
     private async void TelegramVerifyCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSubmitCodeAsync();
+    private async void TelegramResendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramResendCodeAsync();
     private async void TelegramVerifyPasswordClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSubmitPasswordAsync();
     private async void TelegramDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSignOutAsync();
     private void TelegramCancelLoginClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.TelegramCancelLogin();
