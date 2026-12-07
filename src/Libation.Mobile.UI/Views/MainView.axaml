@@ -461,7 +461,7 @@
               <TextBlock Grid.Column="1" Text="Find an audiobook" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </Grid>
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox Grid.Column="0" x:Name="AudibleSearchBox" PlaceholderText="Title, author or narrator" Text="{Binding AudibleSearchText}"/>
+              <TextBox Grid.Column="0" x:Name="AudibleSearchBox" PlaceholderText="Title, author or narrator" Text="{Binding CatalogueSearchText}"/>
               <Button Grid.Column="1" Content="Search" Padding="16,10" IsEnabled="{Binding CanSearchAudible}" Click="AudibleSearchClicked"/>
             </Grid>
             <TextBlock Text="{Binding AudibleSearchStatus}" IsVisible="{Binding HasAudibleSearchStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>

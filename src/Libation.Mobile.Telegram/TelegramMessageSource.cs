@@ -48,7 +48,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         {
             await using var cover = AudioPath.OpenRead(request.CoverPath);
             var coverFile = await client.UploadFileAsync(cover, "cover.jpg").WaitAsync(cancellationToken);
-            await client.SendMediaAsync(peer, caption.Text, new InputMediaUploadedPhoto { file = coverFile }, entities: entities);
+            await client.SendMessageAsync(peer, caption.Text, new InputMediaUploadedPhoto { file = coverFile }, entities: entities);
         }
         else
         {

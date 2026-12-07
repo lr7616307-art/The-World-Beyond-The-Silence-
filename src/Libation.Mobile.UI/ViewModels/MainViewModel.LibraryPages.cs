@@ -168,12 +168,12 @@ public sealed partial class MainViewModel
     // ---- Audible catalogue search ------------------------------------------------------------------------------
 
     public ObservableCollection<AudibleSearchItem> AudibleSearchResults { get; } = [];
-    private string _audibleSearchText = string.Empty;
+    private string _catalogueSearchText = string.Empty;
     private bool _isAudibleSearching;
     private string _audibleSearchStatus = string.Empty;
-    public string AudibleSearchText { get => _audibleSearchText; set { if (_audibleSearchText == value) return; _audibleSearchText = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanSearchAudible)); } }
+    public string CatalogueSearchText { get => _catalogueSearchText; set { if (_catalogueSearchText == value) return; _catalogueSearchText = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanSearchAudible)); } }
     public bool IsAudibleSearching { get => _isAudibleSearching; private set { if (_isAudibleSearching == value) return; _isAudibleSearching = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanSearchAudible)); } }
-    public bool CanSearchAudible => !_isAudibleSearching && _audibleSearchText.Trim().Length >= 2;
+    public bool CanSearchAudible => !_isAudibleSearching && _catalogueSearchText.Trim().Length >= 2;
     public string AudibleSearchStatus { get => _audibleSearchStatus; private set { if (_audibleSearchStatus == value) return; _audibleSearchStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasAudibleSearchStatus)); } }
     public bool HasAudibleSearchStatus => !string.IsNullOrWhiteSpace(_audibleSearchStatus);
 
@@ -188,7 +188,7 @@ public sealed partial class MainViewModel
         AudibleSearchResults.Clear();
         try
         {
-            var results = await new AudibleCatalogLookup(ScanHttp).SearchAsync(_audibleSearchText);
+            var results = await new AudibleCatalogLookup(ScanHttp).SearchAsync(_catalogueSearchText);
             var have = _allBooks.Select(b => b.Id).ToHashSet();
             foreach (var r in results)
                 AudibleSearchResults.Add(new AudibleSearchItem(r, have.Contains(AudiobookIds.ForAudible(r.Asin))));
