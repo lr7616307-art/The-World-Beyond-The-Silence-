@@ -104,7 +104,7 @@ internal static class AudibleSignInPanel
             },
             BorderBrush = Brush("#69568D"),
             BorderThickness = new Thickness(1),
-            Child = new StackPanel { Spacing = 12, Children = { header, details } }
+            Child = new StackPanel { Spacing = 12 }
         };
 
         var add = new Button
@@ -168,13 +168,18 @@ internal static class AudibleSignInPanel
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.8 };
         status.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.Status)));
 
+        ((StackPanel)card.Child!).Children.Add(header);
+        ((StackPanel)card.Child!).Children.Add(details);
+        ((StackPanel)card.Child!).Children.Add(disconnect);
+        status.Bind(TextBlock.IsVisibleProperty, new Binding(nameof(viewModel.NoAccountConnected)));
+
         var panel = new Border
         {
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             Child = new StackPanel
             {
                 Spacing = 12,
-                Children = { card, add, refreshRegistration, refreshRegistrationNote, disconnect, status }
+                Children = { card, add, refreshRegistration, refreshRegistrationNote, status }
             },
             DataContext = viewModel
         };

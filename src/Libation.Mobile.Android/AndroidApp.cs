@@ -144,6 +144,20 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             using var stat = new global::Android.OS.StatFs(path);
             return stat.AvailableBytes;
         };
+        // Books kept in the user's own folder are content:// references; the uploader reads them through Android.
+        Libation.Mobile.Core.AudioPath.ReferenceOpener = path =>
+            global::Android.App.Application.Context.ContentResolver!.OpenInputStream(global::Android.Net.Uri.Parse(path)!)
+                ?? throw new System.IO.IOException("That file could not be opened.");
+        Libation.Mobile.Core.AudioPath.ReferenceNameResolver = path =>
+        {
+            try
+            {
+                using var cursor = global::Android.App.Application.Context.ContentResolver!.Query(global::Android.Net.Uri.Parse(path)!,
+                    ["_display_name"], null, null, null);
+                return cursor is not null && cursor.MoveToFirst() ? cursor.GetString(0) : null;
+            }
+            catch (System.Exception) { return null; }
+        };
         MainView.PlatformTorrentFactory = (library, dataDirectory, deleteArchives) =>
             Libation.Mobile.Torrent.TorrentPlatform.Create(library, dataDirectory, deleteArchives);
         MainView.PlatformUnprotectedAudioConverterFactory =

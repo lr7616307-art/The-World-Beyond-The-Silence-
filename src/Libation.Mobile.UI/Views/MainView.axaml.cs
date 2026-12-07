@@ -84,14 +84,16 @@ public partial class MainView : UserControl
         var telegramStore = new JsonTelegramCatalogueStore(Path.Combine(dataDirectory, "telegram-catalogue.json"));
         var torrentServices = PlatformTorrentFactory?.Invoke(
             repository, dataDirectory, () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport);
+        var telegramMessageSource = PlatformTelegramMessageSourceFactory?.Invoke();
         _viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
             syncStateStore, PlatformWidevineDiagnosticFactory, new AudiobookFileImportService(audioImport, coverDirectory),
             PlatformAudiobookDetailsProviderFactory?.Invoke(), downloadSettingsStore,
             PlatformTelegramAccountServiceFactory?.Invoke(),
-            PlatformTelegramMessageSourceFactory?.Invoke() is { } telegramSource
+            telegramMessageSource is { } telegramSource
                 ? new TelegramCatalogueService(telegramSource, telegramStore, repository) { CoverDirectory = coverDirectory }
                 : null,
             torrentServices?.Library);
+        _viewModel.TelegramUploader = telegramMessageSource as ITelegramUploader;
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
             () => CurrentStorageProvider(),
             downloadSettingsStore, repository, audioImport,
@@ -159,6 +161,7 @@ public partial class MainView : UserControl
         AttachImportFabScroll();
         AttachLongPress();
         AttachHomeScrollRestore();
+        AttachTopOverscrollClamp();
         AttachHandleDrag("PlayerDragHandle", "FullPlayerRoot", () => _viewModel.CloseFullPlayer());
         AttachHandleDrag("DetailsDragHandle", "MainScrollViewer", () => _viewModel.CloseBookDetails());
         AttachPlaybackStateNotifications();
@@ -1537,6 +1540,17 @@ public partial class MainView : UserControl
         else await SyncLibraryAndUpdateAccountAsync();
     }
 
+    /// <summary>Never rests above the first row: a slight pull from the top snaps back instead of leaving an empty gap.</summary>
+    private void AttachTopOverscrollClamp()
+    {
+        var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
+        if (scroller is null) return;
+        scroller.ScrollChanged += (_, _) =>
+        {
+            if (scroller.Offset.Y < 0) scroller.Offset = new Avalonia.Vector(scroller.Offset.X, 0);
+        };
+    }
+
     private async void ChooseTelegramChatsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.OpenTelegramChatPickerAsync();
     private void CloseTelegramChatsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseTelegramChatPicker();
     private async void ScanTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ScanTelegramAsync();
@@ -1661,25 +1675,61 @@ public partial class MainView : UserControl
         if (provider is null) return;
         var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Add a .torrent file",
-            AllowMultiple = false,
+            Title = "Add .torrent files",
+            AllowMultiple = true,
             FileTypeFilter = [new FilePickerFileType("Torrent files") { Patterns = ["*.torrent"], MimeTypes = ["application/x-bittorrent"] }]
         });
         if (files.Count == 0) return;
-        var temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".torrent");
-        try
+        var added = 0;
+        string? lastMessage = null;
+        foreach (var file in files)
         {
-            await using (var input = await files[0].OpenReadAsync())
-            await using (var output = File.Create(temp))
-                await input.CopyToAsync(output);
-            await _viewModel.AddTorrentFileAsync(temp);
+            var temp = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".torrent");
+            try
+            {
+                await using (var input = await file.OpenReadAsync())
+                await using (var output = File.Create(temp))
+                    await input.CopyToAsync(output);
+                await _viewModel.AddTorrentFileAsync(temp);
+                lastMessage = _viewModel.TorrentStatus;
+                added++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                lastMessage = "Could not read " + file.Name + ": " + ex.Message;
+            }
+            finally { try { File.Delete(temp); } catch (IOException) { } }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _viewModel.ReportTorrentStatus("Could not read that file: " + ex.Message);
-        }
-        finally { try { File.Delete(temp); } catch (IOException) { } }
+        if (files.Count > 1)
+            _viewModel.ReportTorrentStatus($"Processed {files.Count} torrent files. {lastMessage}");
     }
+
+    // ---- Library ⋮ pages ----
+    private void OpenLibraryMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenLibraryMenu();
+    private void LibraryPageBackClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseLibraryPage();
+    private async void TelegramChannelOpenClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TelegramChatItem chat }) await _viewModel.OpenTelegramChannelAsync(chat);
+    }
+    private void TelegramFileToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TelegramFileRow row }) _viewModel.ToggleTelegramFile(row);
+    }
+    private void TelegramSelectAllClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectAllTelegramFiles();
+    private async void TelegramAddAsOneClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTelegramFilesAsync(true);
+    private async void TelegramAddEachClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTelegramFilesAsync(false);
+    private async void AudibleSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SearchAudibleAsync();
+    private async void AudibleSearchAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: AudibleSearchItem item }) await _viewModel.AddAudibleResultAsync(item);
+    }
+    private async void TelegramUploadFromMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.BeginTelegramUploadAsync();
+    private void TelegramUploadBackClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseTelegramUpload();
+    private async void TelegramUploadTargetClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TelegramChatItem chat }) await _viewModel.UploadToTelegramAsync(chat);
+    }
+
     private async void TelegramSendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramStartLoginAsync();
     private async void TelegramVerifyCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSubmitCodeAsync();
     private async void TelegramResendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramResendCodeAsync();

@@ -41,6 +41,8 @@ public sealed class TelegramChatState
     public bool BackfillComplete { get; set; }
     public long MessagesScanned { get; set; }
     public List<TelegramMediaItem> Items { get; set; } = [];
+    /// <summary>Books the user put together by hand: each list is the message ids of one book. They override automatic grouping.</summary>
+    public List<List<long>> ManualGroups { get; set; } = [];
 }
 
 public sealed class TelegramCatalogueData
@@ -119,8 +121,7 @@ public sealed class TelegramCatalogueService(
     {
         var data = await store.LoadAsync(cancellationToken);
         return data.Chats
-            .Where(kv => kv.Value.Selected)
-            .SelectMany(kv => TelegramCatalogueBuilder.Build(kv.Key, kv.Value.Title, kv.Value.Items))
+            .SelectMany(kv => BooksOf(kv.Key, kv.Value))
             .Where(b => !b.IsArchive && b.TotalBytes > 0)
             .ToDictionary(b => b.Id, b => new SourceFileSet(b.TotalBytes, b.Files.Count));
     }
@@ -174,6 +175,46 @@ public sealed class TelegramCatalogueService(
         catch (Exception) { return null; }
     }
 
+    /// <summary>Books of one chat: everything for a chosen chat, only hand-made books for the others.</summary>
+    private static IReadOnlyList<TelegramBook> BooksOf(long chatId, TelegramChatState state)
+        => state.Selected
+            ? TelegramCatalogueBuilder.Build(chatId, state.Title, state.Items, state.ManualGroups)
+            : state.ManualGroups.Count > 0
+                ? TelegramCatalogueBuilder.Build(chatId, state.Title, state.Items, state.ManualGroups, manualOnly: true)
+                : [];
+
+    /// <summary>Reads the whole history of one channel or group and returns its audio files, oldest first.</summary>
+    public async Task<IReadOnlyList<TelegramMediaItem>> LoadChatFilesAsync(long chatId, string title, string kind,
+        IProgress<TelegramScanProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var data = await store.LoadAsync(cancellationToken);
+        if (!data.Chats.TryGetValue(chatId, out var state)) data.Chats[chatId] = state = new TelegramChatState();
+        state.Title = title;
+        state.Kind = kind;
+        await ScanChatAsync(chatId, state, data, 0, 1, progress, cancellationToken);
+        return state.Items.Where(i => !i.IsProtected && (i.IsAudio || i.IsArchive)).OrderBy(i => i.MessageId).ToList();
+    }
+
+    /// <summary>
+    /// Turns the chosen files of a chat into library books by hand: one book from all of them, or one book per file.
+    /// Returns how many books were added.
+    /// </summary>
+    public async Task<int> AddFilesAsync(long chatId, IReadOnlyList<long> messageIds, bool asOneBook, CancellationToken cancellationToken = default)
+    {
+        if (messageIds.Count == 0) return 0;
+        var data = await store.LoadAsync(cancellationToken);
+        if (!data.Chats.TryGetValue(chatId, out var state)) return 0;
+        var chosen = messageIds.Distinct().ToHashSet();
+        // A file belongs to one hand-made book only; drop it from older ones first.
+        foreach (var group in state.ManualGroups) group.RemoveAll(chosen.Contains);
+        state.ManualGroups.RemoveAll(g => g.Count == 0);
+        if (asOneBook) state.ManualGroups.Add(messageIds.Distinct().OrderBy(x => x).ToList());
+        else foreach (var id in messageIds.Distinct().OrderBy(x => x)) state.ManualGroups.Add([id]);
+        await store.SaveAsync(data, cancellationToken);
+        var books = await PublishAsync(data, cancellationToken);
+        return asOneBook ? 1 : chosen.Count;
+    }
+
     public async Task<int> SelectedCountAsync(CancellationToken cancellationToken = default)
         => (await store.LoadAsync(cancellationToken)).Chats.Values.Count(c => c.Selected);
 
@@ -211,7 +252,7 @@ public sealed class TelegramCatalogueService(
     {
         void Report(string? note = null) => progress?.Report(new TelegramScanProgress(
             state.Title, done, total, state.MessagesScanned,
-            TelegramCatalogueBuilder.Build(chatId, state.Title, state.Items).Count, note));
+            TelegramCatalogueBuilder.Build(chatId, state.Title, state.Items, state.ManualGroups).Count, note));
 
         // Pass A: anything newer than what we have already seen (everything, on the first run).
         await TraverseAsync(chatId, state, data, offsetId: 0, minId: state.NewestSeen, trackCursor: !state.BackfillComplete && state.BackfillCursor == 0, Report, token);
@@ -261,10 +302,7 @@ public sealed class TelegramCatalogueService(
     /// <summary>Rebuilds the Telegram cards of every chat and merges them into the library.</summary>
     private async Task<IReadOnlyList<TelegramBook>> PublishAsync(TelegramCatalogueData data, CancellationToken token)
     {
-        var books = data.Chats
-            .Where(kv => kv.Value.Selected)
-            .SelectMany(kv => TelegramCatalogueBuilder.Build(kv.Key, kv.Value.Title, kv.Value.Items))
-            .ToList();
+        var books = data.Chats.SelectMany(kv => BooksOf(kv.Key, kv.Value)).ToList();
         var existing = (await library.GetBooksAsync(token)).Where(b => b.Source == AudiobookSource.Telegram).ToDictionary(b => b.Id);
         var wantedIds = books.Select(b => b.Id).ToHashSet();
 

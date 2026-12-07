@@ -65,7 +65,8 @@ public static partial class TelegramCatalogueBuilder
     public const string ReviewStatus = "Needs review";
     public const string SourceStatus = "Telegram";
 
-    public static IReadOnlyList<TelegramBook> Build(long chatId, string chatTitle, IEnumerable<TelegramMediaItem> items)
+    public static IReadOnlyList<TelegramBook> Build(long chatId, string chatTitle, IEnumerable<TelegramMediaItem> items,
+        IReadOnlyList<List<long>>? manualGroups = null, bool manualOnly = false)
     {
         var usable = items
             .Where(i => !i.IsProtected && (i.IsAudio || i.IsArchive))
@@ -73,6 +74,16 @@ public static partial class TelegramCatalogueBuilder
             .OrderBy(i => i.MessageId).ToList();
         var books = new List<TelegramBook>();
         var consumed = new HashSet<long>();
+
+        // 0. Books the user assembled by hand always win over automatic grouping.
+        foreach (var manual in manualGroups ?? [])
+        {
+            var files = Order(usable.Where(i => manual.Contains(i.MessageId)).ToList());
+            if (files.Count == 0) continue;
+            foreach (var f in files) consumed.Add(f.MessageId);
+            books.Add(Make(chatId, chatTitle, files, needsReview: false, reason: null));
+        }
+        if (manualOnly) return books.OrderBy(b => b.Files.Min(f => f.MessageId)).ToList();
 
         // 1. Strong evidence: a Telegram media group (album) of audio files.
         foreach (var group in usable.Where(i => i.GroupedId != 0 && i.IsAudio).GroupBy(i => i.GroupedId))

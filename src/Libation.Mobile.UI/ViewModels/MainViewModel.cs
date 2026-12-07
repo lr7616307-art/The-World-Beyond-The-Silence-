@@ -7,7 +7,7 @@ using Libation.Mobile.Core;
 namespace Libation.Mobile.UI.ViewModels;
 
 /// <summary>Displays a locally persisted catalogue and metadata-only download queue.</summary>
-public sealed class MainViewModel : INotifyPropertyChanged
+public sealed partial class MainViewModel : INotifyPropertyChanged
 {
     private readonly ILibraryRepository _repository;
     private readonly IDownloadQueue _downloadQueue;
@@ -612,6 +612,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             TelegramChats.Clear();
             foreach (var (chat, selected) in chats)
                 TelegramChats.Add(new TelegramChatItem(chat.Id, chat.Title, chat.Kind) { IsSelected = selected });
+            RefreshVisibleTelegramChats();
             _telegramSelectedCount = TelegramChats.Count(c => c.IsSelected);
             TelegramScanStatus = chats.Count == 0 ? "No channels or groups found in this Telegram account." : string.Empty;
             IsTelegramChatPickerOpen = true;
@@ -661,8 +662,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     {
         if (_telegramCatalogue is not null && CanChooseTelegramChats && _telegramSelectedCount == 0 && !_isTelegramScanning)
         {
-            // Nothing chosen yet: Sync opens the picker instead of doing nothing.
-            await OpenTelegramChatPickerAsync();
+            // Nothing chosen yet: Sync opens the channel and group page instead of doing nothing.
+            OpenLibraryMenu();
             return new SourceSyncOutcome(true, string.Empty, Skipped: true);
         }
         if (_telegramCatalogue is null || !CanScanTelegram) return new SourceSyncOutcome(true, string.Empty, Skipped: true);
@@ -825,8 +826,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public bool IsHomeNavigationSelected => _selectedTabIndex == 0;
     public bool IsHomeBrandingVisible => IsHomeTab;
-    public bool IsHomeTab => _selectedTabIndex == 0 && !_isHomeSearchVisible && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
-    public bool IsHomeSearchVisible => _selectedTabIndex == 0 && _isHomeSearchVisible && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
+    public bool IsHomeTab => _selectedTabIndex == 0 && !_isTelegramUploadVisible && !_isHomeSearchVisible && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
+    public bool IsHomeSearchVisible => _selectedTabIndex == 0 && !_isTelegramUploadVisible && _isHomeSearchVisible && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
     public bool IsAudibleLibraryTab => _selectedTabIndex == 1 && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
     public bool IsAudibleAccountTab => _selectedTabIndex == 2 && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
     public bool IsSettingsTab => _selectedTabIndex == 3 && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
@@ -1189,6 +1190,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(MenuBook)); OnPropertyChanged(nameof(MenuCanScan));
         OnPropertyChanged(nameof(IsMenuBookOwned));
         OnPropertyChanged(nameof(IsBookMenuVisible));
+        OnPropertyChanged(nameof(MenuCanUploadToTelegram));
         OnPropertyChanged(nameof(MenuBookDescription));
         OnPropertyChanged(nameof(MenuBookMetadataLabel));
         OnPropertyChanged(nameof(MenuBookStatus));
@@ -1399,6 +1401,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         if (_isStatusPickerVisible) { CloseStatusPicker(); return true; }
         if (_isBookMenuVisible) { CloseBookMenu(); return true; }
         if (_isSelectionMode) { ExitSelectionMode(); return true; }
+        if (_isTelegramUploadVisible) { CloseTelegramUpload(); return true; }
+        if (_libraryPage != LibraryPage.None && _selectedTabIndex == 1) { CloseLibraryPage(); return true; }
         if (_isChaptersVisible) { CloseChapters(); return true; }
         if (_isFullPlayerVisible) { CloseFullPlayer(); return true; }
         if (_isEditVisible) { CancelDetailBookEdit(); return true; }
@@ -1538,6 +1542,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsBookDetailsVisible));
         OnPropertyChanged(nameof(IsEditVisible));
         OnPropertyChanged(nameof(IsSelectionBarVisible));
+        RaiseLibraryPageState();
         // Selecting only makes sense on the Home list; leaving it (tab, player, details) cancels it.
         if (_isSelectionMode && !IsHomeTab) ExitSelectionMode();
     }
@@ -1595,6 +1600,24 @@ public sealed class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(LastSuccessfulSyncLabel));
         }
     }
+    private bool _showLastSyncLabel;
+    private CancellationTokenSource? _lastSyncFlashCts;
+    /// <summary>True for one minute after a sync finishes; the label is not shown otherwise.</summary>
+    public bool ShowLastSyncLabel { get => _showLastSyncLabel; private set { if (_showLastSyncLabel == value) return; _showLastSyncLabel = value; OnPropertyChanged(); } }
+
+    private async void FlashLastSyncLabel()
+    {
+        _lastSyncFlashCts?.Cancel();
+        var cts = _lastSyncFlashCts = new CancellationTokenSource();
+        ShowLastSyncLabel = true;
+        try
+        {
+            await Task.Delay(TimeSpan.FromMinutes(1), cts.Token);
+            ShowLastSyncLabel = false;
+        }
+        catch (OperationCanceledException) { }
+    }
+
     public string LastSuccessfulSyncLabel => LastSuccessfulSync is null
         ? "No successful sync yet."
         : $"Last successful sync: {LastSuccessfulSync.Value.ToLocalTime():g}";
@@ -1624,6 +1647,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
             RefreshAudibleBooks(_allBooks);
             await ReloadQueueAsync(cancellationToken);
             LastSuccessfulSync = DateTimeOffset.UtcNow;
+            FlashLastSyncLabel();
             var timestampSaved = true;
             if (_syncStateStore is not null)
             {
@@ -1775,6 +1799,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private bool IsActiveItemPaused => false;
     public string? ActiveDownloadAudiobookId => ActiveQueueItem?.AudiobookId;
     public bool HasActiveDownloadProgress => ActiveQueueItem is not null;
+    public string ActiveDownloadPercentLabel => $"{ActiveDownloadProgressPercent:0}%";
     public bool ShowQueueActionButton => true;
     public string ActiveDownloadToggleLabel => IsActiveItemPaused ? "Resume" : "Pause";
     public string ActiveDownloadProgressTitle => ActiveQueueItem?.DisplayTitle
@@ -2649,6 +2674,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private void NotifyActiveDownloadChanged()
     {
         OnPropertyChanged(nameof(HasActiveDownloadProgress));
+        OnPropertyChanged(nameof(ActiveDownloadAudiobookId));
+        OnPropertyChanged(nameof(ActiveDownloadPercentLabel));
         OnPropertyChanged(nameof(ShowQueueActionButton));
         OnPropertyChanged(nameof(ActiveDownloadToggleLabel));
         OnPropertyChanged(nameof(ActiveDownloadProgressTitle));

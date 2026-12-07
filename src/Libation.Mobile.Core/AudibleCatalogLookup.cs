@@ -4,6 +4,16 @@ using System.Text.RegularExpressions;
 
 namespace Libation.Mobile.Core;
 
+public sealed record AudibleSearchResult(
+    string Asin,
+    string Title,
+    string Author,
+    string Narrator,
+    string Description,
+    string Series,
+    string CoverUrl,
+    string Length);
+
 public sealed record AudibleCatalogMatch(
     string Title,
     string Author,
@@ -79,6 +89,48 @@ public sealed class AudibleCatalogLookup(HttpClient http)
             catch (Exception) { /* try the next marketplace */ }
         }
         return null;
+    }
+
+    /// <summary>Searches the whole public Audible catalogue (first marketplace that answers).</summary>
+    public async Task<IReadOnlyList<AudibleSearchResult>> SearchAsync(string query, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return [];
+        foreach (var market in Marketplaces)
+        {
+            try
+            {
+                var url = $"https://api.audible.{market}/1.0/catalog/products?num_results=20&products_sort_by=Relevance" +
+                    $"&keywords={Uri.EscapeDataString(query.Trim())}" +
+                    "&response_groups=contributors,media,product_desc,series,product_attrs";
+                using var response = await http.GetAsync(url, ct);
+                if (!response.IsSuccessStatusCode) continue;
+                using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+                if (!doc.RootElement.TryGetProperty("products", out var products) || products.ValueKind != JsonValueKind.Array) continue;
+                var results = new List<AudibleSearchResult>();
+                foreach (var p in products.EnumerateArray())
+                {
+                    var asin = Str(p, "asin");
+                    var title = Str(p, "title");
+                    if (asin.Length == 0 || title.Length == 0) continue;
+                    var series = p.TryGetProperty("series", out var s) && s.ValueKind == JsonValueKind.Array && s.GetArrayLength() > 0
+                        ? Str(s[0], "title") : string.Empty;
+                    var cover = string.Empty;
+                    if (p.TryGetProperty("product_images", out var images) && images.ValueKind == JsonValueKind.Object)
+                        foreach (var size in new[] { "500", "252", "1024" })
+                            if (images.TryGetProperty(size, out var img) && img.ValueKind == JsonValueKind.String)
+                            { cover = img.GetString() ?? string.Empty; break; }
+                    var length = string.Empty;
+                    if (p.TryGetProperty("runtime_length_min", out var rt) && rt.ValueKind == JsonValueKind.Number && rt.TryGetInt32(out var minutes) && minutes > 0)
+                        length = minutes >= 60 ? $"{minutes / 60}h {minutes % 60}m" : $"{minutes}m";
+                    results.Add(new AudibleSearchResult(asin, title, Names(p, "authors"), Names(p, "narrators"),
+                        CleanHtml(Str(p, "publisher_summary")), series, cover, length));
+                }
+                if (results.Count > 0) return results;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception) { /* try the next marketplace */ }
+        }
+        return [];
     }
 
     private static AudibleCatalogMatch? Pick(JsonElement products, string key, string? author)

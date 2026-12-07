@@ -7,7 +7,7 @@ namespace Libation.Mobile.Telegram;
 /// Reads the user's chats and their audio/archive files through WTelegramClient.
 /// Reads metadata only. Voice notes and files Telegram protects from saving are never listed.
 /// </summary>
-public sealed class TelegramMessageSource(TelegramAccountService account) : ITelegramMessageSource, ITelegramFileSource
+public sealed class TelegramMessageSource(TelegramAccountService account) : ITelegramMessageSource, ITelegramFileSource, ITelegramUploader
 {
     private readonly Dictionary<long, InputPeer> _peers = [];
     private readonly Dictionary<long, bool> _chatProtected = [];
@@ -30,6 +30,65 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         }
         return result.OrderBy(c => c.Title, StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    public async Task UploadAsync(long chatId, TelegramUploadRequest request, IProgress<string> status, CancellationToken cancellationToken = default)
+    {
+        var client = await RequireClientAsync(cancellationToken);
+        if (!_peers.ContainsKey(chatId)) await ListChatsAsync(cancellationToken);
+        if (!_peers.TryGetValue(chatId, out var peer))
+            throw new TelegramDownloadException("You no longer have access to this Telegram channel or group.");
+
+        // 1. Details (with the cover when there is one) and the "about" text as a quoted block.
+        status.Report("Sending details…");
+        var caption = TelegramUploadCaption.Build(request);
+        MessageEntity[]? entities = caption.QuoteLength > 0
+            ? [new MessageEntityBlockquote { offset = caption.QuoteOffset, length = caption.QuoteLength, flags = MessageEntityBlockquote.Flags.collapsed }]
+            : null;
+        if (!string.IsNullOrWhiteSpace(request.CoverPath) && AudioPath.Exists(request.CoverPath))
+        {
+            await using var cover = AudioPath.OpenRead(request.CoverPath);
+            var coverFile = await client.UploadFileAsync(cover, "cover.jpg").WaitAsync(cancellationToken);
+            await client.SendMediaAsync(peer, caption.Text, new InputMediaUploadedPhoto { file = coverFile }, entities: entities);
+        }
+        else
+        {
+            await client.SendMessageAsync(peer, caption.Text, entities: entities);
+        }
+
+        // 2. The audio, one message per file, in order.
+        var total = request.AudioPaths.Count;
+        for (var i = 0; i < total; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var path = request.AudioPaths[i];
+            var fallback = total == 1 ? SafeName(request.Title) + ".m4b" : $"{SafeName(request.Title)} {i + 1:000}.mp3";
+            var name = AudioPath.FileName(path, fallback);
+            await using var input = AudioPath.OpenRead(path);
+            var length = input.CanSeek ? input.Length : 0;
+            var label = total == 1 ? "Uploading" : $"Uploading {i + 1} of {total}";
+            var file = await client.UploadFileAsync(input, name,
+                (transmitted, size) => status.Report(size > 0 ? $"{label}: {transmitted * 100 / size}%" : label)).WaitAsync(cancellationToken);
+            var mime = MimeFor(name);
+            await client.SendMediaAsync(peer, string.Empty, file, mime);
+        }
+        status.Report("Sent to Telegram.");
+    }
+
+    private static string SafeName(string title)
+    {
+        var clean = new string(title.Where(c => !Path.GetInvalidFileNameChars().Contains(c)).ToArray()).Trim();
+        return clean.Length == 0 ? "Audiobook" : clean;
+    }
+
+    private static string MimeFor(string name) => Path.GetExtension(name).ToLowerInvariant() switch
+    {
+        ".m4b" or ".m4a" => "audio/mp4",
+        ".aac" => "audio/aac",
+        ".flac" => "audio/flac",
+        ".ogg" or ".opus" => "audio/ogg",
+        ".wav" => "audio/wav",
+        _ => "audio/mpeg"
+    };
 
     public async Task<byte[]?> DownloadChatPhotoAsync(long chatId, CancellationToken cancellationToken = default)
     {

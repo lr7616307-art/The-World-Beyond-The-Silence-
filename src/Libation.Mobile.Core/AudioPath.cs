@@ -10,6 +10,29 @@ public static class AudioPath
         => !string.IsNullOrWhiteSpace(path) &&
            path.StartsWith("content://", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Opens a content:// reference for reading. Set by the platform (Android ContentResolver).</summary>
+    public static Func<string, Stream>? ReferenceOpener { get; set; }
+
+    /// <summary>File name of a content:// reference (for example "Book.m4b"). Set by the platform.</summary>
+    public static Func<string, string?>? ReferenceNameResolver { get; set; }
+
+    /// <summary>Opens a private file or a reference for reading.</summary>
+    public static Stream OpenRead(string path)
+        => IsReference(path)
+            ? (ReferenceOpener ?? throw new IOException("This file cannot be opened on this device."))(path)
+            : File.OpenRead(path);
+
+    /// <summary>A usable file name for a private file or a reference; falls back to <paramref name="fallback"/>.</summary>
+    public static string FileName(string path, string fallback)
+    {
+        if (IsReference(path))
+        {
+            var resolved = ReferenceNameResolver?.Invoke(path);
+            return string.IsNullOrWhiteSpace(resolved) ? fallback : resolved;
+        }
+        return Path.GetFileName(path);
+    }
+
     /// <summary>True for an existing private file. References are assumed present; playback reports if not.</summary>
     public static bool Exists(string? path)
         => !string.IsNullOrWhiteSpace(path) && (IsReference(path) || File.Exists(path));

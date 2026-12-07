@@ -1,0 +1,318 @@
+using System.Collections.ObjectModel;
+using Libation.Mobile.Core;
+
+namespace Libation.Mobile.UI.ViewModels;
+
+public enum LibraryPage { None, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd }
+
+/// <summary>The three-dot pages of the Library tab, and uploading a book to Telegram.</summary>
+public sealed partial class MainViewModel
+{
+    private LibraryPage _libraryPage;
+
+    private bool OverlayFree => !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
+    public bool IsLibraryRootVisible => IsAudibleLibraryTab && _libraryPage == LibraryPage.None;
+    public bool IsAudibleSearchPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudibleSearch;
+    public bool IsTelegramManagePage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TelegramManage;
+    public bool IsTelegramChannelPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TelegramChannel;
+    public bool IsTorrentAddPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TorrentAdd;
+    public bool IsTelegramUploadPage => _selectedTabIndex == 0 && OverlayFree && _isTelegramUploadVisible;
+
+    private void RaiseLibraryPageState()
+    {
+        OnPropertyChanged(nameof(IsLibraryRootVisible));
+        OnPropertyChanged(nameof(IsAudibleSearchPage));
+        OnPropertyChanged(nameof(IsTelegramManagePage));
+        OnPropertyChanged(nameof(IsTelegramChannelPage));
+        OnPropertyChanged(nameof(IsTorrentAddPage));
+        OnPropertyChanged(nameof(IsTelegramUploadPage));
+    }
+
+    /// <summary>The three-dot button: opens the page that belongs to the selected source.</summary>
+    public void OpenLibraryMenu()
+    {
+        if (IsAudibleSourceSelected) _libraryPage = LibraryPage.AudibleSearch;
+        else if (IsTelegramSourceSelected)
+        {
+            if (!CanChooseTelegramChats)
+            {
+                TelegramScanStatus = "Connect Telegram in the Account tab first.";
+                SelectTab(2);
+                return;
+            }
+            _libraryPage = LibraryPage.TelegramManage;
+            _ = OpenTelegramChatPickerAsync();
+        }
+        else if (CanUseTorrents) _libraryPage = LibraryPage.TorrentAdd;
+        RaiseNavigationState();
+    }
+
+    public void CloseLibraryPage()
+    {
+        _libraryPage = _libraryPage == LibraryPage.TelegramChannel ? LibraryPage.TelegramManage : LibraryPage.None;
+        RaiseNavigationState();
+    }
+
+    // ---- Telegram channel and group list (search) ------------------------------------------------------------
+
+    public ObservableCollection<TelegramChatItem> VisibleTelegramChats { get; } = [];
+    private string _telegramChatSearch = string.Empty;
+    public string TelegramChatSearch
+    {
+        get => _telegramChatSearch;
+        set { if (_telegramChatSearch == value) return; _telegramChatSearch = value ?? string.Empty; OnPropertyChanged(); RefreshVisibleTelegramChats(); }
+    }
+
+    private void RefreshVisibleTelegramChats()
+    {
+        var query = _telegramChatSearch.Trim();
+        var matches = TelegramChats
+            .Where(c => query.Length == 0 || c.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+            .ToList();
+        VisibleTelegramChats.Clear();
+        foreach (var chat in matches) VisibleTelegramChats.Add(chat);
+        OnPropertyChanged(nameof(HasNoVisibleTelegramChats));
+    }
+    public bool HasNoVisibleTelegramChats => VisibleTelegramChats.Count == 0 && !string.IsNullOrWhiteSpace(_telegramChatSearch);
+
+    // ---- Browsing one channel or group and adding files by hand ----------------------------------------------
+
+    public ObservableCollection<TelegramFileRow> TelegramChannelFiles { get; } = [];
+    private TelegramChatItem? _channelChat;
+    private bool _isTelegramChannelLoading;
+    private string _telegramChannelStatus = string.Empty;
+    public string TelegramChannelTitle => _channelChat?.Title ?? string.Empty;
+    public bool IsTelegramChannelLoading { get => _isTelegramChannelLoading; private set { if (_isTelegramChannelLoading == value) return; _isTelegramChannelLoading = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanAddTelegramFiles)); } }
+    public string TelegramChannelStatus { get => _telegramChannelStatus; private set { if (_telegramChannelStatus == value) return; _telegramChannelStatus = value; OnPropertyChanged(); } }
+    public int TelegramChannelSelectedCount => TelegramChannelFiles.Count(f => f.IsSelected);
+    public bool CanAddTelegramFiles => !_isTelegramChannelLoading && TelegramChannelSelectedCount > 0;
+    public string TelegramChannelSelectionLabel => TelegramChannelSelectedCount == 0 ? "Tap files to select them" : $"{TelegramChannelSelectedCount} selected";
+
+    private void RaiseChannelSelection()
+    {
+        OnPropertyChanged(nameof(TelegramChannelSelectedCount));
+        OnPropertyChanged(nameof(CanAddTelegramFiles));
+        OnPropertyChanged(nameof(TelegramChannelSelectionLabel));
+    }
+
+    public async Task OpenTelegramChannelAsync(TelegramChatItem chat)
+    {
+        if (_telegramCatalogue is null) return;
+        _channelChat = chat;
+        _libraryPage = LibraryPage.TelegramChannel;
+        TelegramChannelFiles.Clear();
+        OnPropertyChanged(nameof(TelegramChannelTitle));
+        RaiseChannelSelection();
+        RaiseNavigationState();
+        IsTelegramChannelLoading = true;
+        TelegramChannelStatus = "Reading this channel…";
+        try
+        {
+            var progress = new Progress<TelegramScanProgress>(p => TelegramChannelStatus = p.Note
+                ?? $"Reading this channel… {p.MessagesScanned:N0} messages");
+            var items = await Task.Run(() => _telegramCatalogue.LoadChatFilesAsync(chat.Id, chat.Title, chat.Kind, progress));
+            foreach (var item in items) TelegramChannelFiles.Add(new TelegramFileRow(item));
+            TelegramChannelStatus = items.Count == 0
+                ? "No audio files found in this channel or group."
+                : $"{items.Count} audio file{(items.Count == 1 ? "" : "s")}";
+        }
+        catch (TelegramFloodWaitException flood)
+        {
+            TelegramChannelStatus = $"Telegram asked to wait {flood.Seconds} seconds. Try again shortly.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            TelegramChannelStatus = TelegramErrorMessages.Describe(ex.Message);
+        }
+        finally { IsTelegramChannelLoading = false; }
+    }
+
+    public void ToggleTelegramFile(TelegramFileRow row)
+    {
+        row.IsSelected = !row.IsSelected;
+        RaiseChannelSelection();
+    }
+
+    public void SelectAllTelegramFiles()
+    {
+        var all = TelegramChannelFiles.Count > 0 && TelegramChannelFiles.All(f => f.IsSelected);
+        foreach (var row in TelegramChannelFiles) row.IsSelected = !all;
+        RaiseChannelSelection();
+    }
+
+    /// <summary>Adds the ticked files to the library: all as one audiobook, or each as its own.</summary>
+    public async Task AddTelegramFilesAsync(bool asOneBook)
+    {
+        if (_telegramCatalogue is null || _channelChat is null || !CanAddTelegramFiles) return;
+        var ids = TelegramChannelFiles.Where(f => f.IsSelected).Select(f => f.MessageId).ToList();
+        var chatId = _channelChat.Id;
+        IsTelegramChannelLoading = true;
+        try
+        {
+            var added = await Task.Run(() => _telegramCatalogue.AddFilesAsync(chatId, ids, asOneBook));
+            try { await CreateReconciler().RunAsync(CancellationToken.None, [AudiobookSource.Telegram]); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { }
+            await ReloadAsync();
+            TelegramScanStatus = added == 1 ? "Added 1 audiobook to your Telegram library." : $"Added {added} audiobooks to your Telegram library.";
+            _libraryPage = LibraryPage.None;
+            RaiseNavigationState();
+            RaiseTelegramScanState();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            TelegramChannelStatus = TelegramErrorMessages.Describe(ex.Message);
+        }
+        finally { IsTelegramChannelLoading = false; }
+    }
+
+    // ---- Audible catalogue search ------------------------------------------------------------------------------
+
+    public ObservableCollection<AudibleSearchItem> AudibleSearchResults { get; } = [];
+    private string _audibleSearchText = string.Empty;
+    private bool _isAudibleSearching;
+    private string _audibleSearchStatus = string.Empty;
+    public string AudibleSearchText { get => _audibleSearchText; set { if (_audibleSearchText == value) return; _audibleSearchText = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanSearchAudible)); } }
+    public bool IsAudibleSearching { get => _isAudibleSearching; private set { if (_isAudibleSearching == value) return; _isAudibleSearching = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanSearchAudible)); } }
+    public bool CanSearchAudible => !_isAudibleSearching && _audibleSearchText.Trim().Length >= 2;
+    public string AudibleSearchStatus { get => _audibleSearchStatus; private set { if (_audibleSearchStatus == value) return; _audibleSearchStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasAudibleSearchStatus)); } }
+    public bool HasAudibleSearchStatus => !string.IsNullOrWhiteSpace(_audibleSearchStatus);
+
+    private static string AudibleSearchCoverDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "audible-search");
+
+    public async Task SearchAudibleAsync()
+    {
+        if (!CanSearchAudible) return;
+        IsAudibleSearching = true;
+        AudibleSearchStatus = "Searching Audible…";
+        AudibleSearchResults.Clear();
+        try
+        {
+            var results = await new AudibleCatalogLookup(ScanHttp).SearchAsync(_audibleSearchText);
+            var have = _allBooks.Select(b => b.Id).ToHashSet();
+            foreach (var r in results)
+                AudibleSearchResults.Add(new AudibleSearchItem(r, have.Contains(AudiobookIds.ForAudible(r.Asin))));
+            AudibleSearchStatus = results.Count == 0 ? "No audiobooks found. Try a different title or author." : string.Empty;
+            _ = LoadAudibleSearchCoversAsync(AudibleSearchResults.ToList());
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            AudibleSearchStatus = "Could not reach Audible. Check your connection and try again.";
+        }
+        finally { IsAudibleSearching = false; }
+    }
+
+    private async Task LoadAudibleSearchCoversAsync(IReadOnlyList<AudibleSearchItem> items)
+    {
+        try
+        {
+            Directory.CreateDirectory(AudibleSearchCoverDirectory);
+            foreach (var item in items)
+            {
+                if (!AudibleSearchResults.Contains(item)) break;
+                var url = item.Result.CoverUrl;
+                if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
+                var path = Path.Combine(AudibleSearchCoverDirectory, item.Result.Asin + ".jpg");
+                if (!File.Exists(path))
+                {
+                    var bytes = await ScanHttp.GetByteArrayAsync(url);
+                    if (bytes.Length == 0) continue;
+                    await File.WriteAllBytesAsync(path, bytes);
+                }
+                item.CoverPath = path;
+            }
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>Puts a found audiobook into the library as a metadata card.</summary>
+    public async Task AddAudibleResultAsync(AudibleSearchItem item)
+    {
+        if (!item.CanAdd) return;
+        var r = item.Result;
+        var id = AudiobookIds.ForAudible(r.Asin);
+        try
+        {
+            if (_allBooks.All(b => b.Id != id))
+            {
+                var book = new Audiobook(id, r.Title, r.Author, r.Narrator, r.Length, "Added from Audible search")
+                {
+                    Series = r.Series,
+                    Description = r.Description,
+                    CoverImageUrl = r.CoverUrl
+                };
+                if (item.CoverPath is { } cover && File.Exists(cover) && _coverArtImportService is not null)
+                {
+                    await using var stream = File.OpenRead(cover);
+                    book = book with { CoverImagePath = await _coverArtImportService.ImportAsync(id, "cover.jpg", stream) };
+                }
+                await _repository.UpsertAsync(book);
+                await ReloadAsync();
+            }
+            item.IsAdded = true;
+            AudibleSearchStatus = $"Added “{r.Title}” to your library.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            AudibleSearchStatus = "Could not add that audiobook: " + ex.Message;
+        }
+    }
+
+    // ---- Upload a downloaded book to Telegram -----------------------------------------------------------------
+
+    public ITelegramUploader? TelegramUploader { get; set; }
+    private bool _isTelegramUploadVisible;
+    private Audiobook? _uploadBook;
+    private bool _isUploading;
+    private string _telegramUploadStatus = string.Empty;
+    private CancellationTokenSource? _uploadCts;
+
+    public bool MenuCanUploadToTelegram => TelegramUploader is not null && IsTelegramSignedIn && _menuBook is { HasPlayableAudio: true };
+    public string TelegramUploadTitle => _uploadBook is null ? string.Empty : $"Send “{_uploadBook.Title}” to…";
+    public bool IsUploadingToTelegram { get => _isUploading; private set { if (_isUploading == value) return; _isUploading = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanPickUploadDestination)); } }
+    public bool CanPickUploadDestination => !_isUploading;
+    public string TelegramUploadStatus { get => _telegramUploadStatus; private set { if (_telegramUploadStatus == value) return; _telegramUploadStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasTelegramUploadStatus)); } }
+    public bool HasTelegramUploadStatus => !string.IsNullOrWhiteSpace(_telegramUploadStatus);
+
+    public async Task BeginTelegramUploadAsync()
+    {
+        if (_menuBook is not { HasPlayableAudio: true } book || !MenuCanUploadToTelegram) return;
+        _uploadBook = book;
+        CloseBookMenu();
+        TelegramUploadStatus = string.Empty;
+        _telegramChatSearch = string.Empty;
+        OnPropertyChanged(nameof(TelegramChatSearch));
+        _isTelegramUploadVisible = true;
+        OnPropertyChanged(nameof(TelegramUploadTitle));
+        RaiseNavigationState();
+        await OpenTelegramChatPickerAsync();
+    }
+
+    public void CloseTelegramUpload()
+    {
+        if (_isUploading) _uploadCts?.Cancel();
+        _isTelegramUploadVisible = false;
+        RaiseNavigationState();
+    }
+
+    public async Task UploadToTelegramAsync(TelegramChatItem chat)
+    {
+        if (TelegramUploader is not { } uploader || _uploadBook is not { } book || _isUploading) return;
+        var paths = book.Tracks.Count > 0 ? book.Tracks.Select(t => t.Path).ToList() : [book.AudioFilePath!];
+        var cover = !string.IsNullOrWhiteSpace(book.CoverImagePath) && AudioPath.Exists(book.CoverImagePath) ? book.CoverImagePath : null;
+        var request = new TelegramUploadRequest(book.Title, book.Author, book.Narrator, book.Length, book.FileSizeLabel,
+            book.Description, cover, paths);
+        _uploadCts = new CancellationTokenSource();
+        IsUploadingToTelegram = true;
+        TelegramUploadStatus = $"Sending to {chat.Title}…";
+        try
+        {
+            var status = new Progress<string>(s => TelegramUploadStatus = s);
+            await Task.Run(() => uploader.UploadAsync(chat.Id, request, status, _uploadCts.Token));
+            TelegramUploadStatus = $"Sent to {chat.Title}.";
+        }
+        catch (OperationCanceledException) { TelegramUploadStatus = "Upload cancelled."; }
+        catch (Exception ex) { TelegramUploadStatus = "Upload failed: " + TelegramErrorMessages.Describe(ex.Message); }
+        finally { IsUploadingToTelegram = false; }
+    }
+}
