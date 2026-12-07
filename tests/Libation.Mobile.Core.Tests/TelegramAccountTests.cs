@@ -113,7 +113,8 @@ public sealed class TelegramAccountTests
             vm.TelegramPasswordInput = "pw";
             await vm.TelegramSubmitPasswordAsync();
             Assert.True(vm.IsTelegramSignedIn);
-            Assert.Contains("Asha", vm.TelegramAccountStatus);
+            Assert.Contains("Asha", vm.TelegramProfileName);
+            Assert.Equal("Connected", vm.TelegramAccountStatus);
             Assert.False(vm.ShowConnectTelegramButton);
             Assert.Equal(string.Empty, vm.TelegramPasswordInput);
 
