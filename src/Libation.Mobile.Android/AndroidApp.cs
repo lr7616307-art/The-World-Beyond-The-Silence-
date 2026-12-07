@@ -140,7 +140,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         // DriveInfo reports 0 bytes free for the app folder on Android; StatFs gives the real number.
         Libation.Mobile.Core.StorageSpace.Provider = path =>
         {
-            using var stat = new Android.OS.StatFs(path);
+            using var stat = new global::Android.OS.StatFs(path);
             return stat.AvailableBytes;
         };
         MainView.PlatformTorrentFactory = (library, dataDirectory, deleteArchives) =>
