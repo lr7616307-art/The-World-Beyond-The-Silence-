@@ -138,13 +138,22 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             return new AudiobookBayAccountState(true, username.Trim(), "Audiobook Bay connected successfully.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex)
         {
-            return new AudiobookBayAccountState(false, Message: "Could not reach Audiobook Bay. Check your internet connection and try again.");
+            // Keep the website/network failure distinct from invalid credentials. Include the
+            // underlying socket/TLS error so Android users can tell DNS, connection and TLS
+            // failures apart instead of seeing the same generic message for every failure.
+            var detail = ex.InnerException is null
+                ? ex.Message
+                : ex.InnerException.GetType().Name + ": " + ex.InnerException.Message;
+            return new AudiobookBayAccountState(false,
+                Message: "Could not connect to audiobookbay.lu. " + detail +
+                    " Check whether the site opens in your phone's browser, then try again.");
         }
         catch (TaskCanceledException)
         {
-            return new AudiobookBayAccountState(false, Message: "Audiobook Bay did not respond in time. Please try again.");
+            return new AudiobookBayAccountState(false,
+                Message: "Audiobook Bay connection timed out after 25 seconds. Check your connection and try again.");
         }
         finally { _gate.Release(); }
     }
