@@ -379,6 +379,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private static readonly HttpClient AudiobookBayCoverHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
     private string _torrentSearchText = string.Empty;
     private string _audiobookBaySearchText = string.Empty;
+    private string? _audiobookBayLastQuery;
     private string _audiobookBayUsername = string.Empty;
     private string _audiobookBayPassword = string.Empty;
     private bool _audiobookBayConnected;
@@ -414,7 +415,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string AudiobookBaySearchStatus => _audiobookBaySearchStatus;
     public bool HasAudiobookBaySearchStatus => !string.IsNullOrWhiteSpace(_audiobookBaySearchStatus);
     public string AudiobookBaySearchText { get => _audiobookBaySearchText; set { if (_audiobookBaySearchText == value) return; _audiobookBaySearchText = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanSearchAudiobookBay)); } }
-    public bool CanSearchAudiobookBay => _audiobookBayConnected && !_audiobookBayBusy && _audiobookBaySearchText.Trim().Length >= 2;
+    public bool CanSearchAudiobookBay => _audiobookBayConnected && !_audiobookBayBusy && (_audiobookBaySearchText.Trim().Length == 0 || _audiobookBaySearchText.Trim().Length >= 2);
     public bool HasNoTorrentBooks => TorrentBooks.Count == 0;
     public bool CanAddTorrentMagnet => _torrentLibrary is not null && !_torrentBusy && !string.IsNullOrWhiteSpace(_torrentMagnetInput);
     public bool CanAddTorrentFile => _torrentLibrary is not null && !_torrentBusy;
@@ -537,22 +538,54 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanSearchAudiobookBay));
     }
 
+    public async Task BrowseAudiobookBayAsync(CancellationToken cancellationToken = default)
+    {
+        if (!_audiobookBayConnected || _audiobookBayBusy || !string.IsNullOrWhiteSpace(_audiobookBaySearchText))
+            return;
+        if (_audiobookBayLastQuery == string.Empty && AudiobookBaySearchResults.Count > 0)
+            return;
+
+        await LoadAudiobookBayResultsAsync(string.Empty, cancellationToken);
+    }
+
     public async Task SearchAudiobookBayAsync(CancellationToken cancellationToken = default)
     {
         if (!CanSearchAudiobookBay) return;
-        _audiobookBayBusy = true; _audiobookBaySearchStatus = "Searching Audiobook Bay…";
-        OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(CanSearchAudiobookBay)); OnPropertyChanged(nameof(AudiobookBaySearchStatus));
+        await LoadAudiobookBayResultsAsync(_audiobookBaySearchText.Trim(), cancellationToken);
+    }
+
+    private async Task LoadAudiobookBayResultsAsync(string query, CancellationToken cancellationToken)
+    {
+        _audiobookBayBusy = true;
+        _audiobookBaySearchStatus = query.Length == 0
+            ? "Loading latest Audiobook Bay releases…"
+            : "Searching Audiobook Bay…";
+        OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+        OnPropertyChanged(nameof(IsAudiobookBayBusy));
+        OnPropertyChanged(nameof(AudiobookBayConnectButtonText));
+        OnPropertyChanged(nameof(CanSearchAudiobookBay));
+        OnPropertyChanged(nameof(AudiobookBaySearchStatus));
         AudiobookBaySearchResults.Clear();
+
         try
         {
             if (_audiobookBayCatalogue is null)
                 throw new InvalidOperationException("Audiobook Bay search is unavailable on this platform.");
-            var results = await _audiobookBayCatalogue.SearchAsync(_audiobookBaySearchText.Trim(), cancellationToken);
+
+            // Search pages provide only lightweight card metadata. Full details are fetched
+            // separately when the user opens a card, not for every result.
+            var results = await _audiobookBayCatalogue.SearchAsync(query, cancellationToken);
             foreach (var result in results)
                 AudiobookBaySearchResults.Add(await CacheAudiobookBayCoverAsync(result, cancellationToken));
+
+            _audiobookBayLastQuery = query;
             _audiobookBaySearchStatus = results.Count == 0
-                ? "No audiobooks found. Try another title or author."
-                : $"Found {results.Count} audiobook(s). Select Details to review a title or Add to add it to your library.";
+                ? (query.Length == 0
+                    ? "No recent releases were found."
+                    : "No matching audiobooks found. Try another title or author.")
+                : query.Length == 0
+                    ? $"Showing {results.Count} recent release(s). Tap a card for details or Add to add it to your library."
+                    : $"Found {results.Count} matching audiobook(s). Tap a card for details or Add to add it to your library.";
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) { _audiobookBaySearchStatus = "Search failed: " + ex.Message; }
@@ -560,6 +593,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             _audiobookBayBusy = false;
             OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+            OnPropertyChanged(nameof(IsAudiobookBayBusy));
+            OnPropertyChanged(nameof(AudiobookBayConnectButtonText));
             OnPropertyChanged(nameof(CanSearchAudiobookBay));
             OnPropertyChanged(nameof(AudiobookBaySearchStatus));
         }
@@ -569,17 +604,35 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         if (_coverArtImportService is null || string.IsNullOrWhiteSpace(result.CoverImageUrl)
             || !Uri.TryCreate(result.CoverImageUrl, UriKind.Absolute, out var uri)
-            || uri.Scheme != Uri.UriSchemeHttps
-            || !uri.Host.Equals("audiobookbay.lu", StringComparison.OrdinalIgnoreCase))
+            || uri.Scheme != Uri.UriSchemeHttps)
             return result;
         try
         {
             using var response = await AudiobookBayCoverHttp.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength is > CoverArtImportService.DefaultMaximumFileBytes) return result;
+            if (response.Content.Headers.ContentLength is > CoverArtImportService.DefaultMaximumFileBytes)
+                return result;
+
+            var mediaType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
+            if (!mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                return result;
+
+            var extension = Path.GetExtension(uri.AbsolutePath).ToLowerInvariant();
+            if (!CoverArtImportService.IsSupportedFileName("cover" + extension))
+            {
+                extension = mediaType switch
+                {
+                    "image/png" => ".png",
+                    "image/webp" => ".webp",
+                    "image/jpeg" or "image/jpg" => ".jpg",
+                    _ => string.Empty
+                };
+            }
+            if (string.IsNullOrEmpty(extension)
+                || !CoverArtImportService.IsSupportedFileName("cover" + extension))
+                return result;
+
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var extension = Path.GetExtension(uri.AbsolutePath);
-            if (!CoverArtImportService.IsSupportedFileName("cover" + extension)) return result;
             var path = await _coverArtImportService.ImportAsync(
                 "audiobookbay-search:" + result.Id, "cover" + extension, stream, cancellationToken);
             return result with { CoverPath = path };
@@ -593,15 +646,22 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ArgumentNullException.ThrowIfNull(result);
         _audiobookBayBusy = true;
         OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+        OnPropertyChanged(nameof(IsAudiobookBayBusy));
         _audiobookBaySearchStatus = "Loading audiobook details…";
         OnPropertyChanged(nameof(AudiobookBaySearchStatus));
         try
         {
-            if (_audiobookBayCatalogue is null) throw new InvalidOperationException("Audiobook Bay details are unavailable.");
-            SelectedAudiobookBayBook = await _audiobookBayCatalogue.GetDetailsAsync(result, cancellationToken);
-            AudiobookBayEditedTitle = SelectedAudiobookBayBook.Title;
-            AudiobookBayEditedAuthor = SelectedAudiobookBayBook.Author;
-            AudiobookBayEditedDescription = SelectedAudiobookBayBook.Description;
+            if (_audiobookBayCatalogue is null)
+                throw new InvalidOperationException("Audiobook Bay details are unavailable.");
+
+            var details = await _audiobookBayCatalogue.GetDetailsAsync(result, cancellationToken);
+            if (string.IsNullOrWhiteSpace(details.CoverPath))
+                details = await CacheAudiobookBayCoverAsync(details, cancellationToken);
+
+            SelectedAudiobookBayBook = details;
+            AudiobookBayEditedTitle = details.Title;
+            AudiobookBayEditedAuthor = details.Author;
+            AudiobookBayEditedDescription = details.Description;
             IsAudiobookBayEditMode = false;
             _libraryPage = LibraryPage.AudiobookBayDetails;
             RaiseNavigationState();
@@ -609,7 +669,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) { _audiobookBaySearchStatus = "Could not load audiobook details: " + ex.Message; }
-        finally { _audiobookBayBusy = false; OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(AudiobookBaySearchStatus)); }
+        finally
+        {
+            _audiobookBayBusy = false;
+            OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+            OnPropertyChanged(nameof(IsAudiobookBayBusy));
+            OnPropertyChanged(nameof(AudiobookBayConnectButtonText));
+            OnPropertyChanged(nameof(AudiobookBaySearchStatus));
+        }
     }
 
     public void BeginAudiobookBayDetailsEdit()
