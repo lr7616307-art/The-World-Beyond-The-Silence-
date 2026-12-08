@@ -3291,6 +3291,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 booksById.TryGetValue(item.AudiobookId, out var finishedBook) &&
                 !string.IsNullOrWhiteSpace(finishedBook.AudioFilePath))
                 continue;
+            // Telegram and torrent downloads are scanned and registered once saved, so a finished one never stays here.
+            if (item.Status == DownloadStatus.Completed && !AudiobookIds.IsAudible(item.AudiobookId))
+                continue;
             if (string.IsNullOrWhiteSpace(item.DisplayTitle) &&
                 booksById.TryGetValue(item.AudiobookId, out var book))
                 QueueItems.Add(item with { DisplayTitle = $"{book.Title} — {book.Author}" });
@@ -3353,7 +3356,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (searchChanged || _audibleShown < AudiblePageSize) _audibleShown = AudiblePageSize;
         FillAudibleBooks();
         var downloaded = source
-            .Where(book => AudiobookIds.IsAudible(book.Id)
+            .Where(book => (AudiobookIds.IsAudible(book.Id) || AudiobookIds.IsTelegram(book.Id) || AudiobookIds.IsTorrent(book.Id))
                 && !string.IsNullOrWhiteSpace(book.AudioFilePath)
                 // A book that is still being saved belongs to the queue card only, never to both lists.
                 && !_activeQueueIds.Contains(book.Id))

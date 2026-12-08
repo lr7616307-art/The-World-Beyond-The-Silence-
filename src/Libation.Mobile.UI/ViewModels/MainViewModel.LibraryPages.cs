@@ -307,6 +307,8 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Puts a found audiobook into the library as a metadata card.</summary>
+    public IAudibleLibraryAdder? AudibleLibraryAdder { get; set; }
+
     public async Task AddAudibleResultAsync(AudibleSearchItem item)
     {
         if (!item.CanAdd) return;
@@ -314,6 +316,16 @@ public sealed partial class MainViewModel
         var id = AudiobookIds.ForAudible(r.Asin);
         try
         {
+            if (AudibleLibraryAdder is { } adder)
+            {
+                AudibleSearchStatus = $"Adding “{r.Title}” to your Audible library…";
+                var failure = await adder.AddAsync(r.Asin);
+                if (failure is not null)
+                {
+                    AudibleSearchStatus = "Audible would not add that title to your library. " + failure;
+                    return;
+                }
+            }
             if (_allBooks.All(b => b.Id != id))
             {
                 var book = new Audiobook(id, r.Title, r.Author, r.Narrator, r.Length, "Added from Audible search")
@@ -331,7 +343,7 @@ public sealed partial class MainViewModel
                 await ReloadAsync();
             }
             item.IsAdded = true;
-            AudibleSearchStatus = $"Added “{r.Title}” to your VØRATH library.";
+            AudibleSearchStatus = $"Added “{r.Title}” to your Audible library and VØRATH.";
             _ = ClassifyPodcastsAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

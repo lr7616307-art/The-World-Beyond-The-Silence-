@@ -70,6 +70,8 @@ public partial class MainView
     /// <summary>Raised by the foreground service after it persists a queue status or progress update.</summary>
     public static Action? PlatformWidevineOfflineDownloadQueueChangedAction { get; set; }
 
+    public static Func<IAudibleLibraryAdder?>? PlatformAudibleLibraryAdderFactory { get; set; }
+
     /// <summary>Creates an on-demand provider metadata reader for book details.</summary>
     public static Func<IAudiobookDetailsProvider>? PlatformAudiobookDetailsProviderFactory { get; set; }
 

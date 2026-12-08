@@ -65,6 +65,29 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         var localFileName = $"{SafeSegment(book.Title)}{extension}";
         var localPath = await _audioImportService.ImportByMoveAsync(
             book.Id, localFileName, stagingFilePath, cancellationToken);
+        // Telegram and torrent files carry no catalogue data, so scan the saved file and take what it holds
+        // (narrator, length, description, cover, chapters). The card's own title and author are kept when set.
+        if (!AudiobookIds.IsAudible(book.Id) && _fileImportService is not null)
+        {
+            try
+            {
+                var scanned = await _fileImportService.ReadExistingAsync(book.Id, localPath, book.Title, cancellationToken);
+                book = book with
+                {
+                    Author = string.IsNullOrWhiteSpace(book.Author) || book.Author is "Unknown author" ? scanned.Author : book.Author,
+                    Narrator = string.IsNullOrWhiteSpace(book.Narrator) ? scanned.Narrator : book.Narrator,
+                    Length = string.IsNullOrWhiteSpace(book.Length) ? scanned.Length : book.Length,
+                    Description = string.IsNullOrWhiteSpace(book.Description) ? scanned.Description : book.Description,
+                    CoverImagePath = string.IsNullOrWhiteSpace(book.CoverImagePath) ? scanned.CoverImagePath : book.CoverImagePath,
+                    Chapters = scanned.Chapters.Count > 0 ? scanned.Chapters : book.Chapters
+                };
+                DiagnosticLog.Write("scan after download done");
+            }
+            catch (Exception scanException) when (scanException is not OperationCanceledException)
+            {
+                DiagnosticLog.Write("scan after download failed: " + scanException.GetType().Name);
+            }
+        }
         await _repository.UpsertAsync(book with
         {
             AudioFilePath = localPath,
