@@ -755,9 +755,9 @@
             </Grid>
             <TextBlock Text="AUDIOBOOK BAY" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
             <Button Content="Search Audiobook" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                    Padding="16,14" Click="AudiobookBayOpenSearchClicked"/>
+                    Padding="16,14" IsEnabled="{Binding IsAudiobookBayConnected}" Click="AudiobookBayOpenSearchClicked"/>
             <Button Content="Show Latest Audiobook" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                    Padding="16,14" Click="AudiobookBayOpenLatestClicked"/>
+                    Padding="16,14" IsEnabled="{Binding IsAudiobookBayConnected}" Click="AudiobookBayOpenLatestClicked"/>
             <Border Height="1" Background="#40324F" Margin="0,8"/>
             <TextBlock Text="Add Torrent" FontSize="16" FontWeight="SemiBold"/>
             <TextBox PlaceholderText="Paste a magnet link" Text="{Binding TorrentMagnetInput}" AcceptsReturn="False"/>
