@@ -37,8 +37,15 @@ public sealed record AudiobookBayBook(
     }
 }
 
+public sealed record AudiobookBaySearchPage(
+    IReadOnlyList<AudiobookBayBook> Books,
+    int PageNumber,
+    int? NextPageNumber);
+
 public interface IAudiobookBayCatalogue
 {
     Task<IReadOnlyList<AudiobookBayBook>> SearchAsync(string query, CancellationToken cancellationToken = default);
+    async Task<AudiobookBaySearchPage> SearchPageAsync(string query, int pageNumber, CancellationToken cancellationToken = default)
+        => new(await SearchAsync(query, cancellationToken), pageNumber, null);
     Task<AudiobookBayBook> GetDetailsAsync(AudiobookBayBook book, CancellationToken cancellationToken = default);
 }
