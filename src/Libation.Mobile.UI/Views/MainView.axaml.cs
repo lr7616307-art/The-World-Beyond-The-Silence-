@@ -1725,6 +1725,15 @@ public partial class MainView : UserControl
             _viewModel.ReportTorrentStatus($"Added “{added.Title}” to your Audiobook Bay library. Tap its download icon when ready.");
     }
 
+    private void AudiobookBayDetailEditClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.BeginAudiobookBayDetailsEdit();
+
+    private void AudiobookBayDetailSaveEditClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.SaveAudiobookBayDetailsEdit();
+
+    private void AudiobookBayDetailCancelEditClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.CancelAudiobookBayDetailsEdit();
+
     private async void AudiobookBayDetailAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_viewModel.SelectedAudiobookBayBook is not { } result) return;
