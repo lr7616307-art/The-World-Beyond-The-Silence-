@@ -331,7 +331,8 @@ public sealed partial class MainViewModel
                 await ReloadAsync();
             }
             item.IsAdded = true;
-            AudibleSearchStatus = $"Added “{r.Title}” to your library.";
+            AudibleSearchStatus = $"Added “{r.Title}” to your VØRATH library.";
+            _ = ClassifyPodcastsAsync();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
