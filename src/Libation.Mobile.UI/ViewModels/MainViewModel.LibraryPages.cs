@@ -3,12 +3,13 @@ using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
 
-public enum LibraryPage { None, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayDetails }
+public enum LibraryPage { None, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest }
 
 /// <summary>The three-dot pages of the Library tab, and uploading a book to Telegram.</summary>
 public sealed partial class MainViewModel
 {
     private LibraryPage _libraryPage;
+    private LibraryPage _audiobookBayReturnPage = LibraryPage.TorrentAdd;
 
     private bool OverlayFree => !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
     public bool IsLibraryRootVisible => IsAudibleLibraryTab && _libraryPage == LibraryPage.None;
@@ -17,6 +18,8 @@ public sealed partial class MainViewModel
     public bool IsTelegramChannelPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TelegramChannel;
     public bool IsTorrentAddPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TorrentAdd;
     public bool IsAudiobookBayDetailsPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayDetails;
+    public bool IsAudiobookBaySearchPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBaySearch;
+    public bool IsAudiobookBayLatestPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayLatest;
     public bool IsTelegramUploadPage => _selectedTabIndex == 0 && OverlayFree && _isTelegramUploadVisible;
 
     private void RaiseLibraryPageState()
@@ -27,6 +30,8 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsTelegramChannelPage));
         OnPropertyChanged(nameof(IsTorrentAddPage));
         OnPropertyChanged(nameof(IsAudiobookBayDetailsPage));
+        OnPropertyChanged(nameof(IsAudiobookBaySearchPage));
+        OnPropertyChanged(nameof(IsAudiobookBayLatestPage));
         OnPropertyChanged(nameof(IsTelegramUploadPage));
     }
 
@@ -49,12 +54,32 @@ public sealed partial class MainViewModel
         RaiseNavigationState();
     }
 
+    public void OpenAudiobookBaySearchPage()
+    {
+        if (!_audiobookBayConnected) return;
+        AudiobookBaySearchText = string.Empty;
+        AudiobookBaySearchResults.Clear();
+        _audiobookBaySearchStatus = string.Empty;
+        OnPropertyChanged(nameof(AudiobookBaySearchStatus));
+        _libraryPage = LibraryPage.AudiobookBaySearch;
+        RaiseNavigationState();
+    }
+
+    public async Task OpenAudiobookBayLatestPageAsync()
+    {
+        if (!_audiobookBayConnected) return;
+        _libraryPage = LibraryPage.AudiobookBayLatest;
+        RaiseNavigationState();
+        await LoadAudiobookBayResultsAsync(string.Empty, CancellationToken.None);
+    }
+
     public void CloseLibraryPage()
     {
         _libraryPage = _libraryPage switch
         {
             LibraryPage.TelegramChannel => LibraryPage.TelegramManage,
-            LibraryPage.AudiobookBayDetails => LibraryPage.TorrentAdd,
+            LibraryPage.AudiobookBayDetails => _audiobookBayReturnPage,
+            LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest => LibraryPage.TorrentAdd,
             _ => LibraryPage.None
         };
         RaiseNavigationState();
