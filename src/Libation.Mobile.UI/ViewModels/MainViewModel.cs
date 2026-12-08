@@ -415,7 +415,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string AudiobookBaySearchStatus => _audiobookBaySearchStatus;
     public bool HasAudiobookBaySearchStatus => !string.IsNullOrWhiteSpace(_audiobookBaySearchStatus);
     public string AudiobookBaySearchText { get => _audiobookBaySearchText; set { if (_audiobookBaySearchText == value) return; _audiobookBaySearchText = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanSearchAudiobookBay)); } }
-    public bool CanSearchAudiobookBay => _audiobookBayConnected && !_audiobookBayBusy && (_audiobookBaySearchText.Trim().Length == 0 || _audiobookBaySearchText.Trim().Length >= 2);
+    public bool CanSearchAudiobookBay => _audiobookBayConnected && !_audiobookBayBusy && _audiobookBaySearchText.Trim().Length >= 2;
     public bool HasNoTorrentBooks => TorrentBooks.Count == 0;
     public bool CanAddTorrentMagnet => _torrentLibrary is not null && !_torrentBusy && !string.IsNullOrWhiteSpace(_torrentMagnetInput);
     public bool CanAddTorrentFile => _torrentLibrary is not null && !_torrentBusy;
@@ -658,6 +658,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (string.IsNullOrWhiteSpace(details.CoverPath))
                 details = await CacheAudiobookBayCoverAsync(details, cancellationToken);
 
+            _audiobookBayReturnPage = _libraryPage is LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest
+                ? _libraryPage : LibraryPage.TorrentAdd;
             SelectedAudiobookBayBook = details;
             AudiobookBayEditedTitle = details.Title;
             AudiobookBayEditedAuthor = details.Author;
@@ -757,14 +759,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     private static string BuildAudiobookBayDescription(AudiobookBayBook book)
     {
-        var fields = new List<string>();
-        if (!string.IsNullOrWhiteSpace(book.Description)) fields.Add(book.Description);
-        if (!string.IsNullOrWhiteSpace(book.Language)) fields.Add("Language: " + book.Language);
-        if (!string.IsNullOrWhiteSpace(book.Uploader)) fields.Add("Shared by: " + book.Uploader);
-        if (!string.IsNullOrWhiteSpace(book.Posted)) fields.Add("Posted: " + book.Posted);
-        if (!string.IsNullOrWhiteSpace(book.Format)) fields.Add("Format: " + book.Format);
-        if (!string.IsNullOrWhiteSpace(book.Bitrate)) fields.Add("Bitrate: " + book.Bitrate);
-        return string.Join("\n\n", fields);
+        // Keep only the publisher's audiobook summary. Language, format, uploader,
+        // hashes, trackers and torrent diagnostics belong to metadata/transfer layers.
+        return book.Description?.Trim() ?? string.Empty;
     }
 
     public async Task AddTorrentMagnetAsync(CancellationToken cancellationToken = default)
