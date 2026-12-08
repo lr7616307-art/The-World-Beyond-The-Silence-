@@ -235,7 +235,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 || type.Equals("image", StringComparison.OrdinalIgnoreCase)
                 || type.Equals("reset", StringComparison.OrdinalIgnoreCase)) continue;
             if (type.Equals("checkbox", StringComparison.OrdinalIgnoreCase)
-                && !Regex.IsMatch(attrs, @"(?:^|\\s)checked(?:\\s|=|$)", RegexOptions.IgnoreCase)) continue;
+                && !Regex.IsMatch(attrs, @"(?:^|\s)checked(?:\s|=|$)", RegexOptions.IgnoreCase)) continue;
             result.Add(new FormField(name, WebUtility.HtmlDecode(ReadAttribute(attrs, "value") ?? string.Empty), type));
         }
         return result;
