@@ -408,6 +408,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool IsAudiobookBayNotConnected => !_audiobookBayConnected;
     public bool CanConnectAudiobookBay => !_audiobookBayBusy && !string.IsNullOrWhiteSpace(_audiobookBayUsername) && !string.IsNullOrWhiteSpace(_audiobookBayPassword);
     public bool AudiobookBayControlsEnabled => !_audiobookBayBusy;
+    public bool IsAudiobookBayBusy => _audiobookBayBusy;
+    public string AudiobookBayConnectButtonText => _audiobookBayBusy ? "Connecting…" : "Connect Audiobook Bay";
     public string AudiobookBayAccountStatus => _audiobookBayAccountStatus;
     public string AudiobookBaySearchStatus => _audiobookBaySearchStatus;
     public bool HasAudiobookBaySearchStatus => !string.IsNullOrWhiteSpace(_audiobookBaySearchStatus);
@@ -466,7 +468,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _audiobookBayBusy = true;
         _audiobookBayAccountStatus = "Connecting to Audiobook Bay…";
         OnPropertyChanged(nameof(AudiobookBayAccountStatus));
-        OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(CanConnectAudiobookBay));
+        OnPropertyChanged(nameof(AudiobookBayBusy));
+        OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+        OnPropertyChanged(nameof(IsAudiobookBayBusy));
+        OnPropertyChanged(nameof(AudiobookBayConnectButtonText));
+        OnPropertyChanged(nameof(CanConnectAudiobookBay));
         try
         {
             var state = await _audiobookBayAccountService.SignInAsync(
@@ -480,6 +486,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             _audiobookBayBusy = false;
             OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+            OnPropertyChanged(nameof(IsAudiobookBayBusy));
+            OnPropertyChanged(nameof(AudiobookBayConnectButtonText));
             OnPropertyChanged(nameof(CanConnectAudiobookBay));
             OnPropertyChanged(nameof(AudiobookBayPassword));
             OnPropertyChanged(nameof(AudiobookBayAccountStatus));
