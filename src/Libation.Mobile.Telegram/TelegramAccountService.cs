@@ -312,6 +312,22 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         finally { _gate.Release(); }
     }
 
+    /// <summary>Restores the saved session if necessary and confirms that Telegram authenticated this client.</summary>
+    public async Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var client = await GetConnectedClientAsync(cancellationToken);
+            return client?.User is not null;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("telegram connection check failed: " + ex.GetType().Name);
+            return false;
+        }
+    }
+
     /// <summary>Drops the live connection but keeps the saved session, so the next call reconnects from scratch.</summary>
     public async Task ResetConnectionAsync(CancellationToken cancellationToken = default)
     {
