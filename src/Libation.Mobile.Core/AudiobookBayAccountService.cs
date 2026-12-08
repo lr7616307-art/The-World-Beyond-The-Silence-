@@ -466,7 +466,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 Narrator = narrator,
                 Language = ExtractLabel(text, @"Language"),
                 Uploader = ExtractLabel(text, @"Shared\s+by"),
-                Format = ExtractKnownFormats(ExtractLabel(text, @"Format") + " " + text),
+                Format = ExtractKnownFormats(ExtractLabel(text, @"Format")),
                 FileSizeBytes = ParseFileSize(ExtractLabel(text, @"File\s+Size")),
                 Description = description,
                 InfoHash = hash,
