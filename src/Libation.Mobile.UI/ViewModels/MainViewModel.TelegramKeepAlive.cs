@@ -28,7 +28,7 @@ public sealed partial class MainViewModel
                     {
                         if (state is not null && state.Step != TelegramLoginStep.SignedIn)
                         {
-                            ApplyTelegramState(state with { Message = "Telegram signed this device out. Connect Telegram again in Account." });
+                            ApplyTelegramState(state with { Message = "Telegram ended this login. Connect Telegram again in Account." });
                             StopTelegramKeepAlive();
                             return;
                         }

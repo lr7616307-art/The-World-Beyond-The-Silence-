@@ -80,6 +80,8 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     internal const string LastUserIdKey = "telegram.last_user_id.v1";
 
     private int _generation;
+    private DateTime _retryAfterUtc = DateTime.MinValue;
+    private volatile string? _lostMessage;
     /// <summary>Changes whenever the connection or the account is replaced, so cached chat data can be dropped.</summary>
     public int Generation => Volatile.Read(ref _generation);
 
@@ -127,7 +129,8 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
             return new TelegramAccountState(TelegramLoginStep.SignedOut);
         var username = await _secrets.GetAsync(UsernameKey, cancellationToken);
         return new TelegramAccountState(TelegramLoginStep.SignedIn, name,
-            Username: string.IsNullOrWhiteSpace(username) ? null : username, PhotoPath: ExistingPhotoPath());
+            Username: string.IsNullOrWhiteSpace(username) ? null : username, PhotoPath: ExistingPhotoPath(),
+            Message: _lostMessage);
     }
 
     private string? PhotoPath => _dataDirectory is null ? null : Path.Combine(_dataDirectory, "telegram-profile.jpg");
@@ -330,6 +333,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     {
         try
         {
+            _retryAfterUtc = DateTime.MinValue; // an explicit check (Sync / keep-alive) may always try again
             // Client.User stays populated after a transport drop, so ask Telegram something small.
             // Only a failed ping rebuilds the connection from the saved session.
             var live = await GetConnectedClientAsync(cancellationToken);
@@ -338,6 +342,13 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                 try
                 {
                     await live.Users_GetUsers(TL.InputUser.Self).WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+                    // Keep the stored login as fresh as the live one (salts, DC data), so a restart reuses it.
+                    if (_sessionStream is { AllowPersist: true } stream)
+                    {
+                        stream.Persist();
+                        await _secrets.SetAsync(SessionBackupKey, Convert.ToBase64String(stream.ToArray()), cancellationToken);
+                    }
+                    _lostMessage = null;
                     return true;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -373,6 +384,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         try
         {
             if (_client?.User is not null) return _client;
+            if (DateTime.UtcNow < _retryAfterUtc) return null; // do not hammer Telegram after a refusal
             var session = await LoadSessionAsync(SessionKey, cancellationToken);
             if (session is null) return null;
             var triedBackup = false;
@@ -387,7 +399,9 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                     // Confirmed logged in: now it is safe to save, and to keep a known-good copy.
                     _sessionStream!.AllowPersist = true;
                     _sessionStream.Persist();
+                    await _secrets.SetAsync(SessionKey, Convert.ToBase64String(_sessionStream.ToArray()), cancellationToken);
                     await _secrets.SetAsync(SessionBackupKey, Convert.ToBase64String(_sessionStream.ToArray()), cancellationToken);
+                    _lostMessage = null;
                     return _client;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -396,7 +410,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                     DisposeClient();
                     if (IsSessionLost(ex))
                     {
-                        // Telegram no longer accepts this session. Try the last confirmed copy once, then give up for good.
+                        // Try the last confirmed copy once.
                         if (!triedBackup && await LoadSessionAsync(SessionBackupKey, cancellationToken) is { } backup
                             && !backup.AsSpan().SequenceEqual(session))
                         {
@@ -404,11 +418,20 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                             session = backup;
                             continue;
                         }
-                        await _secrets.RemoveAsync(SessionKey, cancellationToken);
-                        await _secrets.RemoveAsync(SessionBackupKey, cancellationToken);
-                        await _secrets.RemoveAsync(NameKey, cancellationToken);
-                        await _secrets.RemoveAsync(UsernameKey, cancellationToken);
-                        throw new InvalidOperationException("SESSION_REVOKED: Telegram signed this device out.");
+                        if (IsRevoked(ex))
+                        {
+                            // Telegram itself said the login was ended (revoked / deactivated): forget it.
+                            await _secrets.RemoveAsync(SessionKey, cancellationToken);
+                            await _secrets.RemoveAsync(SessionBackupKey, cancellationToken);
+                            await _secrets.RemoveAsync(NameKey, cancellationToken);
+                            await _secrets.RemoveAsync(UsernameKey, cancellationToken);
+                            throw new InvalidOperationException("SESSION_REVOKED: Telegram ended this login.");
+                        }
+                        // The saved login could not be reused here, but Telegram did not say it was ended
+                        // (the session may still be listed in Telegram). Keep it, wait a little, and say so honestly.
+                        _lostMessage = "This device could not reuse its saved Telegram login. Tap Sync to try again; if it keeps failing, disconnect and connect Telegram again in Account.";
+                        _retryAfterUtc = DateTime.UtcNow.AddSeconds(30);
+                        return null;
                     }
                     if (attempt >= 1) return null;
                     await Task.Delay(TimeSpan.FromMilliseconds(600), cancellationToken);

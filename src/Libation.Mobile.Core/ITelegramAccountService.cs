@@ -97,7 +97,7 @@ public static class TelegramErrorMessages
             || text.Contains("SESSION_REVOKED", StringComparison.OrdinalIgnoreCase)
             || text.Contains("USER_DEACTIVATED", StringComparison.OrdinalIgnoreCase)
             || text.Contains("not connected", StringComparison.OrdinalIgnoreCase))
-            return "Telegram signed this device out. Open Account and connect Telegram again.";
+            return "Telegram is not accepting this device's login right now. Tap Sync to retry; if it keeps failing, connect Telegram again in Account.";
         if (text.Contains("network", StringComparison.OrdinalIgnoreCase)
             || text.Contains("socket", StringComparison.OrdinalIgnoreCase)
             || text.Contains("connect", StringComparison.OrdinalIgnoreCase)

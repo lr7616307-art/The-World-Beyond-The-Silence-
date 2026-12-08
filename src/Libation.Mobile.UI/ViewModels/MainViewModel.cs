@@ -1077,9 +1077,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                     var latest = await _telegramAccount.GetStateAsync(cancellationToken);
                     if (latest.Step != TelegramLoginStep.SignedIn)
                     {
-                        ApplyTelegramState(latest with { Message = "Telegram signed this device out. Connect Telegram again in Account." });
+                        ApplyTelegramState(latest with { Message = "Telegram ended this login. Connect Telegram again in Account." });
                         _telegramConnectionStatus = "Disconnected";
                     }
+                    else if (!string.IsNullOrWhiteSpace(latest.Message))
+                        _telegramConnectionStatus = latest.Message;
                 }
             }
             catch (OperationCanceledException) { throw; }
