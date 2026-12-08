@@ -399,14 +399,30 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
     public async Task<IReadOnlyList<AudiobookBayBook>> SearchAsync(string query, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(query);
+        // Empty query browses the newest releases. Real searches use the site's
+        // paged endpoint and quote each word; the bare "?s=query" route can silently
+        // return latest uploads instead of honoring the requested search.
+        var normalizedQuery = (query ?? string.Empty).Trim();
         var state = await GetStateAsync(cancellationToken);
         if (!state.IsConnected) throw new InvalidOperationException("Connect your Audiobook Bay account before searching.");
         await _gate.WaitAsync(cancellationToken);
         try
         {
             ThrowIfDisposed();
-            var uri = new Uri(SiteRoot, "?s=" + Uri.EscapeDataString(query.Trim()));
+            string relativePath;
+            if (normalizedQuery.Length == 0)
+            {
+                relativePath = "page/1/";
+            }
+            else
+            {
+                var quotedTerms = string.Join(" ", normalizedQuery
+                    .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(term => "\"" + term.Replace("\"", string.Empty) + "\""));
+                relativePath = "page/1/?s=" + Uri.EscapeDataString(quotedTerms) + "&cat=undefined%2Cundefined";
+            }
+
+            var uri = new Uri(SiteRoot, relativePath);
             using var response = await _client.GetAsync(uri, HttpCompletionOption.ResponseContentRead, cancellationToken);
             response.EnsureSuccessStatusCode();
             var html = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -438,20 +454,18 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             var magnet = hash.Length == 40
                 ? "magnet:?xt=urn:btih:" + hash + "&dn=" + Uri.EscapeDataString(book.Title)
                 : string.Empty;
-            var description = string.Empty;
-            var summaryMatch = Regex.Match(html, @"(?:<h[1-6][^>]*>\s*Summary\s*</h[1-6]>)(?<summary>[\s\S]*?)(?:Announce\s*URL|Torrent\s*Download)", RegexOptions.IgnoreCase);
-            if (summaryMatch.Success) description = HtmlToText(summaryMatch.Groups["summary"].Value);
+            var description = ExtractDescription(text);
             if (description.Length > 6000) description = description[..6000];
+            var author = FirstNonEmpty(ExtractClassText(html, "author"), ExtractWrittenBy(text), book.Author);
+            var narrator = ExtractClassText(html, "narrator");
             return book with
             {
                 Title = FirstNonEmpty(ExtractHeading(html), book.Title),
-                Author = FirstNonEmpty(ExtractWrittenBy(text), book.Author),
-                Category = ExtractLabel(text, @"Category"),
+                Author = author,
+                Narrator = narrator,
                 Language = ExtractLabel(text, @"Language"),
                 Uploader = ExtractLabel(text, @"Shared\s+by"),
-                Posted = ExtractLabel(text, @"Posted"),
                 Format = ExtractLabel(text, @"Format"),
-                Bitrate = ExtractLabel(text, @"Bitrate"),
                 FileSizeBytes = ParseFileSize(ExtractLabel(text, @"File\s+Size")),
                 Description = description,
                 InfoHash = hash,
@@ -475,9 +489,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             if (!seen.Add(detailsUri.AbsoluteUri)) continue;
             var title = HtmlToText(link.Groups["body"].Value);
             if (string.IsNullOrWhiteSpace(title) || title.Equals("Audiobook Details", StringComparison.OrdinalIgnoreCase)) continue;
-            var start = html.LastIndexOf("<article", link.Index, StringComparison.OrdinalIgnoreCase);
-            var end = start >= 0 ? html.IndexOf("</article>", link.Index, StringComparison.OrdinalIgnoreCase) : -1;
-            var cardHtml = start >= 0 && end > start ? html[start..(end + 10)] : html[Math.Max(0, link.Index - 700)..Math.Min(html.Length, link.Index + 5000)];
+            var cardHtml = ExtractPostCard(html, link.Index);
             var text = HtmlToText(cardHtml);
             var author = string.Empty;
             var split = title.LastIndexOf(" - ", StringComparison.Ordinal);
@@ -504,14 +516,54 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
     private static string ExtractLabel(string text, string label)
     {
-        var match = Regex.Match(text, label + @"\s*:\s*(.*?)(?=\s+(?:Category|Language|Keywords|Shared by|Posted|Format|Bitrate|File Size|Written by|Summary|Announce URL|Creation Date|Info Hash)\s*:|$)", RegexOptions.IgnoreCase);
+        var match = Regex.Match(text, label + @"\s*:\s*(.*?)(?=\s+(?:Category|Language|Keywords|Shared by|Posted|Format|Bitrate|File Size|Written by|Read by|Summary|Publisher.?s Summary|Announce URL|Creation Date|Info Hash)\s*:|$)", RegexOptions.IgnoreCase);
         return match.Success ? match.Groups[1].Value.Trim().Trim('|') : string.Empty;
+    }
+
+    private static string ExtractPostCard(string html, int linkIndex)
+    {
+        const RegexOptions options = RegexOptions.IgnoreCase;
+        var markers = Regex.Matches(html, @"<(?:div|article)\b(?=[^>]*\bclass\s*=\s*['""][^'""]*\bpost\b[^'""]*['""])[^>]*>", options);
+        Match? startMarker = null;
+        Match? nextMarker = null;
+        foreach (Match marker in markers)
+        {
+            if (marker.Index <= linkIndex) startMarker = marker;
+            else { nextMarker = marker; break; }
+        }
+
+        if (startMarker is null)
+        {
+            var articleStart = html.LastIndexOf("<article", linkIndex, StringComparison.OrdinalIgnoreCase);
+            if (articleStart < 0) articleStart = Math.Max(0, linkIndex - 700);
+            return html[articleStart..Math.Min(html.Length, articleStart + 9000)];
+        }
+
+        var end = nextMarker?.Index ?? Math.Min(html.Length, startMarker.Index + 16000);
+        return html[startMarker.Index..Math.Max(startMarker.Index, end)];
     }
 
     private static string ExtractWrittenBy(string text)
     {
-        var match = Regex.Match(text, @"Written\\s+by\\s+(.+?)(?=\\s+(?:Format|Bitrate|Summary|Announce URL|Creation Date|Info Hash)\\b|$)", RegexOptions.IgnoreCase);
+        var match = Regex.Match(text, @"Written\s+by\s+(.+?)(?=\s+(?:Read\s+by|Format|Bitrate|Summary|Publisher[’']?s\s+Summary|Creation Date|Info Hash)\b|$)", RegexOptions.IgnoreCase);
         return match.Success ? match.Groups[1].Value.Trim() : string.Empty;
+    }
+
+    private static string ExtractClassText(string html, string className)
+    {
+        var values = new List<string>();
+        foreach (Match match in Regex.Matches(html, @"<span\b(?<attrs>[^>]*)>(?<body>[\s\S]*?)</span\s*>", RegexOptions.IgnoreCase))
+        {
+            var classes = ReadAttribute(match.Groups["attrs"].Value, "class");
+            if (string.IsNullOrWhiteSpace(classes)
+                || !classes.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                    .Contains(className, StringComparer.OrdinalIgnoreCase))
+                continue;
+            var value = HtmlToText(match.Groups["body"].Value);
+            if (!string.IsNullOrWhiteSpace(value) && !values.Contains(value, StringComparer.OrdinalIgnoreCase))
+                values.Add(value);
+        }
+        return string.Join(", ", values);
     }
 
     private static string ExtractHeading(string html)
@@ -520,13 +572,69 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
         return match.Success ? HtmlToText(match.Groups["value"].Value) : string.Empty;
     }
 
+    private static string ExtractDescription(string text)
+    {
+        var marker = Regex.Match(text, @"(?:Publisher[’']?s\s+)?Summary\s*[:：-]?\s*", RegexOptions.IgnoreCase);
+        if (!marker.Success) return string.Empty;
+        var summary = text[marker.Index + marker.Length..];
+        var end = Regex.Match(summary, @"\s+(?:Creation Date|This is a Multifile Torrent|Info Hash)\s*:?", RegexOptions.IgnoreCase);
+        if (end.Success) summary = summary[..end.Index];
+        return summary.Trim();
+    }
+
     private static string ExtractCover(string html)
     {
-        var match = Regex.Match(html, @"<img\b(?<attrs>[^>]*)>", RegexOptions.IgnoreCase);
-        var src = match.Success ? ReadAttribute(match.Groups["attrs"].Value, "src") : null;
-        if (string.IsNullOrWhiteSpace(src)) return string.Empty;
-        return Uri.TryCreate(SiteRoot, WebUtility.HtmlDecode(src), out var uri)
-            && string.Equals(uri.Host, SiteRoot.Host, StringComparison.OrdinalIgnoreCase) ? uri.AbsoluteUri : string.Empty;
+        // Prefer Open Graph artwork, then images explicitly marked as a cover,
+        // and finally the first plausible image inside the listing itself.
+        foreach (Match meta in Regex.Matches(html, @"<meta\b(?<attrs>[^>]*)>", RegexOptions.IgnoreCase))
+        {
+            var attrs = meta.Groups["attrs"].Value;
+            var property = ReadAttribute(attrs, "property") ?? ReadAttribute(attrs, "name") ?? string.Empty;
+            if (!property.Equals("og:image", StringComparison.OrdinalIgnoreCase)
+                && !property.Equals("twitter:image", StringComparison.OrdinalIgnoreCase)) continue;
+            var content = ReadAttribute(attrs, "content");
+            var resolved = ResolveCoverUrl(content);
+            if (!string.IsNullOrEmpty(resolved)) return resolved;
+        }
+
+        var candidates = new List<(int Score, string Url)>();
+        foreach (Match image in Regex.Matches(html, @"<img\b(?<attrs>[^>]*)>", RegexOptions.IgnoreCase))
+        {
+            var attrs = image.Groups["attrs"].Value;
+            var source = ReadAttribute(attrs, "data-lazy-src")
+                ?? ReadAttribute(attrs, "data-src")
+                ?? ReadAttribute(attrs, "data-original")
+                ?? ReadAttribute(attrs, "src");
+            if (string.IsNullOrWhiteSpace(source))
+            {
+                var srcset = ReadAttribute(attrs, "srcset");
+                if (!string.IsNullOrWhiteSpace(srcset))
+                    source = srcset.Split(',')[0].Trim().Split(' ')[0];
+            }
+            var resolved = ResolveCoverUrl(source);
+            if (string.IsNullOrEmpty(resolved)) continue;
+
+            var className = ReadAttribute(attrs, "class") ?? string.Empty;
+            var alt = ReadAttribute(attrs, "alt") ?? string.Empty;
+            var lower = (className + " " + alt + " " + source).ToLowerInvariant();
+            if (Regex.IsMatch(lower, @"avatar|logo|icon|smil(e|ey)|emoji|spinner|loader|social|rating|star"))
+                continue;
+            var score = Regex.IsMatch(lower, @"cover|thumbnail|thumb|featured|book") ? 10 : 0;
+            candidates.Add((score, resolved));
+        }
+
+        return candidates.OrderByDescending(candidate => candidate.Score)
+            .Select(candidate => candidate.Url).FirstOrDefault() ?? string.Empty;
+    }
+
+    private static string ResolveCoverUrl(string? source)
+    {
+        if (string.IsNullOrWhiteSpace(source)) return string.Empty;
+        if (!Uri.TryCreate(SiteRoot, WebUtility.HtmlDecode(source.Trim()), out var uri)) return string.Empty;
+        if (uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+            uri = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri;
+        return uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            ? uri.AbsoluteUri : string.Empty;
     }
 
     private static long ParseFileSize(string value)
