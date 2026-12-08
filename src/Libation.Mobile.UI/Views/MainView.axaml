@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Libation.Mobile.UI.Converters" x:Class="Libation.Mobile.UI.Views.MainView">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Libation.Mobile.UI.Converters" xmlns:ctl="using:Libation.Mobile.UI.Controls" x:Class="Libation.Mobile.UI.Views.MainView">
   <UserControl.Resources>
     <local:CoverImageConverter x:Key="CoverImageConverter" />
     <local:CoverImageVisibilityConverter x:Key="CoverImageVisibilityConverter" />
@@ -69,7 +69,7 @@
       <ScrollViewer x:Name="MainScrollViewer">
         <StackPanel Margin="20,16,20,20" Spacing="16">
           <Border Height="36" IsVisible="{Binding IsSelectionBarVisible}"/>
-          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsNotSelectionMode}">
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsHomeHeaderVisible}">
             <StackPanel Grid.Column="0" Spacing="0" VerticalAlignment="Center" IsVisible="{Binding IsHomeBrandingVisible}">
               <TextBlock Text="VØRATH" FontSize="13" FontWeight="Bold" LetterSpacing="3" Foreground="#B9A5E8"/>
               <TextBlock Text="BEYOND THE SILENCE" FontSize="9" LetterSpacing="2" Foreground="#817494"/>
@@ -337,7 +337,7 @@
             <Border CornerRadius="18" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="8">
                 <TextBlock Text="ABOUT THIS AUDIOBOOK" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
-                <TextBlock Text="{Binding DetailBookDescription}" TextWrapping="Wrap" LineHeight="22"/>
+                <ctl:ExpandableText Text="{Binding DetailBookDescription}"/>
               </StackPanel>
             </Border>
             <StackPanel Spacing="8">
@@ -653,12 +653,12 @@
                 <TextBlock Text="{Binding TelegramAccountStatus}" FontSize="13" Foreground="#C4B5FD" TextWrapping="Wrap"
                            IsVisible="{Binding !IsTelegramSignedIn}"/>
                 <StackPanel Spacing="8" IsVisible="{Binding IsTelegramSignedOut}">
-                  <TextBox PlaceholderText="Phone number, e.g. +91 98765 43210" Text="{Binding TelegramPhoneInput}"/>
+                  <TextBox PlaceholderText="Phone number with country code, e.g. 91 98765 43210" Text="{Binding TelegramPhoneInput}" TextInputOptions.ContentType="Digits"/>
                   <Button Content="Send code" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramSendCodeClicked"/>
                 </StackPanel>
                 <StackPanel Spacing="8" IsVisible="{Binding IsTelegramAwaitingCode}">
-                  <TextBox PlaceholderText="Code from Telegram" Text="{Binding TelegramCodeInput}"/>
+                  <TextBox PlaceholderText="Code from Telegram" Text="{Binding TelegramCodeInput}" TextInputOptions.ContentType="Digits"/>
                   <Button Content="Verify code" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                           IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramVerifyCodeClicked"/>
                   <Button Content="Send code by SMS" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -850,7 +850,7 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <Border CornerRadius="14" Padding="10" Margin="0,4"
-                              Background="#1E1830" BorderBrush="#3D3157" BorderThickness="1">
+                              Background="#1E1830" BorderBrush="#3D3157" BorderThickness="1" Tapped="DownloadedRowTapped">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                           <Border Grid.Column="0" Width="56" Height="72" CornerRadius="8" ClipToBounds="True" Background="#2B2340">
                             <Image Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
@@ -1102,7 +1102,7 @@
                   <TextBlock Text="{Binding MenuBook.Title}" FontSize="19" FontWeight="Bold" TextWrapping="Wrap"/>
                   <TextBlock Text="{Binding MenuBookMetadataLabel}" TextWrapping="Wrap"/>
                   <TextBlock Text="DESCRIPTION" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
-                  <TextBlock Text="{Binding MenuBookDescription}" TextWrapping="Wrap"/>
+                  <ctl:ExpandableText Text="{Binding MenuBookDescription}"/>
                   <Button Content="Change cover artwork" Click="ChooseCoverFromInfoClicked"/>
                   <Button Content="Done" Click="CloseBookInfoClicked"/>
                 </StackPanel>

@@ -417,6 +417,13 @@ public partial class MainView : UserControl
 
     private async Task PlayAudiobookAsync(Audiobook book)
     {
+        // Tapping play on the book that is already loaded pauses it; tapping again resumes.
+        if (_localAudioPlayer is not null && _playingAudiobookId == book.Id)
+        {
+            if (_localAudioPlayer.IsPlaying) PauseAudioClicked(null, new Avalonia.Interactivity.RoutedEventArgs());
+            else ResumeAudioClicked(null, new Avalonia.Interactivity.RoutedEventArgs());
+            return;
+        }
         if (string.IsNullOrWhiteSpace(book.AudioFilePath))
         {
             _viewModel.ReportAudioStatus("Import an audio file for this audiobook before playing it.");
@@ -1229,23 +1236,52 @@ public partial class MainView : UserControl
     private double _lastFabScrollOffset;
 
     /// <summary>Returning to Home (from details, the player or search) puts the list back where it was.</summary>
+    private readonly Dictionary<string, double> _scrollOffsets = [];
+    private string? _scrollKey;
+    private double _currentScrollOffset;
+    private bool _scrollSettling;
+
+    /// <summary>One key per page the scroller can show; null while a full-screen overlay (player, chapters) covers it.</summary>
+    private string? ScrollPageKey()
+    {
+        var vm = _viewModel;
+        if (vm.IsFullPlayerVisible || vm.IsChaptersVisible) return null;
+        if (vm.IsEditVisible) return "edit";
+        if (vm.IsBookDetailsVisible) return "details";
+        var tab = vm.IsHomeTab ? "home" : vm.IsHomeSearchVisible ? "home-search"
+            : vm.IsLibraryRootVisible ? "library-" + (vm.IsAudibleSourceSelected ? "audible" : vm.IsTelegramSourceSelected ? "telegram" : "torrent")
+            : vm.IsAudibleSearchPage ? "audible-search" : vm.IsTelegramManagePage ? "tg-manage"
+            : vm.IsTelegramChannelPage ? "tg-channel" : vm.IsTorrentAddPage ? "torrent-add" : vm.IsTelegramUploadPage ? "tg-upload"
+            : vm.IsAudibleAccountTab ? "account" : vm.IsDownloadsPageVisible ? "downloads" : vm.IsSettingsTab ? "settings" : "other";
+        return tab;
+    }
+
+    /// <summary>Coming back to a list returns to the exact spot; opening a new page starts at its top.</summary>
     private void AttachHomeScrollRestore()
     {
         var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
         if (scroller is null) return;
-        var wasHome = _viewModel.IsHomeTab;
-        _viewModel.PropertyChanged += (_, e) =>
+        _scrollKey = ScrollPageKey();
+        scroller.ScrollChanged += (_, _) =>
         {
-            if (e.PropertyName != nameof(MainViewModel.IsHomeTab)) return;
-            var isHome = _viewModel.IsHomeTab;
-            if (isHome && !wasHome && _homeScrollOffset > 1)
+            if (!_scrollSettling) _currentScrollOffset = scroller.Offset.Y;
+        };
+        _viewModel.PropertyChanged += (_, _) =>
+        {
+            var key = ScrollPageKey();
+            if (key is null || key == _scrollKey) return;
+            if (_scrollKey is not null) _scrollOffsets[_scrollKey] = _currentScrollOffset;
+            _scrollKey = key;
+            var remembered = key is "details" or "edit" or "tg-channel" ? 0d : _scrollOffsets.GetValueOrDefault(key, 0d);
+            _scrollSettling = true;
+            void Apply() => scroller.Offset = new Avalonia.Vector(0, remembered);
+            Avalonia.Threading.Dispatcher.UIThread.Post(Apply, Avalonia.Threading.DispatcherPriority.Loaded);
+            Avalonia.Threading.DispatcherTimer.RunOnce(() =>
             {
-                var target = _homeScrollOffset;
-                void Restore() => scroller.Offset = new Avalonia.Vector(0, target);
-                Avalonia.Threading.Dispatcher.UIThread.Post(Restore, Avalonia.Threading.DispatcherPriority.Loaded);
-                Avalonia.Threading.DispatcherTimer.RunOnce(Restore, TimeSpan.FromMilliseconds(120));
-            }
-            wasHome = isHome;
+                Apply();
+                _currentScrollOffset = scroller.Offset.Y;
+                _scrollSettling = false;
+            }, TimeSpan.FromMilliseconds(160));
         };
     }
 
@@ -2160,6 +2196,13 @@ public partial class MainView : UserControl
         {
             _viewModel.ReportDownloadSettingsStatus("Could not save the archive preference.");
         }
+    }
+
+    private void DownloadedRowTapped(object? sender, Avalonia.Input.TappedEventArgs e)
+    {
+        // The Play button handles its own tap; anywhere else on the row opens the book's details.
+        if (e.Source is Avalonia.Visual source && Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Button>(source, true) is not null) return;
+        if (sender is Control { DataContext: Audiobook book }) _viewModel.OpenBookDetails(book.Id);
     }
 
     private async void PlayDownloadedBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

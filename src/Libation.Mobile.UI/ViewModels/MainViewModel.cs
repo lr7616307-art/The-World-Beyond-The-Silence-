@@ -518,6 +518,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void ApplyTelegramState(TelegramAccountState state)
     {
         _telegramState = state;
+        if (state.AccountChanged) _ = ForgetPreviousTelegramAccountAsync();
         if (state.Step != TelegramLoginStep.AwaitingCode) TelegramCodeInput = string.Empty;
         if (state.Step != TelegramLoginStep.AwaitingPassword) TelegramPasswordInput = string.Empty;
         if (state.Step == TelegramLoginStep.SignedIn) TelegramPhoneInput = string.Empty;
@@ -611,7 +612,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             var chats = await _telegramCatalogue.RefreshChatsAsync();
             TelegramChats.Clear();
             foreach (var (chat, selected) in chats)
-                TelegramChats.Add(new TelegramChatItem(chat.Id, chat.Title, chat.Kind) { IsSelected = selected });
+                TelegramChats.Add(new TelegramChatItem(chat.Id, chat.Title, chat.Kind) { IsSelected = selected, HasAudio = chat.HasAudio, CanPost = chat.CanPost });
             RefreshVisibleTelegramChats();
             _telegramSelectedCount = TelegramChats.Count(c => c.IsSelected);
             TelegramScanStatus = chats.Count == 0 ? "No channels or groups found in this Telegram account." : string.Empty;
@@ -1145,6 +1146,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool IsInfoVisible => _isInfoVisible;
     public bool IsSelectionMode => _isSelectionMode;
     public bool IsNotSelectionMode => !_isSelectionMode;
+    /// <summary>The Home title row. Hidden elsewhere so it does not leave an empty band above other pages.</summary>
+    public bool IsHomeHeaderVisible => IsHomeTab && !_isSelectionMode;
     public bool IsSelectionBarVisible => _isSelectionMode && IsHomeTab;
     public bool HasAudioImportStatus => !string.IsNullOrWhiteSpace(_audioImportStatus);
     private bool _fabScrolledAway;
@@ -1389,7 +1392,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     }
 
     public bool HasNowPlayingBook => NowPlayingBook is not null;
-    public bool HasMiniPlayer => HasNowPlayingBook && !IsFullPlayerVisible && !IsChaptersVisible && (_selectedTabIndex == 0 || _isBookDetailsVisible);
+    public bool HasMiniPlayer => HasNowPlayingBook && !IsFullPlayerVisible && !IsChaptersVisible;
 
     /// <summary>Handles one Android system Back press without tearing down the activity or player.</summary>
     public bool TryNavigateBack()
@@ -3005,5 +3008,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
         if (propertyName == nameof(IsHomeTab))
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsImportFabVisible)));
+        if (propertyName is nameof(IsHomeTab) or nameof(IsNotSelectionMode))
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsHomeHeaderVisible)));
     }
 }

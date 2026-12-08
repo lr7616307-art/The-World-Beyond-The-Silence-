@@ -13,22 +13,84 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
     private readonly Dictionary<long, bool> _chatProtected = [];
     private readonly Dictionary<long, ChatBase> _chatObjects = [];
 
+    private int _generation = -1;
+    private readonly Dictionary<long, bool> _hasAudio = [];
+
+    /// <summary>Chat data belongs to one account and one connection: drop it when either changes.</summary>
+    private void SyncGeneration()
+    {
+        if (_generation == account.Generation) return;
+        _generation = account.Generation;
+        _peers.Clear(); _chatProtected.Clear(); _chatObjects.Clear(); _hasAudio.Clear();
+    }
+
+    private static bool IsConnectionFailure(Exception ex)
+        => ex is not TL.RpcException
+        || ex.Message.Contains("AUTH_KEY", StringComparison.OrdinalIgnoreCase)
+        || ex.Message.Contains("CONNECTION", StringComparison.OrdinalIgnoreCase);
+
     public async Task<IReadOnlyList<TelegramChatInfo>> ListChatsAsync(CancellationToken cancellationToken = default)
     {
+        var dialogs = await CallAsync(c => c.Messages_GetAllDialogs(), cancellationToken);
         var client = await RequireClientAsync(cancellationToken);
-        var dialogs = await Call(() => client.Messages_GetAllDialogs());
-        var result = new List<TelegramChatInfo>();
+        var candidates = new List<(long Id, ChatBase Chat, string Kind, bool CanPost)>();
         foreach (var (id, chat) in dialogs.chats)
         {
             if (!chat.IsActive) continue;
             var kind = chat is Channel ch0 && ch0.flags.HasFlag(Channel.Flags.broadcast) ? "Channel" : "Group";
-            result.Add(new TelegramChatInfo(id, chat.Title ?? $"Chat {id}", kind));
+            var canPost = chat switch
+            {
+                Channel c => c.flags.HasFlag(Channel.Flags.creator) || c.admin_rights != null,
+                Chat g => g.flags.HasFlag(Chat.Flags.creator) || g.admin_rights != null,
+                _ => false
+            };
             _peers[id] = chat.ToInputPeer();
             _chatObjects[id] = chat;
             _chatProtected[id] = (chat is Channel ch1 && ch1.flags.HasFlag(Channel.Flags.noforwards))
                 || (chat is Chat ch2 && ch2.flags.HasFlag(Chat.Flags.noforwards));
+            candidates.Add((id, chat, kind, canPost));
         }
-        return result.OrderBy(c => c.Title, StringComparer.OrdinalIgnoreCase).ToList();
+
+        // Which chats hold audio or archives? Ask Telegram once per chat (a few at a time) and remember the answer.
+        var floodStop = false;
+        using var limiter = new SemaphoreSlim(6);
+        var checks = candidates.Where(c => !_hasAudio.ContainsKey(c.Id)).Select(async c =>
+        {
+            await limiter.WaitAsync(cancellationToken);
+            try
+            {
+                if (floodStop) return;
+                _hasAudio[c.Id] = await ChatHasFilesAsync(client, _peers[c.Id]);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (ex.Message.Contains("FLOOD", StringComparison.OrdinalIgnoreCase)) floodStop = true;
+            }
+            finally { limiter.Release(); }
+        }).ToList();
+        await Task.WhenAll(checks);
+
+        var result = new List<TelegramChatInfo>();
+        foreach (var c in candidates)
+            result.Add(new TelegramChatInfo(c.Id, c.Chat.Title ?? $"Chat {c.Id}", c.Kind,
+                HasAudio: _hasAudio.GetValueOrDefault(c.Id, true), CanPost: c.CanPost));
+        var ordered = result.OrderBy(c => c.Title, StringComparer.OrdinalIgnoreCase).ToList();
+        if (client.User is { } me)
+        {
+            _peers[me.id] = new InputPeerSelf();
+            _chatProtected[me.id] = false;
+            ordered.Insert(0, new TelegramChatInfo(me.id, "Saved Messages", "Saved Messages", HasAudio: true, CanPost: true));
+        }
+        return ordered;
+    }
+
+    private static async Task<bool> ChatHasFilesAsync(WTelegram.Client client, InputPeer peer)
+    {
+        var music = await client.Messages_Search<InputMessagesFilterMusic>(peer, limit: 1);
+        if (music.Messages.Length > 0) return true;
+        var documents = await client.Messages_Search<InputMessagesFilterDocument>(peer, limit: 1);
+        if (documents.Messages.Length > 0) return true;
+        return false;
     }
 
     public async Task UploadAsync(long chatId, TelegramUploadRequest request, IProgress<string> status, CancellationToken cancellationToken = default)
@@ -101,13 +163,13 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
 
     public async Task<TelegramHistoryPage> ReadPageAsync(long chatId, long offsetId, long minId, int limit, CancellationToken cancellationToken = default)
     {
-        var client = await RequireClientAsync(cancellationToken);
+        await RequireClientAsync(cancellationToken);
         if (!_peers.ContainsKey(chatId)) await ListChatsAsync(cancellationToken);
         if (!_peers.TryGetValue(chatId, out var peer))
             throw new InvalidOperationException("This chat is no longer available.");
         var chatProtected = _chatProtected.GetValueOrDefault(chatId);
 
-        var history = await Call(() => client.Messages_GetHistory(peer, offset_id: (int)offsetId, limit: limit, min_id: (int)minId));
+        var history = await CallAsync(c => c.Messages_GetHistory(peer, offset_id: (int)offsetId, limit: limit, min_id: (int)minId), cancellationToken);
         var items = new List<TelegramMediaItem>();
         long oldest = 0, newest = 0;
         var read = 0;
@@ -234,12 +296,12 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
 
     private async Task<Document> FindDocumentAsync(TelegramMediaItem item, CancellationToken cancellationToken)
     {
-        var client = await RequireClientAsync(cancellationToken);
+        await RequireClientAsync(cancellationToken);
         if (!_peers.ContainsKey(item.ChatId)) await ListChatsAsync(cancellationToken);
         if (!_peers.TryGetValue(item.ChatId, out var peer))
             throw new TelegramDownloadException("You no longer have access to this Telegram channel or group.");
 
-        var fetched = await Call(() => client.GetMessages(peer, new InputMessageID { id = (int)item.MessageId }));
+        var fetched = await CallAsync(c => c.GetMessages(peer, new InputMessageID { id = (int)item.MessageId }), cancellationToken);
         var message = fetched.Messages.OfType<Message>().FirstOrDefault();
         if (message?.media is not MessageMediaDocument { document: Document document })
             throw new TelegramDownloadException("This file was removed from the Telegram channel or group.");
@@ -260,17 +322,33 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
     }
 
     private async Task<WTelegram.Client> RequireClientAsync(CancellationToken cancellationToken)
-        => await account.GetConnectedClientAsync(cancellationToken)
-           ?? throw new InvalidOperationException("Telegram is not connected.");
-
-    /// <summary>Maps Telegram's FLOOD_WAIT errors to the exception the scan understands.</summary>
-    private static async Task<T> Call<T>(Func<Task<T>> request)
     {
-        try { return await request(); }
-        catch (Exception ex) when (ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase))
+        var client = await account.GetConnectedClientAsync(cancellationToken)
+            ?? throw new InvalidOperationException("Could not reach Telegram. Check your connection and try again.");
+        SyncGeneration();
+        return client;
+    }
+
+    /// <summary>
+    /// Runs one request. A dropped connection is rebuilt from the saved session and the request retried once;
+    /// FLOOD_WAIT becomes the exception the scan understands.
+    /// </summary>
+    private async Task<T> CallAsync<T>(Func<WTelegram.Client, Task<T>> request, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; ; attempt++)
         {
-            var digits = new string(ex.Message.Where(char.IsDigit).ToArray());
-            throw new TelegramFloodWaitException(int.TryParse(digits, out var s) ? s : 60);
+            var client = await RequireClientAsync(cancellationToken);
+            try { return await request(client); }
+            catch (Exception ex) when (ex is not OperationCanceledException && ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase))
+            {
+                var digits = new string(ex.Message.Where(char.IsDigit).ToArray());
+                throw new TelegramFloodWaitException(int.TryParse(digits, out var s) ? s : 60);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && attempt == 0 && IsConnectionFailure(ex))
+            {
+                DiagnosticLog.Write("telegram request failed, reconnecting: " + ex.GetType().Name + ": " + ex.Message);
+                await account.ResetConnectionAsync(cancellationToken);
+            }
         }
     }
 }

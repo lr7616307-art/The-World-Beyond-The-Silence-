@@ -66,6 +66,12 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     internal const string SessionKey = "telegram.session.v1";
     internal const string NameKey = "telegram.display_name.v1";
     internal const string UsernameKey = "telegram.username.v1";
+    /// <summary>Kept across sign-out so a different account signing in later can be recognised.</summary>
+    internal const string LastUserIdKey = "telegram.last_user_id.v1";
+
+    private int _generation;
+    /// <summary>Changes whenever the connection or the account is replaced, so cached chat data can be dropped.</summary>
+    public int Generation => Volatile.Read(ref _generation);
 
     private readonly ISecretStore _secrets;
     private readonly TelegramAppKeys? _keys;
@@ -244,11 +250,16 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                 if (string.IsNullOrWhiteSpace(name)) name = user?.username ?? "Telegram account";
                 // Make sure the session is really saved before the account counts as signed in.
                 _sessionStream?.Persist();
+                var userId = (user?.id ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var lastId = await _secrets.GetAsync(LastUserIdKey, cancellationToken);
+                var changed = !string.IsNullOrEmpty(lastId) && userId != "0" && lastId != userId;
+                if (userId != "0") await _secrets.SetAsync(LastUserIdKey, userId, cancellationToken);
+                Interlocked.Increment(ref _generation);
                 await _secrets.SetAsync(NameKey, name, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(user?.username)) await _secrets.SetAsync(UsernameKey, user!.username, cancellationToken);
                 else await _secrets.RemoveAsync(UsernameKey, cancellationToken);
                 _pending = TelegramLoginStep.SignedOut;
-                return new TelegramAccountState(TelegramLoginStep.SignedIn, name, Username: user?.username);
+                return new TelegramAccountState(TelegramLoginStep.SignedIn, name, Username: user?.username, AccountChanged: changed);
             case "verification_code":
                 _pending = TelegramLoginStep.AwaitingCode;
                 return new TelegramAccountState(TelegramLoginStep.AwaitingCode, Message: DescribeDelivery(_codeVia));
@@ -301,7 +312,15 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         finally { _gate.Release(); }
     }
 
-    /// <summary>For later parts: the connected client, restored from the saved session. Null when signed out.</summary>
+    /// <summary>Drops the live connection but keeps the saved session, so the next call reconnects from scratch.</summary>
+    public async Task ResetConnectionAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try { DisposeClient(); }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>The connected client, restored from the saved session (retrying once). Null when signed out or unreachable.</summary>
     public async Task<WTelegram.Client?> GetConnectedClientAsync(CancellationToken cancellationToken = default)
     {
         if (_keys is null) return null;
@@ -311,19 +330,41 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
             if (_client?.User is not null) return _client;
             var session = await LoadSessionAsync(cancellationToken);
             if (session is null) return null;
-            DisposeClient();
-            _client = await CreateClientAsync(session, cancellationToken);
-            await _client.LoginUserIfNeeded().WaitAsync(cancellationToken);
-            _sessionStream?.Persist();
-            return _client;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            DiagnosticLog.Write("telegram connect failed: " + ex.GetType().Name + ": " + ex.Message);
-            return null;
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    DisposeClient();
+                    _client = await CreateClientAsync(session, cancellationToken);
+                    await _client.LoginUserIfNeeded().WaitAsync(cancellationToken);
+                    _sessionStream?.Persist();
+                    return _client;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    DiagnosticLog.Write("telegram connect failed: " + ex.GetType().Name + ": " + ex.Message);
+                    if (IsRevoked(ex))
+                    {
+                        // Telegram ended this session: forget it so the Account tab stops claiming it is connected.
+                        DisposeClient();
+                        await _secrets.RemoveAsync(SessionKey, cancellationToken);
+                        await _secrets.RemoveAsync(NameKey, cancellationToken);
+                        await _secrets.RemoveAsync(UsernameKey, cancellationToken);
+                        throw new InvalidOperationException("SESSION_REVOKED: Telegram signed this device out.");
+                    }
+                    if (attempt >= 1) { DisposeClient(); return null; }
+                    await Task.Delay(TimeSpan.FromMilliseconds(600), cancellationToken);
+                }
+            }
         }
         finally { _gate.Release(); }
     }
+
+    private static bool IsRevoked(Exception ex)
+        => ex.Message.Contains("AUTH_KEY_UNREGISTERED", StringComparison.OrdinalIgnoreCase)
+        || ex.Message.Contains("SESSION_REVOKED", StringComparison.OrdinalIgnoreCase)
+        || ex.Message.Contains("SESSION_EXPIRED", StringComparison.OrdinalIgnoreCase)
+        || ex.Message.Contains("USER_DEACTIVATED", StringComparison.OrdinalIgnoreCase);
 
     private async Task<byte[]?> LoadSessionAsync(CancellationToken cancellationToken)
     {
@@ -365,6 +406,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         try { _client?.Dispose(); } catch (Exception) { }
         _client = null;
         _pending = TelegramLoginStep.SignedOut;
+        Interlocked.Increment(ref _generation);
     }
 
     public void Dispose()

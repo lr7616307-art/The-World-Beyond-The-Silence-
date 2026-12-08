@@ -16,7 +16,8 @@ public sealed record TelegramAccountState(
     string? DisplayName = null,
     string? Message = null,
     string? Username = null,
-    string? PhotoPath = null)
+    string? PhotoPath = null,
+    bool AccountChanged = false)
 {
     public bool IsSignedIn => Step == TelegramLoginStep.SignedIn;
 }
@@ -89,6 +90,11 @@ public static class TelegramErrorMessages
                 ? $"Telegram asked to wait {FormatWait(seconds)} before trying again."
                 : "Telegram asked to wait before trying again.";
         }
+        if (text.Contains("AUTH_KEY", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("SESSION_REVOKED", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("USER_DEACTIVATED", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("not connected", StringComparison.OrdinalIgnoreCase))
+            return "Telegram signed this device out. Open Account and connect Telegram again.";
         if (text.Contains("network", StringComparison.OrdinalIgnoreCase)
             || text.Contains("socket", StringComparison.OrdinalIgnoreCase)
             || text.Contains("connect", StringComparison.OrdinalIgnoreCase)

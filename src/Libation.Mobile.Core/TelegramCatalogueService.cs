@@ -141,6 +141,14 @@ public sealed class TelegramCatalogueService(
         return chats.Select(c => (c, data.Chats[c.Id].Selected)).ToList();
     }
 
+    /// <summary>Forgets everything read from the previous Telegram account (catalogue, selections, avatars).</summary>
+    public async Task ClearAsync(string? avatarDirectory = null, CancellationToken cancellationToken = default)
+    {
+        await store.SaveAsync(new TelegramCatalogueData(), cancellationToken);
+        try { if (avatarDirectory is not null && Directory.Exists(avatarDirectory)) Directory.Delete(avatarDirectory, true); }
+        catch (IOException) { }
+    }
+
     public async Task SetSelectedAsync(long chatId, bool selected, CancellationToken cancellationToken = default)
     {
         var data = await store.LoadAsync(cancellationToken);

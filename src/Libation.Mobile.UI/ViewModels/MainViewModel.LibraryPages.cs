@@ -53,6 +53,25 @@ public sealed partial class MainViewModel
         RaiseNavigationState();
     }
 
+    /// <summary>A different Telegram account signed in: drop what was read from the previous one.</summary>
+    private async Task ForgetPreviousTelegramAccountAsync()
+    {
+        try
+        {
+            if (_telegramCatalogue is not null)
+                await Task.Run(() => _telegramCatalogue.ClearAsync(TelegramAvatarDirectory));
+            foreach (var book in _allBooks.Where(b => b.Source == AudiobookSource.Telegram && string.IsNullOrWhiteSpace(b.AudioFilePath)).ToList())
+                await _repository.RemoveAsync(book.Id);
+            TelegramChats.Clear();
+            RefreshVisibleTelegramChats();
+            _telegramSelectedCount = 0;
+            await ReloadAsync();
+            TelegramScanStatus = "New Telegram account connected. Open ⋮ to choose its channels and groups.";
+            RaiseTelegramScanState();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { TelegramScanStatus = "Could not clear the previous account: " + ex.Message; }
+    }
+
     // ---- Telegram channel and group list (search) ------------------------------------------------------------
 
     public ObservableCollection<TelegramChatItem> VisibleTelegramChats { get; } = [];
@@ -68,6 +87,7 @@ public sealed partial class MainViewModel
         var query = _telegramChatSearch.Trim();
         var matches = TelegramChats
             .Where(c => query.Length == 0 || c.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase))
+            .Where(c => _isTelegramUploadVisible ? c.CanPost : (c.HasAudio || c.IsSelected))
             .ToList();
         VisibleTelegramChats.Clear();
         foreach (var chat in matches) VisibleTelegramChats.Add(chat);
