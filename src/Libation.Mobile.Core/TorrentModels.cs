@@ -102,6 +102,9 @@ public interface ITorrentLibrary
     Task ForgetAsync(string audiobookId, CancellationToken cancellationToken = default);
     /// <summary>Known audio size and file count per book id, for matching against files already on the device.</summary>
     Task<IReadOnlyDictionary<string, SourceFileSet>> GetFileSetsAsync(CancellationToken cancellationToken = default);
+    /// <summary>The files inside the torrent (names and sizes) once known; empty while a magnet has not fetched its metadata.</summary>
+    Task<IReadOnlyList<TorrentFileInfo>> GetFilesAsync(string audiobookId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<TorrentFileInfo>>([]);
 }
 
 /// <summary>Everything a platform supplies for torrents.</summary>

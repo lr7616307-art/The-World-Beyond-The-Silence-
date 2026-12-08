@@ -34,9 +34,30 @@ public static class ArchiveRules
         return false;
     }
 
-    /// <summary>What we keep from an archive: audio, cover images, and nested archives.</summary>
-    public static bool IsWanted(string entryPath)
-        => !IsIgnored(entryPath) && (IsAudio(entryPath) || IsImage(entryPath) || IsArchive(entryPath));
+    /// <summary>A sample or trailer: kept as an extra, but never played as part of the book.</summary>
+    public static bool IsSample(string entryPath)
+    {
+        var normalized = entryPath.Replace('\\', '/');
+        var name = normalized[(normalized.LastIndexOf('/') + 1)..];
+        var stem = Path.GetFileNameWithoutExtension(name);
+        if (stem.StartsWith("sample", StringComparison.OrdinalIgnoreCase) || stem.EndsWith("sample", StringComparison.OrdinalIgnoreCase)) return true;
+        return normalized.Split('/').Any(part => part.Equals("sample", StringComparison.OrdinalIgnoreCase) || part.Equals("samples", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Operating-system leftovers that are never part of a book.</summary>
+    public static bool IsJunk(string entryPath)
+    {
+        var normalized = entryPath.Replace('\\', '/');
+        var name = normalized[(normalized.LastIndexOf('/') + 1)..];
+        return name.Length == 0 || normalized.Contains("__MACOSX/", StringComparison.Ordinal)
+            || name.StartsWith("._", StringComparison.Ordinal) || name is ".DS_Store" or "Thumbs.db" or "desktop.ini";
+    }
+
+    /// <summary>What we keep from an archive: everything except operating-system junk (covers, info files and all).</summary>
+    public static bool IsWanted(string entryPath) => !IsJunk(entryPath);
+
+    /// <summary>A track of the book: audio that is not a sample.</summary>
+    public static bool IsTrack(string entryPath) => IsAudio(entryPath) && !IsSample(entryPath);
 
     /// <summary>
     /// Resolves an archive entry name to a path strictly inside <paramref name="root"/>.

@@ -80,6 +80,13 @@ public sealed class TorrentLibraryService(
             try { var dir = Path.Combine(stagingRoot, hash); if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (IOException) { }
     }
 
+    public async Task<IReadOnlyList<TorrentFileInfo>> GetFilesAsync(string audiobookId, CancellationToken cancellationToken = default)
+    {
+        var entry = (await store.LoadAsync(cancellationToken)).Entries
+            .FirstOrDefault(e => AudiobookIds.ForTorrent(e.InfoHash) == audiobookId);
+        return entry?.Files.ToList() ?? [];
+    }
+
     public async Task<IReadOnlyDictionary<string, SourceFileSet>> GetFileSetsAsync(CancellationToken cancellationToken = default)
     {
         var result = new Dictionary<string, SourceFileSet>();

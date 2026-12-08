@@ -34,9 +34,10 @@ public sealed class ArchiveExtractorTests : IDisposable
             ("Book/info.nfo", Bytes(10)), ("Book/readme.txt", Bytes(10)), ("Book/Sample/sample.mp3", Bytes(10)),
             ("__MACOSX/Book/._01.mp3", Bytes(10)));
         var result = await ArchiveExtractor.ExtractAsync(zip, Dest());
-        Assert.Equal(3, result.Files.Count);
+        // Everything but operating-system junk is kept: tracks, cover, info files and the sample.
+        Assert.Equal(6, result.Files.Count);
         Assert.All(result.Files, f => Assert.True(File.Exists(f)));
-        Assert.Equal(4, result.IgnoredEntries);
+        Assert.Equal(1, result.IgnoredEntries);
         Assert.True(File.Exists(zip)); // archive is kept
     }
 

@@ -97,7 +97,8 @@ public partial class MainView : UserControl
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
             () => CurrentStorageProvider(),
             downloadSettingsStore, repository, audioImport,
-            new AudiobookFileImportService(audioImport, coverDirectory));
+            new AudiobookFileImportService(audioImport, coverDirectory),
+            new CoverArtImportService(coverDirectory));
         _downloadCompletionHandler = downloadPublisher;
         var ordinaryDownloadSource = new QueuedHttpsAudioDownloadSource(Path.Combine(dataDirectory, "download-staging"));
         var routedDownloadSource = new RoutedAudioDownloadSource(
@@ -1755,6 +1756,11 @@ public partial class MainView : UserControl
     private async void TelegramAddAsOneClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTelegramFilesAsync(true);
     private async void TelegramAddEachClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTelegramFilesAsync(false);
     private async void AudibleSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SearchAudibleAsync();
+    private void AudibleSearchRowTapped(object? sender, Avalonia.Input.TappedEventArgs e)
+    {
+        if (e.Source is Avalonia.Visual source && Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Button>(source, true) is not null) return;
+        if (sender is Control { DataContext: AudibleSearchItem item }) item.IsExpanded = !item.IsExpanded;
+    }
     private async void AudibleSearchAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: AudibleSearchItem item }) await _viewModel.AddAudibleResultAsync(item);

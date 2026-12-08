@@ -340,7 +340,21 @@
                 <ctl:ExpandableText Text="{Binding DetailBookDescription}"/>
               </StackPanel>
             </Border>
-            <StackPanel Spacing="8">
+            <StackPanel Spacing="8" IsVisible="{Binding IsDetailTorrentBook}">
+              <TextBlock Text="FILES IN THIS TORRENT" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
+              <TextBlock Text="File list appears once the torrent's details have been fetched." FontSize="12" Opacity="0.65" IsVisible="{Binding HasNoDetailTorrentFiles}"/>
+              <ItemsControl ItemsSource="{Binding DetailTorrentFiles}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                      <TextBlock Grid.Column="0" Text="{Binding Name}" TextWrapping="Wrap" FontSize="13"/>
+                      <TextBlock Grid.Column="1" Text="{Binding SizeLabel}" FontSize="12" Opacity="0.65" Margin="8,0,0,0"/>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <StackPanel Spacing="8" IsVisible="{Binding IsDetailNotTorrentBook}">
               <TextBlock Text="CHAPTERS" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
               <TextBlock Text="{Binding DetailChapterEmptyMessage}" FontSize="12" Opacity="0.65" IsVisible="{Binding HasNoDetailBookChapters}"/>
               <ItemsControl ItemsSource="{Binding DetailBook.Chapters}">
@@ -468,7 +482,9 @@
             <ItemsControl ItemsSource="{Binding AudibleSearchResults}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Border CornerRadius="16" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+                  <Border CornerRadius="16" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1"
+                          Opacity="{Binding RowOpacity}" Tapped="AudibleSearchRowTapped">
+                    <StackPanel Spacing="8">
                     <Grid ColumnDefinitions="60,*,Auto" ColumnSpacing="12">
                       <Border Grid.Column="0" Width="60" Height="60" CornerRadius="8" ClipToBounds="True" Background="#292238" VerticalAlignment="Top">
                         <Grid>
@@ -482,9 +498,17 @@
                         <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.68"/>
                         <TextBlock Text="{Binding Length}" FontSize="11" Opacity="0.6"/>
                       </StackPanel>
-                      <Button Grid.Column="2" Content="{Binding AddLabel}" IsEnabled="{Binding CanAdd}" Padding="14,8"
-                              VerticalAlignment="Center" Click="AudibleSearchAddClicked"/>
+                      <StackPanel Grid.Column="2" Spacing="3" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Button Content="{Binding AddLabel}" IsEnabled="{Binding CanAdd}" Padding="14,8"
+                                HorizontalAlignment="Center" Click="AudibleSearchAddClicked"/>
+                        <TextBlock Text="{Binding AvailabilityNote}" FontSize="9" Opacity="0.7" TextAlignment="Center" MaxWidth="90" TextWrapping="Wrap"/>
+                      </StackPanel>
                     </Grid>
+                    <StackPanel Spacing="4" IsVisible="{Binding IsExpanded}">
+                      <TextBlock Text="{Binding SeriesLabel}" IsVisible="{Binding HasSeries}" FontSize="12" Foreground="#C4B5FD"/>
+                      <ctl:ExpandableText Text="{Binding Description}"/>
+                    </StackPanel>
+                    </StackPanel>
                   </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>

@@ -112,17 +112,32 @@ public sealed record Audiobook(
     /// <summary>UTC ticks of the last time this book was played; 0 when unknown (older data).</summary>
     public long LastPlayedUtcTicks { get; init; }
 
+    /// <summary>When the audio was downloaded (UTC ticks); 0 when unknown. Newest downloads are listed first.</summary>
+    public long DownloadedUtcTicks { get; init; }
+
     /// <summary>Local listening state: Not started, In progress, or Finished.</summary>
     public string ListeningStatus { get; init; } = "Not started";
 
     /// <summary>Original imported or downloaded file size in bytes, when available.</summary>
     public long FileSizeBytes { get; init; }
 
+    /// <summary>For a Telegram file not yet downloaded: what it is (ZIP, M4B, MP3…). Shown before the size until the audio is on the device.</summary>
+    public string SourceFileType { get; init; } = string.Empty;
+
     [JsonIgnore]
-    public string FileSizeLabel => FileSizeBytes <= 0 ? string.Empty
-        : FileSizeBytes < 1024L * 1024 * 1024
-            ? $"{FileSizeBytes / (1024d * 1024):0.0} MB"
-            : $"{FileSizeBytes / (1024d * 1024 * 1024):0.00} GB";
+    public string FileSizeLabel
+    {
+        get
+        {
+            if (FileSizeBytes <= 0) return string.Empty;
+            var size = FileSizeBytes < 1024L * 1024 * 1024
+                ? $"{FileSizeBytes / (1024d * 1024):0.0} MB"
+                : $"{FileSizeBytes / (1024d * 1024 * 1024):0.00} GB";
+            return string.IsNullOrWhiteSpace(SourceFileType) || !string.IsNullOrWhiteSpace(AudioFilePath)
+                ? size
+                : $"{SourceFileType} · {size}";
+        }
+    }
 
     /// <summary>
     /// Name and destination folder of an Audible file saved with provider DRM.

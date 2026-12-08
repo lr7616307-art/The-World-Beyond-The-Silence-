@@ -54,13 +54,14 @@ public sealed class TorrentTests : IDisposable
             new("Book/01.mp3", 10), new("Book/sample.mp3", 10), new("Book/cover.jpg", 5),
             new("Book/info.nfo", 1), new("Book/02.mp3", 10), new("Book/all.zip", 20)
         };
-        Assert.Equal([0, 4], TorrentFileSelection.Select(files));
+        // Audio plus the cover and info file that come with it; the sample is skipped.
+        Assert.Equal([0, 2, 3, 4], TorrentFileSelection.Select(files));
     }
 
     [Fact]
     public void Selection_FallsBackToArchives_AndFailsWhenNothing()
     {
-        Assert.Equal([1], TorrentFileSelection.Select([new("a.nfo", 1), new("book.zip", 9)]));
+        Assert.Equal([0, 1], TorrentFileSelection.Select([new("a.nfo", 1), new("book.zip", 9)]));
         Assert.Throws<TorrentException>(() => TorrentFileSelection.Select([new("movie.mkv", 99)]));
     }
 

@@ -12,7 +12,8 @@ public sealed record AudibleSearchResult(
     string Description,
     string Series,
     string CoverUrl,
-    string Length);
+    string Length,
+    bool? InMembership = null);
 
 public sealed record AudibleCatalogMatch(
     string Title,
@@ -99,10 +100,13 @@ public sealed class AudibleCatalogLookup(HttpClient http)
         {
             try
             {
-                var url = $"https://api.audible.{market}/1.0/catalog/products?num_results=20&products_sort_by=Relevance" +
+                var baseUrl = $"https://api.audible.{market}/1.0/catalog/products?num_results=20&products_sort_by=Relevance" +
                     $"&keywords={Uri.EscapeDataString(query.Trim())}" +
                     "&response_groups=contributors,media,product_desc,series,product_attrs";
-                using var response = await http.GetAsync(url, ct);
+                // "product_plans" says whether a title is included with membership; if Audible refuses it, search without.
+                var response = await http.GetAsync(baseUrl + ",product_plans", ct);
+                if (!response.IsSuccessStatusCode) { response.Dispose(); response = await http.GetAsync(baseUrl, ct); }
+                using var _ = response;
                 if (!response.IsSuccessStatusCode) continue;
                 using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
                 if (!doc.RootElement.TryGetProperty("products", out var products) || products.ValueKind != JsonValueKind.Array) continue;
@@ -123,7 +127,7 @@ public sealed class AudibleCatalogLookup(HttpClient http)
                     if (p.TryGetProperty("runtime_length_min", out var rt) && rt.ValueKind == JsonValueKind.Number && rt.TryGetInt32(out var minutes) && minutes > 0)
                         length = minutes >= 60 ? $"{minutes / 60}h {minutes % 60}m" : $"{minutes}m";
                     results.Add(new AudibleSearchResult(asin, title, Names(p, "authors"), Names(p, "narrators"),
-                        CleanHtml(Str(p, "publisher_summary")), series, cover, length));
+                        CleanHtml(Str(p, "publisher_summary")), series, cover, length, InMembership(p)));
                 }
                 if (results.Count > 0) return results;
             }
@@ -163,6 +167,22 @@ public sealed class AudibleCatalogLookup(HttpClient http)
         if (ordered.Length == 1 || ordered[0].Score - ordered[1].Score >= 0.1 || ordered[0].Score >= 1.0)
             return ordered[0].Match;
         return null;
+    }
+
+    /// <summary>True when the title is included with an Audible membership (Plus catalogue); false when it has to be bought; null when unknown.</summary>
+    private static bool? InMembership(JsonElement p)
+    {
+        if (p.TryGetProperty("is_ayce", out var ayce) && ayce.ValueKind == JsonValueKind.True) return true;
+        if (!p.TryGetProperty("plans", out var plans) || plans.ValueKind != JsonValueKind.Array) return null;
+        foreach (var plan in plans.EnumerateArray())
+        {
+            var name = Str(plan, "plan_name");
+            if (name.Contains("Minerva", StringComparison.OrdinalIgnoreCase) || name.Contains("AYCE", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Plus", StringComparison.OrdinalIgnoreCase) || name.Contains("Radio", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("AccessViaMusic", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     private static string Str(JsonElement e, string name)

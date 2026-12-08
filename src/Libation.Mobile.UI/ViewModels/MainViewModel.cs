@@ -955,6 +955,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(DetailMetadataStatus));
         OnPropertyChanged(nameof(DetailChapterEmptyMessage));
         OnPropertyChanged(nameof(IsBookDetailsVisible));
+        _ = LoadDetailTorrentFilesAsync();
         OnPropertyChanged(nameof(IsDetailProviderBook));
         OnPropertyChanged(nameof(IsDetailLocalBook));
         OnPropertyChanged(nameof(DetailCanPlay));
@@ -2908,7 +2909,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 && !string.IsNullOrWhiteSpace(book.AudioFilePath)
                 // A book that is still being saved belongs to the queue card only, never to both lists.
                 && !_activeQueueIds.Contains(book.Id))
-            .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(book => book.DownloadedUtcTicks)
+            .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         DownloadedBooks.Clear();
         foreach (var book in downloaded) DownloadedBooks.Add(book);
@@ -2941,7 +2943,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         var localBooks = source
             .Where(book => !string.IsNullOrWhiteSpace(book.AudioFilePath))
-            .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
+            // Newest download first; books with no known download time keep the A-Z order after them.
+            .OrderByDescending(book => book.DownloadedUtcTicks)
+            .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         LocalAudioBooks.Clear();
         foreach (var book in localBooks)

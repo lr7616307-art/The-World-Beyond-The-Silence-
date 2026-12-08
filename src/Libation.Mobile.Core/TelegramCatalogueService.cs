@@ -368,10 +368,18 @@ public sealed class TelegramCatalogueService(
         book.NeedsReview ? TelegramCatalogueBuilder.ReviewStatus : TelegramCatalogueBuilder.SourceStatus)
     {
         FileSizeBytes = book.TotalBytes,
+        SourceFileType = FileTypeOf(book),
         Description = book.NeedsReview && book.ReviewReason is not null
             ? $"{book.ReviewReason}\n\n{book.Description}".Trim()
             : book.Description
     };
+
+    private static string FileTypeOf(TelegramBook book)
+    {
+        var types = book.Files.Select(f => Path.GetExtension(f.FileName).TrimStart('.').ToUpperInvariant())
+            .Where(t => t.Length > 0).Distinct().ToList();
+        return types.Count == 1 ? types[0] : types.Count > 1 ? string.Join("/", types.Take(2)) : string.Empty;
+    }
 
     private static string FormatDuration(int seconds)
     {

@@ -17,8 +17,22 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
     public string? CoverPath { get => _coverPath; set { if (_coverPath == value) return; _coverPath = value; Raise(); Raise(nameof(HasNoCover)); } }
     public bool HasNoCover => string.IsNullOrEmpty(_coverPath);
     public bool IsAdded { get => _isAdded; set { if (_isAdded == value) return; _isAdded = value; Raise(); Raise(nameof(CanAdd)); Raise(nameof(AddLabel)); } }
-    public bool CanAdd => !_isAdded;
+    /// <summary>Titles that must be bought (not in the membership catalogue) are shown but cannot be added.</summary>
+    public bool IsAvailable => Result.InMembership != false;
+    public bool CanAdd => !_isAdded && IsAvailable;
     public string AddLabel => _isAdded ? "Added" : "Add";
+    public string AvailabilityNote => Result.InMembership switch
+    {
+        true => "Included with membership",
+        false => "Unavailable · purchase required",
+        _ => "Availability unknown"
+    };
+    public double RowOpacity => IsAvailable ? 1 : 0.5;
+    private bool _isExpanded;
+    public bool IsExpanded { get => _isExpanded; set { if (_isExpanded == value) return; _isExpanded = value; Raise(); } }
+    public string Description => string.IsNullOrWhiteSpace(Result.Description) ? "No description available." : Result.Description;
+    public string SeriesLabel => string.IsNullOrWhiteSpace(Result.Series) ? string.Empty : "Series: " + Result.Series;
+    public bool HasSeries => !string.IsNullOrWhiteSpace(Result.Series);
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Raise([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

@@ -15,15 +15,18 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
     private readonly ILibraryRepository _repository;
     private readonly LocalAudioImportService _audioImportService;
     private readonly AudiobookFileImportService? _fileImportService;
+    private readonly CoverArtImportService? _coverImportService;
 
     public StorageFolderAudioDownloadPublisher(
         Func<IStorageProvider?> storageProviderFactory,
         IDownloadSettingsStore settingsStore,
         ILibraryRepository repository,
         LocalAudioImportService audioImportService,
-        AudiobookFileImportService? fileImportService = null)
+        AudiobookFileImportService? fileImportService = null,
+        CoverArtImportService? coverImportService = null)
     {
         _fileImportService = fileImportService;
+        _coverImportService = coverImportService;
         _storageProviderFactory = storageProviderFactory ?? throw new ArgumentNullException(nameof(storageProviderFactory));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
@@ -47,6 +50,9 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         if (!staging.Exists || staging.Length == 0)
             throw new InvalidDataException("The downloaded audio file is missing or empty.");
 
+        var extrasDirectory = ExtrasDirectoryOf(stagingFilePath);
+        var extrasCover = string.IsNullOrWhiteSpace(book.CoverImagePath) ? await ImportExtrasCoverAsync(book.Id, extrasDirectory, cancellationToken) : null;
+        if (extrasCover is not null) book = book with { CoverImagePath = extrasCover };
         var extension = staging.Extension.ToLowerInvariant();
         if (!LocalAudioImportService.IsSupportedFileName("audio" + extension))
             throw new InvalidDataException("The downloaded file format is not supported by the VØRATH player.");
@@ -63,14 +69,15 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         {
             AudioFilePath = localPath,
             FileSizeBytes = staging.Length,
-            Status = "Downloaded"
+            Status = "Downloaded",
+            DownloadedUtcTicks = DateTime.UtcNow.Ticks
         }, cancellationToken);
 
         DiagnosticLog.Write("register private copy done");
         DiagnosticLog.Phase = "export";
         try
         {
-            var reference = await ExportToSelectedFolderAsync(book, staging, extension, localPath, cancellationToken);
+            var reference = await ExportToSelectedFolderAsync(book, staging, extension, localPath, cancellationToken, extrasDirectory);
             DiagnosticLog.Write("export to folder done");
             if (AudioPath.IsReference(reference))
             {
@@ -79,7 +86,8 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
                 {
                     AudioFilePath = reference,
                     FileSizeBytes = staging.Length,
-                    Status = "Downloaded"
+                    Status = "Downloaded",
+            DownloadedUtcTicks = DateTime.UtcNow.Ticks
                 }, cancellationToken);
                 try { File.Delete(localPath); } catch (Exception) { /* leftover is harmless */ }
                 DiagnosticLog.Write("book now plays from the folder; private copy removed");
@@ -114,6 +122,10 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
             .FirstOrDefault(entry => string.Equals(entry.Id, item.AudiobookId, StringComparison.Ordinal))
             ?? throw new InvalidOperationException("The audiobook is no longer in the local catalogue.");
 
+        var extrasDirectory = ExtrasDirectoryOf(stagingFilePaths[0]);
+        var extrasCover = string.IsNullOrWhiteSpace(book.CoverImagePath) ? await ImportExtrasCoverAsync(book.Id, extrasDirectory, cancellationToken) : null;
+        if (extrasCover is not null) book = book with { CoverImagePath = extrasCover };
+
         // 1. Private copies, then read durations and chapters from them.
         DiagnosticLog.Phase = "register";
         var names = stagingFilePaths.Select(Path.GetFileName).ToList();
@@ -145,7 +157,8 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
             Length = string.IsNullOrWhiteSpace(book.Length) ? imported.Length : book.Length,
             Narrator = string.IsNullOrWhiteSpace(book.Narrator) ? imported.Narrator : book.Narrator,
             CoverImagePath = string.IsNullOrWhiteSpace(book.CoverImagePath) ? imported.CoverImagePath : book.CoverImagePath,
-            Status = "Downloaded"
+            Status = "Downloaded",
+            DownloadedUtcTicks = DateTime.UtcNow.Ticks
         };
         await _repository.UpsertAsync(registered, cancellationToken);
 
@@ -153,7 +166,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         DiagnosticLog.Phase = "export";
         try
         {
-            var references = await ExportTracksToSelectedFolderAsync(registered, privatePaths, names!, cancellationToken);
+            var references = await ExportTracksToSelectedFolderAsync(registered, privatePaths, names!, cancellationToken, extrasDirectory);
             var moved = registered.Tracks
                 .Select((track, i) => track with { Path = references[i] }).ToList();
             await _repository.UpsertAsync(registered with { AudioFilePath = references[0], Tracks = moved }, cancellationToken);
@@ -176,9 +189,80 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         }
     }
 
+    private static string? ExtrasDirectoryOf(string stagingFilePath)
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(stagingFilePath);
+            var extras = directory is null ? null : Path.Combine(directory, "extras");
+            return extras is not null && Directory.Exists(extras) && Directory.EnumerateFiles(extras, "*", SearchOption.AllDirectories).Any() ? extras : null;
+        }
+        catch (IOException) { return null; }
+    }
+
+    /// <summary>The picture that came with the book (cover, folder, front…), or the biggest image, saved as the card's cover.</summary>
+    private async Task<string?> ImportExtrasCoverAsync(string bookId, string? extrasDirectory, CancellationToken cancellationToken)
+    {
+        if (extrasDirectory is null || _coverImportService is null) return null;
+        try
+        {
+            var images = Directory.EnumerateFiles(extrasDirectory, "*", SearchOption.AllDirectories)
+                .Where(f => new[] { ".jpg", ".jpeg", ".png", ".webp" }.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
+                .Select(f => new FileInfo(f)).Where(f => f.Length > 0).ToList();
+            if (images.Count == 0) return null;
+            string[] hints = ["cover", "folder", "front", "poster", "album", "art"];
+            var best = images.OrderByDescending(f => hints.Any(h => f.Name.Contains(h, StringComparison.OrdinalIgnoreCase)) ? 1 : 0)
+                .ThenByDescending(f => f.Length).First();
+            await using var stream = best.OpenRead();
+            return await _coverImportService.ImportAsync(bookId, best.Name, stream, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            DiagnosticLog.Write("cover from extras failed: " + ex.GetType().Name);
+            return null;
+        }
+    }
+
+    /// <summary>Copies the covers, info files and everything else that came with the book next to it, then clears them from staging.</summary>
+    private static async Task CopyExtrasAsync(IStorageFolder destination, string extrasDirectory, string? subfolder, CancellationToken cancellationToken)
+    {
+        IStorageFolder? created = null;
+        try
+        {
+            var target = destination;
+            if (subfolder is not null)
+            {
+                created = await destination.GetFolderAsync(subfolder) ?? await destination.CreateFolderAsync(subfolder);
+                if (created is not null) target = created;
+            }
+            foreach (var path in Directory.EnumerateFiles(extrasDirectory, "*", SearchOption.AllDirectories))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var name = Path.GetFileName(path);
+                    var file = await target.CreateFileAsync($"{SafeSegment(Path.GetFileNameWithoutExtension(name))}{Path.GetExtension(name)}");
+                    if (file is null) continue;
+                    using (file)
+                    {
+                        await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
+                        await using var output = await file.OpenWriteAsync();
+                        await input.CopyToAsync(output, 64 * 1024, cancellationToken);
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    DiagnosticLog.Write("extra file copy failed: " + ex.GetType().Name);
+                }
+            }
+            try { Directory.Delete(extrasDirectory, true); } catch (IOException) { }
+        }
+        finally { created?.Dispose(); }
+    }
+
     private async Task<IReadOnlyList<string>> ExportTracksToSelectedFolderAsync(
         Audiobook book, IReadOnlyList<string> privatePaths, IReadOnlyList<string> fileNames,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? extrasDirectory = null)
     {
         var settings = (await _settingsStore.GetAsync(cancellationToken)).Normalize();
         if (!settings.HasSelectedDirectory)
@@ -221,6 +305,8 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
                 await output.FlushAsync(cancellationToken);
                 references.Add(file.Path.AbsoluteUri);
             }
+            if (extrasDirectory is not null)
+                await CopyExtrasAsync(destination, extrasDirectory, null, cancellationToken);
             ok = true;
             return references;
         }
@@ -235,7 +321,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
 
     private async Task<string?> ExportToSelectedFolderAsync(
         Audiobook book, FileInfo staging, string extension, string stagingFilePath,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? extrasDirectory = null)
     {
         var settings = (await _settingsStore.GetAsync(cancellationToken)).Normalize();
         if (!settings.HasSelectedDirectory)
@@ -291,7 +377,9 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
                 throw;
             }
 
-            if (settings.SaveCoverImage)
+            if (extrasDirectory is not null)
+                await CopyExtrasAsync(destination, extrasDirectory, SafeSegment(book.Title), cancellationToken);
+            else if (settings.SaveCoverImage)
                 await TryWriteCoverFileAsync(destination, book, fileName, settings.FolderOrganization, cancellationToken);
 
             published = true;

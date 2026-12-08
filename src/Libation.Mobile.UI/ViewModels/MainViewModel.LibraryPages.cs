@@ -72,6 +72,33 @@ public sealed partial class MainViewModel
         catch (Exception ex) when (ex is not OperationCanceledException) { TelegramScanStatus = "Could not clear the previous account: " + ex.Message; }
     }
 
+    // ---- Torrent: files inside the torrent, shown in the details page instead of chapters ----
+
+    public ObservableCollection<TorrentFileRow> DetailTorrentFiles { get; } = [];
+    public bool IsDetailTorrentBook => _detailBook?.Source == AudiobookSource.Torrent;
+    public bool IsDetailNotTorrentBook => !IsDetailTorrentBook;
+    public bool HasNoDetailTorrentFiles => DetailTorrentFiles.Count == 0;
+
+    private async Task LoadDetailTorrentFilesAsync()
+    {
+        DetailTorrentFiles.Clear();
+        OnPropertyChanged(nameof(IsDetailTorrentBook));
+        OnPropertyChanged(nameof(IsDetailNotTorrentBook));
+        if (_detailBook is not { Source: AudiobookSource.Torrent } book || _torrentLibrary is null)
+        {
+            OnPropertyChanged(nameof(HasNoDetailTorrentFiles));
+            return;
+        }
+        try
+        {
+            var files = await _torrentLibrary.GetFilesAsync(book.Id);
+            if (_detailBook?.Id != book.Id) return;
+            foreach (var f in files.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase)) DetailTorrentFiles.Add(new TorrentFileRow(f));
+        }
+        catch (Exception) { }
+        OnPropertyChanged(nameof(HasNoDetailTorrentFiles));
+    }
+
     // ---- Telegram channel and group list (search) ------------------------------------------------------------
 
     public ObservableCollection<TelegramChatItem> VisibleTelegramChats { get; } = [];
