@@ -606,7 +606,7 @@
             </Grid>
             <Border CornerRadius="20" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="10">
-                <Image Width="210" Height="210" HorizontalAlignment="Center" Source="{Binding SelectedAudiobookBayBook.CoverImageUrl, Converter={StaticResource CoverImageConverter}}" Stretch="Uniform"/>
+                <Image Width="210" Height="210" HorizontalAlignment="Center" Source="{Binding SelectedAudiobookBayBook.CoverPath, Converter={StaticResource CoverImageConverter}}" Stretch="Uniform"/>
                 <TextBlock Text="{Binding SelectedAudiobookBayBook.Title}" FontSize="23" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center"/>
                 <TextBlock Text="{Binding SelectedAudiobookBayBook.Author}" FontSize="16" Foreground="#C4B5FD" TextAlignment="Center"/>
                 <TextBlock Text="{Binding SelectedAudiobookBayBook.FileSizeLabel}" FontSize="13" TextAlignment="Center"/>
@@ -649,7 +649,7 @@
                   <Border CornerRadius="16" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
                     <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="10">
                       <Border Grid.Column="0" Width="64" Height="84" CornerRadius="8" ClipToBounds="True" Background="#292238">
-                        <Image Source="{Binding CoverImageUrl, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
+                        <Image Source="{Binding CoverPath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
                       </Border>
                       <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" TextWrapping="Wrap"/>
