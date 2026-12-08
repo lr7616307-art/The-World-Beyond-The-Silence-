@@ -819,6 +819,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private readonly ITelegramAccountService? _telegramAccount;
     private TelegramAccountState _telegramState = new(TelegramLoginStep.NotConfigured);
     private bool _telegramBusy;
+    private bool? _telegramConnectionOnline;
+    private string _telegramConnectionStatus = "Not checked";
     private string _telegramPhoneInput = string.Empty;
     private string _telegramCodeInput = string.Empty;
     private string _telegramPasswordInput = string.Empty;
@@ -831,6 +833,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool IsTelegramSignedIn => TelegramStep == TelegramLoginStep.SignedIn;
     public bool ShowConnectTelegramButton => !IsTelegramSignedIn;
     public bool TelegramControlsEnabled => !_telegramBusy;
+    public bool IsTelegramConnectionOnline => _telegramConnectionOnline == true;
+    public string TelegramConnectionStatus => _telegramConnectionStatus;
     public bool HasTelegramMessage => !string.IsNullOrWhiteSpace(_telegramState.Message);
     public string TelegramMessage => _telegramState.Message ?? string.Empty;
     public string TelegramPhoneInput { get => _telegramPhoneInput; set { if (_telegramPhoneInput == value) return; _telegramPhoneInput = value; OnPropertyChanged(); } }
@@ -870,6 +874,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void ApplyTelegramState(TelegramAccountState state)
     {
         _telegramState = state;
+        if (state.Step != TelegramLoginStep.SignedIn)
+        {
+            _telegramConnectionOnline = false;
+            _telegramConnectionStatus = state.Step == TelegramLoginStep.NotConfigured ? "Not configured" : "Disconnected";
+        }
         if (state.AccountChanged) _ = ForgetPreviousTelegramAccountAsync();
         if (state.Step != TelegramLoginStep.AwaitingCode) TelegramCodeInput = string.Empty;
         if (state.Step != TelegramLoginStep.AwaitingPassword) TelegramPasswordInput = string.Empty;
@@ -877,6 +886,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         foreach (var name in new[]
         {
             nameof(TelegramStep), nameof(IsTelegramNotConfigured), nameof(IsTelegramSignedOut), nameof(IsTelegramAwaitingCode),
+            nameof(IsTelegramConnectionOnline), nameof(TelegramConnectionStatus),
             nameof(IsTelegramAwaitingPassword), nameof(IsTelegramSignedIn), nameof(ShowConnectTelegramButton),
             nameof(HasTelegramMessage), nameof(TelegramMessage), nameof(TelegramAccountStatus), nameof(TelegramLibraryEmptyMessage),
             nameof(CanChooseTelegramChats), nameof(CanScanTelegram), nameof(CanSyncActiveSource),
@@ -1013,6 +1023,25 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     private async Task<SourceSyncOutcome> ScanTelegramCoreAsync(CancellationToken cancellationToken)
     {
+        if (_telegramAccount is not null && IsTelegramSignedIn)
+        {
+            _telegramConnectionStatus = "Reconnecting to Telegram…";
+            OnPropertyChanged(nameof(TelegramConnectionStatus));
+            try
+            {
+                _telegramConnectionOnline = await _telegramAccount.CheckConnectionAsync(cancellationToken);
+                _telegramConnectionStatus = _telegramConnectionOnline == true ? "Connected" : "Connection unavailable — tap Sync to retry";
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { _telegramConnectionOnline = false; _telegramConnectionStatus = "Connection unavailable — tap Sync to retry"; }
+            OnPropertyChanged(nameof(IsTelegramConnectionOnline));
+            OnPropertyChanged(nameof(TelegramConnectionStatus));
+            if (_telegramConnectionOnline != true)
+            {
+                TelegramScanStatus = _telegramConnectionStatus;
+                return new SourceSyncOutcome(false, TelegramScanStatus);
+            }
+        }
         if (_telegramCatalogue is not null && CanChooseTelegramChats && _telegramSelectedCount == 0 && !_isTelegramScanning)
         {
             // Nothing chosen yet: Sync opens the channel and group page instead of doing nothing.
