@@ -115,12 +115,33 @@ public sealed partial class MainViewModel
     {
         var parent = _podcastParent;
         var id = AudiobookIds.ForAudible(row.Episode.Asin);
+        var parentAsin = parent is null ? string.Empty : parent.Id[(parent.Id.IndexOf(':') + 1)..];
         var existing = _allBooks.FirstOrDefault(b => b.Id == id);
-        if (existing is not null) return existing;
+        if (existing is not null)
+        {
+            // An episode can already exist as a generic Audible catalogue item.
+            // Promote it to an episode card so sync keeps it and the UI treats it correctly.
+            var episodeCard = existing with
+            {
+                ParentAsin = parentAsin,
+                ContentKind = "Episode",
+                Series = string.IsNullOrWhiteSpace(existing.Series) ? parent?.Title ?? string.Empty : existing.Series,
+                CoverImagePath = string.IsNullOrWhiteSpace(existing.CoverImagePath) ? parent?.CoverImagePath : existing.CoverImagePath,
+                CoverImageUrl = string.IsNullOrWhiteSpace(existing.CoverImageUrl) ? parent?.CoverImageUrl ?? string.Empty : existing.CoverImageUrl
+            };
+            if (episodeCard != existing)
+            {
+                await _repository.UpsertAsync(episodeCard);
+                await ReloadAsync();
+                return _allBooks.FirstOrDefault(b => b.Id == id) ?? episodeCard;
+            }
+            return existing;
+        }
+
         var card = new Audiobook(id, row.Title, parent?.Author ?? string.Empty, parent?.Narrator ?? string.Empty,
             row.Episode.Length, "Podcast episode")
         {
-            ParentAsin = parent is null ? string.Empty : parent.Id[(parent.Id.IndexOf(':') + 1)..],
+            ParentAsin = parentAsin,
             ContentKind = "Episode",
             CoverImagePath = parent?.CoverImagePath,
             CoverImageUrl = parent?.CoverImageUrl ?? string.Empty,
