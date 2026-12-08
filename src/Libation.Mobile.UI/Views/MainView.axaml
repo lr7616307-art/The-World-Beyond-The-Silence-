@@ -612,14 +612,28 @@
                 <TextBlock Text="{Binding SelectedAudiobookBayBook.FileSizeLabel}" FontSize="13" TextAlignment="Center"/>
                 <TextBlock Text="{Binding SelectedAudiobookBayBook.Format}" FontSize="12" TextAlignment="Center" Opacity="0.75"/>
                 <TextBlock Text="{Binding SelectedAudiobookBayBook.Bitrate}" FontSize="12" TextAlignment="Center" Opacity="0.75"/>
-                <TextBlock Text="{Binding SelectedAudiobookBayBook.Category}" FontSize="12" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding SelectedAudiobookBayBook.Language}" FontSize="12"/>
-                <TextBlock Text="{Binding SelectedAudiobookBayBook.Uploader}" FontSize="12"/>
-                <TextBlock Text="{Binding SelectedAudiobookBayBook.Posted}" FontSize="12"/>
+                <StackPanel Spacing="5" IsVisible="{Binding !IsAudiobookBayEditMode}">
+                  <TextBlock Text="{Binding SelectedAudiobookBayBook.Category}" FontSize="12" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding SelectedAudiobookBayBook.Language}" FontSize="12"/>
+                  <TextBlock Text="{Binding SelectedAudiobookBayBook.Uploader}" FontSize="12"/>
+                  <TextBlock Text="{Binding SelectedAudiobookBayBook.Posted}" FontSize="12"/>
+                </StackPanel>
+                <Button Content="Edit information" Padding="12,9" HorizontalAlignment="Stretch"
+                        IsVisible="{Binding !IsAudiobookBayEditMode}" Click="AudiobookBayDetailEditClicked"/>
+                <StackPanel Spacing="8" IsVisible="{Binding IsAudiobookBayEditMode}">
+                  <TextBox PlaceholderText="Title" Text="{Binding AudiobookBayEditedTitle}"/>
+                  <TextBox PlaceholderText="Author" Text="{Binding AudiobookBayEditedAuthor}"/>
+                  <TextBox PlaceholderText="Description" Text="{Binding AudiobookBayEditedDescription}" AcceptsReturn="True" MinHeight="120"/>
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                    <Button Grid.Column="0" Content="Save details" Padding="12,9" Click="AudiobookBayDetailSaveEditClicked"/>
+                    <Button Grid.Column="1" Content="Cancel" Padding="12,9" Click="AudiobookBayDetailCancelEditClicked"/>
+                  </Grid>
+                </StackPanel>
                 <Button Content="Add to Audiobook Bay library" Padding="14,12" HorizontalAlignment="Stretch"
-                        Click="AudiobookBayDetailAddClicked"/>
+                        IsEnabled="{Binding HasSelectedAudiobookBayBook}" Click="AudiobookBayDetailAddClicked"/>
                 <Button Content="Add &amp; Download" Padding="14,12" HorizontalAlignment="Stretch"
-                        Click="AudiobookBayDetailDownloadClicked"/>
+                        IsEnabled="{Binding HasSelectedAudiobookBayBook}" Click="AudiobookBayDetailDownloadClicked"/>
+                <TextBlock Text="{Binding TorrentStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap" IsVisible="{Binding HasTorrentStatus}"/>
               </StackPanel>
             </Border>
             <Border CornerRadius="18" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
