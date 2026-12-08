@@ -399,9 +399,26 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
     public async Task<IReadOnlyList<AudiobookBayBook>> SearchAsync(string query, CancellationToken cancellationToken = default)
     {
-        // Empty query browses the newest releases. Real searches use the site's
-        // paged endpoint and quote each word; the bare "?s=query" route can silently
-        // return latest uploads instead of honoring the requested search.
+        // Preserve the legacy all-results contract for callers that need a complete list.
+        // The UI uses SearchPageAsync so it can render the first page immediately.
+        var all = new List<AudiobookBayBook>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var page = 1;
+        while (page <= 20)
+        {
+            var result = await SearchPageAsync(query, page, cancellationToken);
+            foreach (var book in result.Books)
+                if (seen.Add(book.DetailsUrl)) all.Add(book);
+            if (result.NextPageNumber is not int next || next <= page) break;
+            page = next;
+        }
+        return all;
+    }
+
+    public async Task<AudiobookBaySearchPage> SearchPageAsync(
+        string query, int pageNumber, CancellationToken cancellationToken = default)
+    {
+        if (pageNumber < 1 || pageNumber > 100) throw new ArgumentOutOfRangeException(nameof(pageNumber));
         var normalizedQuery = (query ?? string.Empty).Trim();
         var state = await GetStateAsync(cancellationToken);
         if (!state.IsConnected) throw new InvalidOperationException("Connect your Audiobook Bay account before searching.");
@@ -409,27 +426,45 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
         try
         {
             ThrowIfDisposed();
-            string relativePath;
-            if (normalizedQuery.Length == 0)
-            {
-                relativePath = "page/1/";
-            }
-            else
-            {
-                var quotedTerms = string.Join(" ", normalizedQuery
-                    .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(term => "\"" + term.Replace("\"", string.Empty) + "\""));
-                relativePath = "page/1/?s=" + Uri.EscapeDataString(quotedTerms) + "&cat=undefined%2Cundefined";
-            }
-
-            var uri = new Uri(SiteRoot, relativePath);
-            using var response = await _client.GetAsync(uri, HttpCompletionOption.ResponseContentRead, cancellationToken);
+            var relativePath = normalizedQuery.Length == 0
+                ? $"page/{pageNumber}/"
+                : "page/" + pageNumber + "/?s=" + Uri.EscapeDataString(string.Join(" ",
+                    normalizedQuery.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(term => "\"" + term.Replace("\"", string.Empty) + "\"")))
+                    + "&cat=undefined%2Cundefined";
+            using var response = await _client.GetAsync(new Uri(SiteRoot, relativePath),
+                HttpCompletionOption.ResponseContentRead, cancellationToken);
             response.EnsureSuccessStatusCode();
             var html = await response.Content.ReadAsStringAsync(cancellationToken);
             if (LooksLikeBotChallenge(html)) throw new HttpRequestException("Audiobook Bay requires a browser security check.");
-            return ParseSearchResults(html, normalizedQuery);
+            var books = ParseSearchResults(html, normalizedQuery);
+            var next = FindNextPage(html, pageNumber);
+            return new AudiobookBaySearchPage(books, pageNumber, next);
         }
         finally { _gate.Release(); }
+    }
+
+    private static int? FindNextPage(string html, int currentPage)
+    {
+        var pages = new HashSet<int>();
+        foreach (Match match in Regex.Matches(html,
+            @"(?:href|data-page)\\s*=\\s*['\""]?[^'\"">]*?(?:/page/|[?&]paged=)(?<page>\\d+)",
+            RegexOptions.IgnoreCase))
+            if (int.TryParse(match.Groups["page"].Value, out var page) && page > currentPage && page <= 100)
+                pages.Add(page);
+        var nextLink = Regex.Match(html,
+            @"<a\\b(?<attrs>[^>]*)>(?<body>[\\s\\S]*?)</a\\s*>",
+            RegexOptions.IgnoreCase);
+        foreach (Match link in Regex.Matches(html, @"<a\\b(?<attrs>[^>]*)>(?<body>[\\s\\S]*?)</a\\s*>", RegexOptions.IgnoreCase))
+        {
+            var label = HtmlToText(link.Groups["body"].Value);
+            var href = ReadAttribute(link.Groups["attrs"].Value, "href") ?? string.Empty;
+            if (!Regex.IsMatch(label, @"^(?:next|›|»|→)$", RegexOptions.IgnoreCase)) continue;
+            var match = Regex.Match(WebUtility.HtmlDecode(href), @"(?:/page/|[?&]paged=)(\\d+)", RegexOptions.IgnoreCase);
+            if (match.Success && int.TryParse(match.Groups[1].Value, out var next) && next > currentPage && next <= 100)
+                return next;
+        }
+        return pages.Count == 0 ? null : pages.Min();
     }
 
     public async Task<AudiobookBayBook> GetDetailsAsync(AudiobookBayBook book, CancellationToken cancellationToken = default)
