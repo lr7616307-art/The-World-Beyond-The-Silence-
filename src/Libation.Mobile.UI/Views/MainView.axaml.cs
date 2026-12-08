@@ -1704,6 +1704,9 @@ public partial class MainView : UserControl
     private void LibrarySourceAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(0);
     private void LibrarySourceTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(1);
     private void LibrarySourceTorrentClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(2);
+    private async void AudiobookBayConnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConnectAudiobookBayAsync();
+    private void AudiobookBayDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.DisconnectAudiobookBay();
+    private async void AudiobookBaySearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SearchAudiobookBayAsync();
     private async void AddTorrentMagnetClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTorrentMagnetAsync();
 
     private async void AddTorrentFileClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

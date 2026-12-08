@@ -43,7 +43,7 @@ public sealed partial class MainViewModel
             _libraryPage = LibraryPage.TelegramManage;
             _ = OpenTelegramChatPickerAsync();
         }
-        else if (CanUseTorrents) _libraryPage = LibraryPage.TorrentAdd;
+        else if (IsAudiobookBaySourceSelected && CanUseTorrents) _libraryPage = LibraryPage.TorrentAdd;
         RaiseNavigationState();
     }
 

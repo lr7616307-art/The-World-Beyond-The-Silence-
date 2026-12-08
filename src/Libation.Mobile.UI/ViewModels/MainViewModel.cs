@@ -368,16 +368,36 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<Audiobook> TelegramBooks { get; } = [];
     public bool IsAudibleSourceSelected => _librarySourceIndex == 0;
     public bool IsTelegramSourceSelected => _librarySourceIndex == 1;
-    public bool IsTorrentSourceSelected => _librarySourceIndex == 2;
+    public bool IsAudiobookBaySourceSelected => _librarySourceIndex == 2;
+    // Compatibility alias: existing torrent lists, queues and transfer engine keep working.
+    public bool IsTorrentSourceSelected => IsAudiobookBaySourceSelected;
 
     // ---- Torrent tab (magnet link / .torrent file) ----
     private readonly ITorrentLibrary? _torrentLibrary;
     private string _torrentSearchText = string.Empty;
+    private string _audiobookBaySearchText = string.Empty;
+    private string _audiobookBayUsername = string.Empty;
+    private string _audiobookBayPassword = string.Empty;
+    private bool _audiobookBayConnected;
+    private bool _audiobookBayBusy;
+    private string _audiobookBayAccountStatus = "Not connected";
+    private string _audiobookBaySearchStatus = string.Empty;
     private string _torrentMagnetInput = string.Empty;
     private string _torrentStatus = string.Empty;
     private bool _torrentBusy;
     public ObservableCollection<Audiobook> TorrentBooks { get; } = [];
     public bool CanUseTorrents => _torrentLibrary is not null;
+    public string AudiobookBayUsername { get => _audiobookBayUsername; set { if (_audiobookBayUsername == value) return; _audiobookBayUsername = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanConnectAudiobookBay)); } }
+    public string AudiobookBayPassword { get => _audiobookBayPassword; set { if (_audiobookBayPassword == value) return; _audiobookBayPassword = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanConnectAudiobookBay)); } }
+    public bool IsAudiobookBayConnected => _audiobookBayConnected;
+    public bool IsAudiobookBayNotConnected => !_audiobookBayConnected;
+    public bool CanConnectAudiobookBay => !_audiobookBayBusy && !string.IsNullOrWhiteSpace(_audiobookBayUsername) && !string.IsNullOrWhiteSpace(_audiobookBayPassword);
+    public bool AudiobookBayControlsEnabled => !_audiobookBayBusy;
+    public string AudiobookBayAccountStatus => _audiobookBayAccountStatus;
+    public string AudiobookBaySearchStatus => _audiobookBaySearchStatus;
+    public bool HasAudiobookBaySearchStatus => !string.IsNullOrWhiteSpace(_audiobookBaySearchStatus);
+    public string AudiobookBaySearchText { get => _audiobookBaySearchText; set { if (_audiobookBaySearchText == value) return; _audiobookBaySearchText = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanSearchAudiobookBay)); } }
+    public bool CanSearchAudiobookBay => _audiobookBayConnected && !_audiobookBayBusy && _audiobookBaySearchText.Trim().Length >= 2;
     public bool HasNoTorrentBooks => TorrentBooks.Count == 0;
     public bool CanAddTorrentMagnet => _torrentLibrary is not null && !_torrentBusy && !string.IsNullOrWhiteSpace(_torrentMagnetInput);
     public bool CanAddTorrentFile => _torrentLibrary is not null && !_torrentBusy;
@@ -398,6 +418,33 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         OnPropertyChanged(nameof(CanAddTorrentMagnet));
         OnPropertyChanged(nameof(CanAddTorrentFile));
+    }
+
+    /// <summary>Audiobook Bay sign-in is separate from Audible and Telegram.</summary>
+    public async Task ConnectAudiobookBayAsync(CancellationToken cancellationToken = default)
+    {
+        if (!CanConnectAudiobookBay) return;
+        _audiobookBayBusy = true;
+        OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(CanConnectAudiobookBay));
+        try { _audiobookBayAccountStatus = "Audiobook Bay authentication adapter is not connected in this build."; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _audiobookBayAccountStatus = "Sign-in failed: " + ex.Message; }
+        finally { _audiobookBayBusy = false; OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(CanConnectAudiobookBay)); OnPropertyChanged(nameof(AudiobookBayAccountStatus)); }
+    }
+
+    public void DisconnectAudiobookBay()
+    {
+        _audiobookBayConnected = false; _audiobookBayPassword = string.Empty; _audiobookBayAccountStatus = "Not connected";
+        OnPropertyChanged(nameof(IsAudiobookBayConnected)); OnPropertyChanged(nameof(IsAudiobookBayNotConnected)); OnPropertyChanged(nameof(AudiobookBayAccountStatus));
+    }
+
+    public async Task SearchAudiobookBayAsync(CancellationToken cancellationToken = default)
+    {
+        if (!CanSearchAudiobookBay) return;
+        _audiobookBayBusy = true; _audiobookBaySearchStatus = "Searching Audiobook Bay…";
+        OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(CanSearchAudiobookBay)); OnPropertyChanged(nameof(AudiobookBaySearchStatus));
+        try { _audiobookBaySearchStatus = "Audiobook Bay search adapter is not connected in this build."; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _audiobookBaySearchStatus = "Search failed: " + ex.Message; }
+        finally { _audiobookBayBusy = false; OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(CanSearchAudiobookBay)); OnPropertyChanged(nameof(AudiobookBaySearchStatus)); }
     }
 
     public async Task AddTorrentMagnetAsync(CancellationToken cancellationToken = default)
@@ -759,14 +806,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// <summary>Search text of whichever source tab is showing; each tab keeps its own text.</summary>
     public string ActiveLibrarySearchText
     {
-        get => IsTorrentSourceSelected ? _torrentSearchText : IsTelegramSourceSelected ? _telegramSearchText : AudibleSearchText;
+        get => IsAudiobookBaySourceSelected ? _audiobookBaySearchText : IsTelegramSourceSelected ? _telegramSearchText : AudibleSearchText;
         set
         {
-            if (IsTorrentSourceSelected)
+            if (IsAudiobookBaySourceSelected)
             {
-                if (_torrentSearchText == value) return;
-                _torrentSearchText = value;
-                RefreshTorrentBooks(_allBooks);
+                if (_audiobookBaySearchText == value) return;
+                _audiobookBaySearchText = value;
+                OnPropertyChanged(nameof(CanSearchAudiobookBay));
             }
             else if (IsTelegramSourceSelected)
             {
@@ -786,6 +833,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _librarySourceIndex = index;
         OnPropertyChanged(nameof(IsAudibleSourceSelected));
         OnPropertyChanged(nameof(IsTelegramSourceSelected));
+        OnPropertyChanged(nameof(IsAudiobookBaySourceSelected));
         OnPropertyChanged(nameof(IsTorrentSourceSelected));
         OnPropertyChanged(nameof(CanSyncActiveSource));
         OnPropertyChanged(nameof(ActiveLibrarySearchText));

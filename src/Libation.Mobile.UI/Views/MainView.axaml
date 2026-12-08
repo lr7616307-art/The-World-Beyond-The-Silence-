@@ -428,7 +428,7 @@
               <Button Grid.Column="2" Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" MinHeight="0"
                       HorizontalContentAlignment="Center" Padding="0,4" Click="LibrarySourceTorrentClicked">
                 <StackPanel Spacing="3">
-                  <TextBlock Text="Torrent" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  <TextBlock Text="Audiobook Bay" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                   <Border Height="2" Background="#B9A5E8" IsVisible="{Binding IsTorrentSourceSelected}"/>
                 </StackPanel>
               </Button>
@@ -457,7 +457,9 @@
               <ItemsControl ItemsSource="{Binding TelegramBooks}" ItemTemplate="{StaticResource LibraryBookCard}"/>
             </StackPanel>
 
-            <StackPanel IsVisible="{Binding IsTorrentSourceSelected}" Spacing="8">
+            <StackPanel IsVisible="{Binding IsAudiobookBaySourceSelected}" Spacing="8">
+              <TextBlock Text="{Binding AudiobookBayAccountStatus}" FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+              <TextBlock Text="Connect Audiobook Bay in Account, then use ⋮ to search for titles." IsVisible="{Binding IsAudiobookBayNotConnected}" FontSize="13" Opacity="0.7" TextWrapping="Wrap"/>
               <TextBlock Text="{Binding TorrentStatus}" IsVisible="{Binding HasTorrentStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
               <TextBlock Text="{Binding TorrentLibraryEmptyMessage}" IsVisible="{Binding HasNoTorrentBooks}"
                          FontSize="14" Opacity="0.75" TextWrapping="Wrap" Margin="0,12"/>
@@ -600,8 +602,13 @@
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="LibraryPageBackClicked">
                 <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#B9A5E8" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Button>
-              <TextBlock Grid.Column="1" Text="Add torrents" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Grid.Column="1" Text="Add audiobook" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </Grid>
+            <TextBox PlaceholderText="Search Audiobook Bay" Text="{Binding AudiobookBaySearchText, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding IsAudiobookBayConnected}"/>
+            <Button Content="Search" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding CanSearchAudiobookBay}" Click="AudiobookBaySearchClicked"/>
+            <TextBlock Text="{Binding AudiobookBaySearchStatus}" IsVisible="{Binding HasAudiobookBaySearchStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
+            <Border Height="1" Background="#40324F" Margin="0,8"/>
+            <TextBlock Text="Add torrent manually" FontSize="16" FontWeight="SemiBold"/>
             <TextBox PlaceholderText="Paste a magnet link" Text="{Binding TorrentMagnetInput}" AcceptsReturn="False"/>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
               <Button Grid.Column="0" Content="Add magnet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -610,7 +617,7 @@
                       Padding="14,10" IsEnabled="{Binding CanAddTorrentFile}" Click="AddTorrentFileClicked"/>
             </Grid>
             <TextBlock Text="{Binding TorrentStatus}" IsVisible="{Binding HasTorrentStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
-            <TextBlock Text="Added torrents appear in Library › Torrent. Nothing is fetched until you tap download on a card, and the app stops sharing as soon as the download finishes. Only add torrents you have the right to download."
+            <TextBlock Text="Added torrents appear in Library › Audiobook Bay. Nothing is fetched until you tap download on a card, and the app stops sharing as soon as the download finishes. Only add torrents you have the right to download."
                        FontSize="11" Opacity="0.6" TextWrapping="Wrap"/>
           </StackPanel>
 
@@ -704,6 +711,18 @@
                            FontSize="12" Foreground="#B9A5E8" TextWrapping="Wrap"/>
                 <TextBlock Text="Telegram is independent of your Audible account. You can connect or disconnect either one on its own."
                            FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
+            <Border x:Name="AudiobookBayAccountCard" CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+              <StackPanel Spacing="8">
+                <TextBlock Text="Audiobook Bay" FontSize="18" FontWeight="Bold"/>
+                <TextBlock Text="{Binding AudiobookBayAccountStatus}" FontSize="13" Foreground="#C4B5FD" TextWrapping="Wrap"/>
+                <StackPanel Spacing="8" IsVisible="{Binding IsAudiobookBayNotConnected}">
+                  <TextBox PlaceholderText="Username" Text="{Binding AudiobookBayUsername}"/>
+                  <TextBox PlaceholderText="Password" Text="{Binding AudiobookBayPassword}" PasswordChar="●"/>
+                  <Button Content="Connect Audiobook Bay" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding CanConnectAudiobookBay}" Click="AudiobookBayConnectClicked"/>
+                </StackPanel>
+                <Button Content="Disconnect Audiobook Bay" HorizontalAlignment="Stretch" IsVisible="{Binding IsAudiobookBayConnected}" Click="AudiobookBayDisconnectClicked"/>
               </StackPanel>
             </Border>
           </StackPanel>
