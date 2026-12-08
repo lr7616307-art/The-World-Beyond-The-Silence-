@@ -109,8 +109,11 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 values.Add(new KeyValuePair<string, string>(field.Name, value));
             }
 
-            var action = Uri.TryCreate(LoginUri, form.Action, out var target) ? target : LoginUri;
-            using var request = new HttpRequestMessage(HttpMethod.Post, target ?? action)
+            var parsedAction = Uri.TryCreate(LoginUri, form.Action, out var target) ? target : LoginUri;
+            // Some legacy page versions publish an http:// form action despite being
+            // served over HTTPS. Upgrade it before the credentials leave the device.
+            var action = RequireHttpsAudiobookBayUri(parsedAction);
+            using var request = new HttpRequestMessage(HttpMethod.Post, action)
             {
                 Content = new FormUrlEncodedContent(values)
             };
@@ -179,17 +182,123 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
     private static HttpClient CreateClient(CookieContainer cookies)
     {
-        var handler = new HttpClientHandler
+        // Audiobook Bay has legacy form actions/redirects that can use http:// even
+        // when the login page itself was opened over HTTPS. Never let Android fall
+        // back to cleartext, especially while credentials are being submitted.
+        var transport = new HttpClientHandler
         {
             CookieContainer = cookies,
             UseCookies = true,
-            AllowAutoRedirect = true,
+            AllowAutoRedirect = false,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli
         };
-        var client = new HttpClient(handler, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(25) };
+        var client = new HttpClient(new HttpsOnlyRedirectHandler(transport), disposeHandler: true)
+        {
+            Timeout = TimeSpan.FromSeconds(25)
+        };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
         return client;
+    }
+
+    private static bool IsAudiobookBayHost(string host)
+        => host.Equals("audiobookbay.lu", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".audiobookbay.lu", StringComparison.OrdinalIgnoreCase);
+
+    private static Uri RequireHttpsAudiobookBayUri(Uri uri)
+    {
+        if (!IsAudiobookBayHost(uri.Host))
+            throw new HttpRequestException("Audiobook Bay returned a login URL outside audiobookbay.lu. The request was blocked for safety.");
+
+        if (uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            return uri;
+
+        if (uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+            return new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri;
+
+        throw new HttpRequestException("Audiobook Bay returned an unsupported login URL scheme.");
+    }
+
+    /// <summary>
+    /// Follows only Audiobook Bay redirects and upgrades legacy HTTP locations to HTTPS.
+    /// This prevents Android cleartext-policy failures and ensures passwords/cookies are
+    /// never sent over an unencrypted redirect.
+    /// </summary>
+    private sealed class HttpsOnlyRedirectHandler : DelegatingHandler
+    {
+        public HttpsOnlyRedirectHandler(HttpMessageHandler innerHandler) : base(innerHandler) { }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri is null)
+                throw new HttpRequestException("Audiobook Bay request has no URL.");
+
+            var currentUri = RequireHttpsAudiobookBayUri(request.RequestUri);
+            var method = request.Method;
+            var body = request.Content is null
+                ? null
+                : await request.Content.ReadAsByteArrayAsync(cancellationToken);
+            var requestHeaders = request.Headers
+                .ToDictionary(header => header.Key, header => header.Value.ToArray(), StringComparer.OrdinalIgnoreCase);
+            var contentHeaders = request.Content?.Headers
+                .ToDictionary(header => header.Key, header => header.Value.ToArray(), StringComparer.OrdinalIgnoreCase)
+                ?? new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+
+            for (var redirectCount = 0; redirectCount <= 8; redirectCount++)
+            {
+                using var outgoing = new HttpRequestMessage(method, currentUri)
+                {
+                    Version = request.Version,
+                    VersionPolicy = request.VersionPolicy
+                };
+
+                foreach (var header in requestHeaders)
+                    outgoing.Headers.TryAddWithoutValidation(header.Key, header.Value);
+
+                if (body is not null)
+                {
+                    outgoing.Content = new ByteArrayContent(body);
+                    foreach (var header in contentHeaders)
+                        outgoing.Content.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                }
+
+                var response = await base.SendAsync(outgoing, cancellationToken);
+                var status = (int)response.StatusCode;
+                var isRedirect = status is 301 or 302 or 303 or 307 or 308;
+                if (!isRedirect || response.Headers.Location is null)
+                {
+                    response.RequestMessage = request;
+                    return response;
+                }
+
+                if (redirectCount == 8)
+                {
+                    response.Dispose();
+                    throw new HttpRequestException("Audiobook Bay returned too many redirects.");
+                }
+
+                var next = response.Headers.Location.IsAbsoluteUri
+                    ? response.Headers.Location
+                    : new Uri(currentUri, response.Headers.Location);
+                var nextUri = RequireHttpsAudiobookBayUri(next);
+
+                // Match normal browser form behaviour: 301/302/303 convert a POST to GET.
+                // 307/308 preserve the method and body, which are replayable because they
+                // were buffered above.
+                if (status is 301 or 302 or 303 && method != HttpMethod.Get && method != HttpMethod.Head)
+                {
+                    method = HttpMethod.Get;
+                    body = null;
+                    contentHeaders.Clear();
+                }
+
+                response.Dispose();
+                currentUri = nextUri;
+            }
+
+            throw new HttpRequestException("Audiobook Bay redirect handling stopped unexpectedly.");
+        }
     }
 
     private void ReplaceClient(CookieContainer cookies)
