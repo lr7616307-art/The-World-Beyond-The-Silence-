@@ -18,8 +18,11 @@ public sealed record AudiobookBayBook(
     string InfoHash = "",
     string MagnetLink = "")
 {
+    /// <summary>Read-by narrator text extracted from the listing's details page.</summary>
+    public string Narrator { get; init; } = string.Empty;
     public string? CoverPath { get; init; }
     public bool HasCover => !string.IsNullOrWhiteSpace(CoverPath) || !string.IsNullOrWhiteSpace(CoverImageUrl);
+    public bool HasLocalCover => !string.IsNullOrWhiteSpace(CoverPath);
     public string FileSizeLabel => FileSizeBytes > 0 ? FormatSize(FileSizeBytes) : "File size not provided";
     private static string FormatSize(long bytes)
     {
