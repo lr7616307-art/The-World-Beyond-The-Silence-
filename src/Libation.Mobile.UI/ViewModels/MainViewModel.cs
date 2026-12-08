@@ -468,7 +468,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _audiobookBayBusy = true;
         _audiobookBayAccountStatus = "Connecting to Audiobook Bay…";
         OnPropertyChanged(nameof(AudiobookBayAccountStatus));
-        OnPropertyChanged(nameof(AudiobookBayBusy));
         OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
         OnPropertyChanged(nameof(IsAudiobookBayBusy));
         OnPropertyChanged(nameof(AudiobookBayConnectButtonText));
@@ -498,6 +497,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         _audiobookBayBusy = true;
         OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+        OnPropertyChanged(nameof(IsAudiobookBayBusy));
+        OnPropertyChanged(nameof(AudiobookBayConnectButtonText));
         try
         {
             if (_audiobookBayAccountService is not null)
@@ -512,6 +513,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             _audiobookBayBusy = false;
             OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+            OnPropertyChanged(nameof(IsAudiobookBayBusy));
+            OnPropertyChanged(nameof(AudiobookBayConnectButtonText));
             OnPropertyChanged(nameof(AudiobookBayPassword));
             OnPropertyChanged(nameof(AudiobookBayAccountStatus));
         }
