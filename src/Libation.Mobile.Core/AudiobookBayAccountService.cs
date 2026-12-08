@@ -457,10 +457,11 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             var description = ExtractDescription(text);
             if (description.Length > 6000) description = description[..6000];
             var author = FirstNonEmpty(ExtractClassText(html, "author"), FirstNonEmpty(ExtractWrittenBy(text), book.Author));
-            var narrator = ExtractClassText(html, "narrator");
+            var narrator = FirstNonEmpty(ExtractClassText(html, "narrator"), ExtractReadBy(text));
+            var title = StripAuthorSuffix(FirstNonEmpty(ExtractHeading(html), book.Title), author);
             return book with
             {
-                Title = FirstNonEmpty(ExtractHeading(html), book.Title),
+                Title = title,
                 Author = author,
                 Narrator = narrator,
                 Language = ExtractLabel(text, @"Language"),
@@ -553,6 +554,21 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
     {
         var match = Regex.Match(text, @"Written\s+by\s+(.+?)(?=\s+(?:Read\s+by|Format|Bitrate|Summary|Publisher[’']?s\s+Summary|Creation Date|Info Hash)\b|$)", RegexOptions.IgnoreCase);
         return match.Success ? match.Groups[1].Value.Trim() : string.Empty;
+    }
+
+    private static string ExtractReadBy(string text)
+    {
+        var match = Regex.Match(text, @"Read\s+by\s+(.+?)(?=\s+(?:Format|Bitrate|Unabridged|Summary|Publisher[’']?s\s+Summary|Length|Series|Creation Date|Info Hash)\b|$)", RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups[1].Value.Trim() : string.Empty;
+    }
+
+    private static string StripAuthorSuffix(string title, string author)
+    {
+        if (string.IsNullOrWhiteSpace(author)) return title;
+        var suffix = " - " + author.Trim();
+        return title.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+            ? title[..^suffix.Length].Trim()
+            : title;
     }
 
     private static string ExtractClassText(string html, string className)
