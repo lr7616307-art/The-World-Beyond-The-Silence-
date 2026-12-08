@@ -83,6 +83,9 @@ public partial class MainView
     /// <summary>The user's Telegram account service; null on platforms without Telegram support.</summary>
     public static Func<ITelegramAccountService?>? PlatformTelegramAccountServiceFactory { get; set; }
 
+    /// <summary>Creates the independent Audiobook Bay web-account session service.</summary>
+    public static Func<IAudiobookBayAccountService?>? PlatformAudiobookBayAccountServiceFactory { get; set; }
+
     /// <summary>Reads the user's Telegram chats and files; null where Telegram is unsupported.</summary>
     public static Func<ITelegramMessageSource?>? PlatformTelegramMessageSourceFactory { get; set; }
 
