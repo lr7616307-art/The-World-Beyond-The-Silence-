@@ -318,6 +318,35 @@ public sealed class LibrarySyncServiceTests
         Assert.Empty(newBook.CoverImageUrl);
     }
 
+    [Fact]
+    public async Task Sync_PreservesAudibleSearchAddsAndDownloadedPodcastEpisodes()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        await repository.ReplaceAllAsync([
+            new Audiobook("audible:search-only", "Search result", "Author", "", "5h", "Added from Audible search"),
+            new Audiobook("audible:episode-1", "Podcast episode", "Host", "", "20m", "Podcast episode")
+            {
+                ContentKind = "Episode",
+                ParentAsin = "podcast-parent",
+                ProtectedAudioFileName = "episode-1.aax"
+            }
+        ]);
+        var service = new LibrarySyncService(
+            new FakeProvider([new RemoteAudiobook("purchased-1", "Purchased title", "Author", "", "7h")]),
+            repository);
+
+        await service.SyncAsync();
+
+        var saved = await repository.GetBooksAsync();
+        Assert.Contains(saved, book => book.Id == "audible:search-only" && book.Status == "Added from Audible search");
+        Assert.Contains(saved, book => book.Id == "audible:episode-1"
+            && book.ContentKind == "Episode"
+            && book.ParentAsin == "podcast-parent"
+            && book.ProtectedAudioFileName == "episode-1.aax");
+        Assert.Contains(saved, book => book.Id == "provider:purchased-1");
+    }
+
     private sealed class FakeProvider(IReadOnlyList<RemoteAudiobook> books) : ILibraryCatalogProvider
     {
         public Task<IReadOnlyList<RemoteAudiobook>> GetLibraryAsync(CancellationToken cancellationToken = default)
