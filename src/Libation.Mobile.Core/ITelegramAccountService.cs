@@ -30,6 +30,9 @@ public interface ITelegramAccountService
     /// <summary>Reads the saved state without touching the network.</summary>
     Task<TelegramAccountState> GetStateAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Reconnects from the saved session and reports whether Telegram is reachable.</summary>
+    Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+
     Task<TelegramAccountState> StartLoginAsync(string phoneNumber, CancellationToken cancellationToken = default);
     Task<TelegramAccountState> SubmitCodeAsync(string code, CancellationToken cancellationToken = default);
     Task<TelegramAccountState> SubmitPasswordAsync(string password, CancellationToken cancellationToken = default);
