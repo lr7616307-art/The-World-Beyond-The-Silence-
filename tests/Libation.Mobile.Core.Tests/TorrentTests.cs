@@ -124,7 +124,8 @@ public sealed class TorrentTests : IDisposable
 
         Assert.True(Directory.Exists(path));
         Assert.Equal(["001 - 01.mp3", "002 - 02.mp3"], Directory.GetFiles(path).Select(Path.GetFileName).OrderBy(x => x));
-        Assert.Equal([0, 1], engine.Chosen);
+        // The torrent selector also fetches small companion info files such as .nfo.
+        Assert.Equal([0, 1, 3], engine.Chosen);
         Assert.Equal("Moby Dick", store.Data.Entries[0].Name);
         Assert.Equal(4, store.Data.Entries[0].Files.Count);
         Assert.Equal("Moby Dick", named);
