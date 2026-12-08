@@ -515,7 +515,7 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Border CornerRadius="16" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1"
-                          Opacity="{Binding RowOpacity}" Tapped="AudibleSearchRowTapped">
+                          Tapped="AudibleSearchRowTapped">
                     <StackPanel Spacing="8">
                     <Grid ColumnDefinitions="60,*,Auto" ColumnSpacing="12">
                       <Border Grid.Column="0" Width="60" Height="60" CornerRadius="8" ClipToBounds="True" Background="#292238" VerticalAlignment="Top">
