@@ -711,6 +711,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             var details = string.IsNullOrWhiteSpace(result.InfoHash)
                 ? await _audiobookBayCatalogue.GetDetailsAsync(result, cancellationToken)
                 : result;
+            if (string.IsNullOrWhiteSpace(details.CoverPath))
+                details = await CacheAudiobookBayCoverAsync(details, cancellationToken);
             if (details.InfoHash.Length != 40 || !details.InfoHash.All(Uri.IsHexDigit))
                 throw new InvalidDataException("Audiobook Bay did not provide a valid torrent information hash for this title.");
             var magnet = string.IsNullOrWhiteSpace(details.MagnetLink)
@@ -720,7 +722,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (!added.Success || string.IsNullOrWhiteSpace(added.AudiobookId))
                 throw new InvalidOperationException(added.Message);
             var existing = (await _repository.GetBooksAsync(cancellationToken)).FirstOrDefault(b => b.Id == added.AudiobookId);
-            var book = new Audiobook(added.AudiobookId, details.Title, details.Author, string.Empty, string.Empty, "Audiobook Bay")
+            var book = new Audiobook(added.AudiobookId, details.Title, details.Author, details.Narrator, string.Empty, "Audiobook Bay")
             {
                 FileSizeBytes = details.FileSizeBytes,
                 Description = BuildAudiobookBayDescription(details),
@@ -732,6 +734,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 {
                     Title = details.Title,
                     Author = details.Author,
+                    Narrator = string.IsNullOrWhiteSpace(details.Narrator) ? existing.Narrator : details.Narrator,
                     Description = BuildAudiobookBayDescription(details),
                     CoverImageUrl = details.CoverImageUrl,
                     CoverImagePath = details.CoverPath ?? existing.CoverImagePath,
@@ -756,7 +759,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         var fields = new List<string>();
         if (!string.IsNullOrWhiteSpace(book.Description)) fields.Add(book.Description);
-        if (!string.IsNullOrWhiteSpace(book.Category)) fields.Add("Category: " + book.Category);
         if (!string.IsNullOrWhiteSpace(book.Language)) fields.Add("Language: " + book.Language);
         if (!string.IsNullOrWhiteSpace(book.Uploader)) fields.Add("Shared by: " + book.Uploader);
         if (!string.IsNullOrWhiteSpace(book.Posted)) fields.Add("Posted: " + book.Posted);
