@@ -324,8 +324,8 @@ public sealed class LibrarySyncServiceTests
         using var directory = new TemporaryDirectory();
         var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
         await repository.ReplaceAllAsync([
-            new Audiobook("audible:search-only", "Search result", "Author", "", "5h", "Added from Audible search"),
-            new Audiobook("audible:episode-1", "Podcast episode", "Host", "", "20m", "Podcast episode")
+            new Audiobook("provider:search-only", "Search result", "Author", "", "5h", "Added from Audible search"),
+            new Audiobook("provider:episode-1", "Podcast episode", "Host", "", "20m", "Podcast episode")
             {
                 ContentKind = "Episode",
                 ParentAsin = "podcast-parent",
@@ -339,8 +339,8 @@ public sealed class LibrarySyncServiceTests
         await service.SyncAsync();
 
         var saved = await repository.GetBooksAsync();
-        Assert.Contains(saved, book => book.Id == "audible:search-only" && book.Status == "Added from Audible search");
-        Assert.Contains(saved, book => book.Id == "audible:episode-1"
+        Assert.Contains(saved, book => book.Id == "provider:search-only" && book.Status == "Added from Audible search");
+        Assert.Contains(saved, book => book.Id == "provider:episode-1"
             && book.ContentKind == "Episode"
             && book.ParentAsin == "podcast-parent"
             && book.ProtectedAudioFileName == "episode-1.aax");
