@@ -448,14 +448,12 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
     {
         var pages = new HashSet<int>();
         foreach (Match match in Regex.Matches(html,
-            @"(?:href|data-page)\s*=\s*['\""]?[^'\"">]*?(?:/page/|[?&]paged=)(?<page>\d+)",
+            @"(?:href|data-page)\s*=\s*['""]?[^'"">]*?(?:/page/|[?&]paged=)(?<page>\d+)",
             RegexOptions.IgnoreCase))
             if (int.TryParse(match.Groups["page"].Value, out var page) && page > currentPage && page <= 100)
                 pages.Add(page);
-        var nextLink = Regex.Match(html,
-            @"<a\b(?<attrs>[^>]*)>(?<body>[\s\\S]*?)</a\s*>",
-            RegexOptions.IgnoreCase);
-        foreach (Match link in Regex.Matches(html, @"<a\b(?<attrs>[^>]*)>(?<body>[\s\\S]*?)</a\s*>", RegexOptions.IgnoreCase))
+
+        foreach (Match link in Regex.Matches(html, @"<a\b(?<attrs>[^>]*)>(?<body>[\s\S]*?)</a\s*>", RegexOptions.IgnoreCase))
         {
             var label = HtmlToText(link.Groups["body"].Value);
             var href = ReadAttribute(link.Groups["attrs"].Value, "href") ?? string.Empty;
