@@ -497,7 +497,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             if (split > 0 && split < title.Length - 3) { author = title[(split + 3)..].Trim(); title = title[..split].Trim(); }
             var cover = ExtractCover(cardHtml);
             var size = ParseFileSize(ExtractLabel(text, @"File\s+Size"));
-            var format = ExtractKnownFormats(ExtractLabel(text, @"Format") + " " + text);
+            var format = ExtractKnownFormats(ExtractLabel(text, @"Format"));
             var bitrate = ExtractLabel(text, @"Bitrate");
             var id = detailsUri.AbsolutePath.TrimEnd('/');
             results.Add(new AudiobookBayBook(id, title, author, detailsUri.AbsoluteUri,
