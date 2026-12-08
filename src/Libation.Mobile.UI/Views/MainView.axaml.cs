@@ -85,6 +85,7 @@ public partial class MainView : UserControl
         var torrentServices = PlatformTorrentFactory?.Invoke(
             repository, dataDirectory, () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport);
         var telegramMessageSource = PlatformTelegramMessageSourceFactory?.Invoke();
+        var audiobookBayAccountService = PlatformAudiobookBayAccountServiceFactory?.Invoke();
         _viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
             syncStateStore, PlatformWidevineDiagnosticFactory, new AudiobookFileImportService(audioImport, coverDirectory),
             PlatformAudiobookDetailsProviderFactory?.Invoke(), downloadSettingsStore,
@@ -92,7 +93,8 @@ public partial class MainView : UserControl
             telegramMessageSource is { } telegramSource
                 ? new TelegramCatalogueService(telegramSource, telegramStore, repository) { CoverDirectory = coverDirectory }
                 : null,
-            torrentServices?.Library);
+            torrentServices?.Library,
+            audiobookBayAccountService);
         _viewModel.TelegramUploader = telegramMessageSource as ITelegramUploader;
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
             () => CurrentStorageProvider(),
@@ -251,6 +253,7 @@ public partial class MainView : UserControl
         _localAudioPlayer ??= PlatformLocalAudioPlayerFactory?.Invoke();
         AttachPlaybackStateNotifications();
         await _viewModel.InitializeAsync();
+        await _viewModel.InitializeAudiobookBayAccountAsync();
         if (_downloadWorker is not null)
         {
             // Returning from the background must not mark this view's live
@@ -1705,7 +1708,7 @@ public partial class MainView : UserControl
     private void LibrarySourceTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(1);
     private void LibrarySourceTorrentClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(2);
     private async void AudiobookBayConnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConnectAudiobookBayAsync();
-    private void AudiobookBayDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.DisconnectAudiobookBay();
+    private async void AudiobookBayDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.DisconnectAudiobookBayAsync();
     private async void AudiobookBaySearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SearchAudiobookBayAsync();
     private async void AddTorrentMagnetClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTorrentMagnetAsync();
 
