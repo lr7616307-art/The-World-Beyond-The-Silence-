@@ -516,7 +516,13 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
     private static string ExtractLabel(string text, string label)
     {
-        var match = Regex.Match(text, label + @"\s*:\s*(.*?)(?=\s+(?:Category|Language|Keywords|Shared by|Posted|Format|Bitrate|File Size|Written by|Read by|Summary|Publisher.?s Summary|Announce URL|Creation Date|Info Hash)\s*:|$)", RegexOptions.IgnoreCase);
+        // Some ABB fields have a colon (Language:, Shared by:), while the
+        // author/narrator/summary headings do not. Treat both as field boundaries
+        // so one value cannot absorb the next line of metadata.
+        const string colonFields = @"Category|Language|Keywords|Shared\s+by|Posted|Format|Bitrate|File\s+Size|Announce\s+URL|Creation\s+Date|Info\s+Hash";
+        const string headingFields = @"Written\s+by|Read\s+by|(?:Publisher[’']?s\s+)?Summary";
+        var boundary = @"(?=\s+(?:" + colonFields + @")\s*:|\s+(?:" + headingFields + @")\b|$)";
+        var match = Regex.Match(text, label + @"\s*:\s*(.*?)" + boundary, RegexOptions.IgnoreCase);
         return match.Success ? match.Groups[1].Value.Trim().Trim('|') : string.Empty;
     }
 
