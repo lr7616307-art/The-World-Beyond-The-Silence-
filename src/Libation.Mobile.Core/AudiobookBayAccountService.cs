@@ -560,7 +560,12 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
     private static string HtmlToText(string html)
     {
-        var text = Regex.Replace(html, @"<(script|style)\b[\s\S]*?</\1>", " ", RegexOptions.IgnoreCase);
+        // Remove non-content regions before flattening HTML so navigation, forms,
+        // adverts and tracker widgets cannot contaminate the metadata fields.
+        var text = Regex.Replace(html,
+            @"<(script|style|nav|footer|aside|form|noscript)\b[\s\S]*?</\1\s*>",
+            " ", RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, @"<!--([\s\S]*?)-->", " ");
         text = Regex.Replace(text, @"<[^>]+>", " ");
         return Regex.Replace(WebUtility.HtmlDecode(text), @"\s+", " ").Trim();
     }
@@ -570,8 +575,8 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
         // Some ABB fields have a colon (Language:, Shared by:), while the
         // author/narrator/summary headings do not. Treat both as field boundaries
         // so one value cannot absorb the next line of metadata.
-        const string colonFields = @"Category|Language|Keywords|Shared\s+by|Posted|Format|Bitrate|File\s+Size|Announce\s+URL|Creation\s+Date|Info\s+Hash";
-        const string headingFields = @"Written\s+by|Read\s+by|(?:Publisher[’']?s\s+)?Summary";
+        const string colonFields = @"Category|Language|Keywords|Shared\s+by|Posted|Format|Bitrate|File\s+Size|Announce\s+URL|Creation\s+Date|Info\s+Hash|Seeders?|Leechers?|Magnet\s+Link|Torrent\s+File|Trackers?";
+        const string headingFields = @"Written\s+by|Read\s+by|(?:Publisher[’']?s\s+)?Summary|Disclaimer|Follow\s+Us|Related\s+Audio\s+Books";
         var boundary = @"(?=\s+(?:" + colonFields + @")\s*:|\s+(?:" + headingFields + @")\b|$)";
         var match = Regex.Match(text, label + @"\s*:\s*(.*?)" + boundary, RegexOptions.IgnoreCase);
         return match.Success ? match.Groups[1].Value.Trim().Trim('|') : string.Empty;
@@ -602,13 +607,17 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
     private static string ExtractWrittenBy(string text)
     {
-        var match = Regex.Match(text, @"Written\s+by\s+(.+?)(?=\s+(?:Read\s+by|Format|Bitrate|Summary|Publisher[’']?s\s+Summary|Creation Date|Info Hash)\b|$)", RegexOptions.IgnoreCase);
+        var match = Regex.Match(text,
+            @"Written\s+by\s+(.+?)(?=\s+(?:Read\s+by|Category|Language|Shared\s+by|Posted|Format|Bitrate|File\s+Size|Summary|Publisher[’']?s\s+Summary|Creation\s+Date|Info\s+Hash|Announce\s+URL|Seeders?|Leechers?|Magnet\s+Link)\b|$)",
+            RegexOptions.IgnoreCase);
         return match.Success ? match.Groups[1].Value.Trim() : string.Empty;
     }
 
     private static string ExtractReadBy(string text)
     {
-        var match = Regex.Match(text, @"Read\s+by\s+(.+?)(?=\s+(?:Format|Bitrate|Unabridged|Summary|Publisher[’']?s\s+Summary|Length|Series|Creation Date|Info Hash)\b|$)", RegexOptions.IgnoreCase);
+        var match = Regex.Match(text,
+            @"Read\s+by\s+(.+?)(?=\s+(?:Category|Language|Shared\s+by|Posted|Format|Bitrate|File\s+Size|Unabridged|Summary|Publisher[’']?s\s+Summary|Length|Series|Creation\s+Date|Info\s+Hash|Announce\s+URL|Seeders?|Leechers?|Magnet\s+Link|Disclaimer|Follow\s+Us)\b|$)",
+            RegexOptions.IgnoreCase);
         return match.Success ? match.Groups[1].Value.Trim() : string.Empty;
     }
 
@@ -671,7 +680,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
         var summary = text[(marker.Index + marker.Length)..];
         var end = Regex.Match(summary,
-            @"\s+(?:(?:Category|Language|Keywords|Shared\s+by|Posted|Format|Bitrate|File\s+Size)\s*:|(?:Written\s+by|Read\s+by|Disclaimer|Follow\s+Us|Related\s+Audio\s+Books|ADs?\s+Related|Creation\s+Date|This\s+is\s+a\s+Multifile\s+Torrent|Info\s+Hash|Announce\s+URL|Seeders?|Leechers?|Magnet\s+Link)\b)",
+            @"\s+(?:(?:Category|Language|Keywords|Shared\s+by|Posted|Format|Bitrate|File\s+Size|Announce\s+URL|Creation\s+Date|Info\s+Hash)\s*:|(?:Written\s+by|Read\s+by|Disclaimer|Follow\s+Us|Related\s+Audio\s+Books|ADs?\s+Related|This\s+is\s+a\s+Multifile\s+Torrent|Seeders?|Leechers?|Magnet\s+Link|Torrent\s+File|Trackers?)\b)",
             RegexOptions.IgnoreCase);
         if (end.Success) summary = summary[..end.Index];
 
