@@ -1826,7 +1826,12 @@ public partial class MainView : UserControl
         foreach (var row in _viewModel.PodcastEpisodes.ToList())
         {
             var card = await _viewModel.EnsureEpisodeCardAsync(row);
-            if (!string.IsNullOrWhiteSpace(card.AudioFilePath)) continue;
+            if (!string.IsNullOrWhiteSpace(card.AudioFilePath)
+                || !string.IsNullOrWhiteSpace(card.ProtectedAudioFileName)
+                || card.IsWidevineOfflineAvailable)
+                continue;
+            // Episode ASINs use the same authenticated Audible content-licence
+            // request as other Audible titles. No entitlement or DRM check is bypassed.
             await DownloadOrPlayAudibleBookAsync(card);
         }
     }
