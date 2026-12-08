@@ -375,6 +375,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     // ---- Torrent tab (magnet link / .torrent file) ----
     private readonly ITorrentLibrary? _torrentLibrary;
     private readonly IAudiobookBayAccountService? _audiobookBayAccountService;
+    private readonly IAudiobookBayCatalogue? _audiobookBayCatalogue;
     private string _torrentSearchText = string.Empty;
     private string _audiobookBaySearchText = string.Empty;
     private string _audiobookBayUsername = string.Empty;
@@ -383,6 +384,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private bool _audiobookBayBusy;
     private string _audiobookBayAccountStatus = "Not connected";
     private string _audiobookBaySearchStatus = string.Empty;
+    private AudiobookBayBook? _selectedAudiobookBayBook;
+    public ObservableCollection<AudiobookBayBook> AudiobookBaySearchResults { get; } = [];
+    public AudiobookBayBook? SelectedAudiobookBayBook { get => _selectedAudiobookBayBook; private set { if (_selectedAudiobookBayBook == value) return; _selectedAudiobookBayBook = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSelectedAudiobookBayBook)); } }
+    public bool HasSelectedAudiobookBayBook => SelectedAudiobookBayBook is not null;
     private string _torrentMagnetInput = string.Empty;
     private string _torrentStatus = string.Empty;
     private bool _torrentBusy;
@@ -515,9 +520,107 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (!CanSearchAudiobookBay) return;
         _audiobookBayBusy = true; _audiobookBaySearchStatus = "Searching Audiobook Bay…";
         OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(CanSearchAudiobookBay)); OnPropertyChanged(nameof(AudiobookBaySearchStatus));
-        try { _audiobookBaySearchStatus = "Audiobook Bay search adapter is not connected in this build."; }
-        catch (Exception ex) when (ex is not OperationCanceledException) { _audiobookBaySearchStatus = "Search failed: " + ex.Message; }
-        finally { _audiobookBayBusy = false; OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(CanSearchAudiobookBay)); OnPropertyChanged(nameof(AudiobookBaySearchStatus)); }
+        AudiobookBaySearchResults.Clear();
+        try
+        {
+            if (_audiobookBayCatalogue is null)
+                throw new InvalidOperationException("Audiobook Bay search is unavailable on this platform.");
+            var results = await _audiobookBayCatalogue.SearchAsync(_audiobookBaySearchText.Trim(), cancellationToken);
+            foreach (var result in results) AudiobookBaySearchResults.Add(result);
+            _audiobookBaySearchStatus = results.Count == 0
+                ? "No audiobooks found. Try another title or author."
+                : $"Found {results.Count} audiobook(s). Select Details to review a title or Add to add it to your library.";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { _audiobookBaySearchStatus = "Search failed: " + ex.Message; }
+        finally
+        {
+            _audiobookBayBusy = false;
+            OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+            OnPropertyChanged(nameof(CanSearchAudiobookBay));
+            OnPropertyChanged(nameof(AudiobookBaySearchStatus));
+        }
+    }
+
+    public async Task OpenAudiobookBayDetailsAsync(AudiobookBayBook result, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        _audiobookBayBusy = true;
+        OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+        _audiobookBaySearchStatus = "Loading audiobook details…";
+        OnPropertyChanged(nameof(AudiobookBaySearchStatus));
+        try
+        {
+            if (_audiobookBayCatalogue is null) throw new InvalidOperationException("Audiobook Bay details are unavailable.");
+            SelectedAudiobookBayBook = await _audiobookBayCatalogue.GetDetailsAsync(result, cancellationToken);
+            _libraryPage = LibraryPage.AudiobookBayDetails;
+            RaiseNavigationState();
+            _audiobookBaySearchStatus = string.Empty;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { _audiobookBaySearchStatus = "Could not load audiobook details: " + ex.Message; }
+        finally { _audiobookBayBusy = false; OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(AudiobookBaySearchStatus)); }
+    }
+
+    public async Task<Audiobook?> AddAudiobookBayResultAsync(AudiobookBayBook result, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (_torrentLibrary is null || _audiobookBayCatalogue is null) return null;
+        try
+        {
+            var details = string.IsNullOrWhiteSpace(result.InfoHash)
+                ? await _audiobookBayCatalogue.GetDetailsAsync(result, cancellationToken)
+                : result;
+            if (details.InfoHash.Length != 40 || !details.InfoHash.All(Uri.IsHexDigit))
+                throw new InvalidDataException("Audiobook Bay did not provide a valid torrent information hash for this title.");
+            var magnet = string.IsNullOrWhiteSpace(details.MagnetLink)
+                ? "magnet:?xt=urn:btih:" + details.InfoHash + "&dn=" + Uri.EscapeDataString(details.Title)
+                : details.MagnetLink;
+            var added = await _torrentLibrary.AddMagnetAsync(magnet, cancellationToken);
+            if (!added.Success || string.IsNullOrWhiteSpace(added.AudiobookId))
+                throw new InvalidOperationException(added.Message);
+            var existing = (await _repository.GetBooksAsync(cancellationToken)).FirstOrDefault(b => b.Id == added.AudiobookId);
+            var book = new Audiobook(added.AudiobookId, details.Title, details.Author, string.Empty, string.Empty, "Audiobook Bay")
+            {
+                FileSizeBytes = details.FileSizeBytes,
+                Description = BuildAudiobookBayDescription(details),
+                CoverImageUrl = details.CoverImageUrl
+            };
+            if (existing is not null)
+                book = existing with
+                {
+                    Title = details.Title,
+                    Author = details.Author,
+                    Description = BuildAudiobookBayDescription(details),
+                    CoverImageUrl = details.CoverImageUrl,
+                    FileSizeBytes = Math.Max(existing.FileSizeBytes, details.FileSizeBytes)
+                };
+            await _repository.UpsertAsync(book, cancellationToken);
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            ApplyFilter(_allBooks);
+            RefreshTorrentBooks(_allBooks);
+            TorrentStatus = "Added to your Audiobook Bay library. Tap Download to fetch it.";
+            return book;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            TorrentStatus = "Could not add this audiobook: " + ex.Message;
+            return null;
+        }
+    }
+
+    private static string BuildAudiobookBayDescription(AudiobookBayBook book)
+    {
+        var fields = new List<string>();
+        if (!string.IsNullOrWhiteSpace(book.Description)) fields.Add(book.Description);
+        if (!string.IsNullOrWhiteSpace(book.Category)) fields.Add("Category: " + book.Category);
+        if (!string.IsNullOrWhiteSpace(book.Language)) fields.Add("Language: " + book.Language);
+        if (!string.IsNullOrWhiteSpace(book.Uploader)) fields.Add("Shared by: " + book.Uploader);
+        if (!string.IsNullOrWhiteSpace(book.Posted)) fields.Add("Posted: " + book.Posted);
+        if (!string.IsNullOrWhiteSpace(book.Format)) fields.Add("Format: " + book.Format);
+        if (!string.IsNullOrWhiteSpace(book.Bitrate)) fields.Add("Bitrate: " + book.Bitrate);
+        return string.Join("\n\n", fields);
     }
 
     public async Task AddTorrentMagnetAsync(CancellationToken cancellationToken = default)
@@ -1684,10 +1787,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         SelectedBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
     }
 
-    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, IAudiobookDetailsProvider? audiobookDetailsProvider = null, IDownloadSettingsStore? downloadSettingsStore = null, ITelegramAccountService? telegramAccount = null, TelegramCatalogueService? telegramCatalogue = null, ITorrentLibrary? torrentLibrary = null, IAudiobookBayAccountService? audiobookBayAccountService = null)
+    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, IAudiobookDetailsProvider? audiobookDetailsProvider = null, IDownloadSettingsStore? downloadSettingsStore = null, ITelegramAccountService? telegramAccount = null, TelegramCatalogueService? telegramCatalogue = null, ITorrentLibrary? torrentLibrary = null, IAudiobookBayAccountService? audiobookBayAccountService = null, IAudiobookBayCatalogue? audiobookBayCatalogue = null)
     {
         _torrentLibrary = torrentLibrary;
         _audiobookBayAccountService = audiobookBayAccountService;
+        _audiobookBayCatalogue = audiobookBayCatalogue ?? audiobookBayAccountService;
         _telegramAccount = telegramAccount;
         _telegramCatalogue = telegramCatalogue;
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
