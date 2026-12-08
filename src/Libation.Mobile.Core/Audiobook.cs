@@ -112,6 +112,15 @@ public sealed record Audiobook(
     /// <summary>UTC ticks of the last time this book was played; 0 when unknown (older data).</summary>
     public long LastPlayedUtcTicks { get; init; }
 
+    /// <summary>"Podcast" for an Audible podcast parent, "Book" for an ordinary title, empty until checked.</summary>
+    public string ContentKind { get; init; } = string.Empty;
+
+    /// <summary>For a downloaded podcast episode: the ASIN of the podcast it belongs to.</summary>
+    public string ParentAsin { get; init; } = string.Empty;
+
+    [JsonIgnore] public bool IsPodcast => ContentKind == "Podcast";
+    [JsonIgnore] public bool IsNotPodcast => !IsPodcast;
+
     /// <summary>When the audio was downloaded (UTC ticks); 0 when unknown. Newest downloads are listed first.</summary>
     public long DownloadedUtcTicks { get; init; }
 

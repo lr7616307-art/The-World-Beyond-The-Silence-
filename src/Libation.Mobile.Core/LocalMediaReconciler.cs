@@ -64,6 +64,7 @@ public sealed class LocalMediaReconciler(
     {
         AudioFilePath = local.AudioFilePath,
         Tracks = local.Tracks,
+        DownloadedUtcTicks = local.DownloadedUtcTicks,
         FileSizeBytes = local.FileSizeBytes,
         Chapters = card.Chapters.Count > 0 ? card.Chapters : local.Chapters,
         CoverImagePath = card.CoverImagePath ?? local.CoverImagePath,

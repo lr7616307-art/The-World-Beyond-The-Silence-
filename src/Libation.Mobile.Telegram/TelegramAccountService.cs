@@ -252,7 +252,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                 _sessionStream?.Persist();
                 var userId = (user?.id ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 var lastId = await _secrets.GetAsync(LastUserIdKey, cancellationToken);
-                var changed = !string.IsNullOrEmpty(lastId) && userId != "0" && lastId != userId;
+                var changed = userId != "0" && lastId != userId; // no remembered account counts as different: stale data is dropped once
                 if (userId != "0") await _secrets.SetAsync(LastUserIdKey, userId, cancellationToken);
                 Interlocked.Increment(ref _generation);
                 await _secrets.SetAsync(NameKey, name, cancellationToken);

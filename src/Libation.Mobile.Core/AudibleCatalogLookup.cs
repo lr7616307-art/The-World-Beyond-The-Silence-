@@ -177,9 +177,10 @@ public sealed class AudibleCatalogLookup(HttpClient http)
         foreach (var plan in plans.EnumerateArray())
         {
             var name = Str(plan, "plan_name");
-            if (name.Contains("Minerva", StringComparison.OrdinalIgnoreCase) || name.Contains("AYCE", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("Plus", StringComparison.OrdinalIgnoreCase) || name.Contains("Radio", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("AccessViaMusic", StringComparison.OrdinalIgnoreCase))
+            // "AccessViaMusic" and "KindleUnlimited" appear on titles that still have to be bought; only the
+            // Audible Plus catalogue ("… Minerva") and free titles are included with a membership.
+            if (name.Contains("Minerva", StringComparison.OrdinalIgnoreCase) || name.Contains("Free Tier", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("AYCE", StringComparison.OrdinalIgnoreCase))
                 return true;
         }
         return false;

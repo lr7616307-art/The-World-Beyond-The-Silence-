@@ -319,8 +319,13 @@ public sealed class TelegramCatalogueService(
             if (existing.TryGetValue(book.Id, out var card))
             {
                 // The user's edits and device state always win; only a missing size is filled in.
-                if (card.FileSizeBytes <= 0 && book.TotalBytes > 0 && string.IsNullOrWhiteSpace(card.AudioFilePath) && card.Tracks.Count == 0)
-                    await library.UpsertAsync(card with { FileSizeBytes = book.TotalBytes }, token);
+                if (string.IsNullOrWhiteSpace(card.AudioFilePath) && card.Tracks.Count == 0)
+                {
+                    var type = FileTypeOf(book);
+                    var size = card.FileSizeBytes <= 0 && book.TotalBytes > 0 ? book.TotalBytes : card.FileSizeBytes;
+                    if (size != card.FileSizeBytes || (card.SourceFileType != type && type.Length > 0))
+                        await library.UpsertAsync(card with { FileSizeBytes = size, SourceFileType = type }, token);
+                }
                 continue;
             }
             await library.UpsertAsync(ToAudiobook(book), token);

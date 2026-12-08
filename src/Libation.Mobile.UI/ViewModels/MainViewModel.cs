@@ -2238,6 +2238,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                     FileSizeBytes = local.FileSizeBytes,
                     PlaybackPositionMilliseconds = local.PlaybackPositionMilliseconds,
                     LastPlayedUtcTicks = local.LastPlayedUtcTicks,
+                    DownloadedUtcTicks = local.DownloadedUtcTicks,
                     ListeningStatus = local.ListeningStatus,
                     Status = "Downloaded",
                     // Audible's information wins; fall back to the file's own only where Audible has none.

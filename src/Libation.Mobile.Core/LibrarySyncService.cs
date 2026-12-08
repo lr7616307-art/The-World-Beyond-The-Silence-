@@ -83,6 +83,9 @@ public sealed class LibrarySyncService
                     AudioFilePath = localBook.AudioFilePath,
                     PlaybackPositionMilliseconds = localBook.PlaybackPositionMilliseconds,
                     LastPlayedUtcTicks = localBook.LastPlayedUtcTicks,
+                    DownloadedUtcTicks = localBook.DownloadedUtcTicks,
+                    ContentKind = localBook.ContentKind,
+                    ParentAsin = localBook.ParentAsin,
                     ListeningStatus = localBook.ListeningStatus,
                     ProtectedAudioFileName = localBook.ProtectedAudioFileName,
                     ProtectedAudioFolderName = localBook.ProtectedAudioFolderName,
@@ -115,7 +118,10 @@ public sealed class LibrarySyncService
 
         var manual = existing.Where(book => !AudiobookIds.IsAudible(book.Id)
             && book.Status != "Library" && book.Status != "Demo");
-        var merged = manual.Concat(mergedProviderBooks).ToArray();
+        // Podcast episodes the user chose to download are not in the library listing; keep them.
+        var keptEpisodes = existing.Where(book => AudiobookIds.IsAudible(book.Id) && !string.IsNullOrEmpty(book.ParentAsin)
+            && !ids.Contains(book.Id));
+        var merged = manual.Concat(mergedProviderBooks).Concat(keptEpisodes).ToArray();
         cancellationToken.ThrowIfCancellationRequested();
         await _repository.ReplaceAllAsync(merged, cancellationToken);
         return mapped.Count;

@@ -67,7 +67,7 @@
   <Grid RowDefinitions="*,Auto,Auto" Background="#0B0911">
     <Grid Grid.Row="0">
       <ScrollViewer x:Name="MainScrollViewer">
-        <StackPanel Margin="20,16,20,20" Spacing="16">
+        <StackPanel Margin="20,4,20,20" Spacing="16">
           <Border Height="36" IsVisible="{Binding IsSelectionBarVisible}"/>
           <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsHomeHeaderVisible}">
             <StackPanel Grid.Column="0" Spacing="0" VerticalAlignment="Center" IsVisible="{Binding IsHomeBrandingVisible}">
