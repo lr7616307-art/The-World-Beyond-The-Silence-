@@ -379,7 +379,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private static readonly HttpClient AudiobookBayCoverHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
     private string _torrentSearchText = string.Empty;
     private string _audiobookBaySearchText = string.Empty;
-    private string? _audiobookBayLastQuery;
     private string _audiobookBayUsername = string.Empty;
     private string _audiobookBayPassword = string.Empty;
     private bool _audiobookBayConnected;
@@ -538,16 +537,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanSearchAudiobookBay));
     }
 
-    public async Task BrowseAudiobookBayAsync(CancellationToken cancellationToken = default)
-    {
-        if (!_audiobookBayConnected || _audiobookBayBusy || !string.IsNullOrWhiteSpace(_audiobookBaySearchText))
-            return;
-        if (_audiobookBayLastQuery == string.Empty && AudiobookBaySearchResults.Count > 0)
-            return;
-
-        await LoadAudiobookBayResultsAsync(string.Empty, cancellationToken);
-    }
-
     public async Task SearchAudiobookBayAsync(CancellationToken cancellationToken = default)
     {
         if (!CanSearchAudiobookBay) return;
@@ -578,7 +567,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             foreach (var result in results)
                 AudiobookBaySearchResults.Add(await CacheAudiobookBayCoverAsync(result, cancellationToken));
 
-            _audiobookBayLastQuery = query;
             _audiobookBaySearchStatus = results.Count == 0
                 ? (query.Length == 0
                     ? "No recent releases were found."
