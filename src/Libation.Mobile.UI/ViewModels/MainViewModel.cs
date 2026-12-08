@@ -386,6 +386,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private string _audiobookBayAccountStatus = "Not connected";
     private string _audiobookBaySearchStatus = string.Empty;
     private AudiobookBayBook? _selectedAudiobookBayBook;
+    private bool _isAudiobookBayEditMode;
+    private string _audiobookBayEditedTitle = string.Empty;
+    private string _audiobookBayEditedAuthor = string.Empty;
+    private string _audiobookBayEditedDescription = string.Empty;
+    public bool IsAudiobookBayEditMode { get => _isAudiobookBayEditMode; private set { if (_isAudiobookBayEditMode == value) return; _isAudiobookBayEditMode = value; OnPropertyChanged(); } }
+    public string AudiobookBayEditedTitle { get => _audiobookBayEditedTitle; set { if (_audiobookBayEditedTitle == value) return; _audiobookBayEditedTitle = value ?? string.Empty; OnPropertyChanged(); } }
+    public string AudiobookBayEditedAuthor { get => _audiobookBayEditedAuthor; set { if (_audiobookBayEditedAuthor == value) return; _audiobookBayEditedAuthor = value ?? string.Empty; OnPropertyChanged(); } }
+    public string AudiobookBayEditedDescription { get => _audiobookBayEditedDescription; set { if (_audiobookBayEditedDescription == value) return; _audiobookBayEditedDescription = value ?? string.Empty; OnPropertyChanged(); } }
     public ObservableCollection<AudiobookBayBook> AudiobookBaySearchResults { get; } = [];
     public AudiobookBayBook? SelectedAudiobookBayBook { get => _selectedAudiobookBayBook; private set { if (_selectedAudiobookBayBook == value) return; _selectedAudiobookBayBook = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasSelectedAudiobookBayBook)); } }
     public bool HasSelectedAudiobookBayBook => SelectedAudiobookBayBook is not null;
@@ -578,6 +586,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             if (_audiobookBayCatalogue is null) throw new InvalidOperationException("Audiobook Bay details are unavailable.");
             SelectedAudiobookBayBook = await _audiobookBayCatalogue.GetDetailsAsync(result, cancellationToken);
+            AudiobookBayEditedTitle = SelectedAudiobookBayBook.Title;
+            AudiobookBayEditedAuthor = SelectedAudiobookBayBook.Author;
+            AudiobookBayEditedDescription = SelectedAudiobookBayBook.Description;
+            IsAudiobookBayEditMode = false;
             _libraryPage = LibraryPage.AudiobookBayDetails;
             RaiseNavigationState();
             _audiobookBaySearchStatus = string.Empty;
@@ -586,6 +598,29 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         catch (Exception ex) { _audiobookBaySearchStatus = "Could not load audiobook details: " + ex.Message; }
         finally { _audiobookBayBusy = false; OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(AudiobookBaySearchStatus)); }
     }
+
+    public void BeginAudiobookBayDetailsEdit()
+    {
+        if (SelectedAudiobookBayBook is null) return;
+        AudiobookBayEditedTitle = SelectedAudiobookBayBook.Title;
+        AudiobookBayEditedAuthor = SelectedAudiobookBayBook.Author;
+        AudiobookBayEditedDescription = SelectedAudiobookBayBook.Description;
+        IsAudiobookBayEditMode = true;
+    }
+
+    public void SaveAudiobookBayDetailsEdit()
+    {
+        if (SelectedAudiobookBayBook is null) return;
+        SelectedAudiobookBayBook = SelectedAudiobookBayBook with
+        {
+            Title = string.IsNullOrWhiteSpace(AudiobookBayEditedTitle) ? SelectedAudiobookBayBook.Title : AudiobookBayEditedTitle.Trim(),
+            Author = AudiobookBayEditedAuthor.Trim(),
+            Description = AudiobookBayEditedDescription.Trim()
+        };
+        IsAudiobookBayEditMode = false;
+    }
+
+    public void CancelAudiobookBayDetailsEdit() => IsAudiobookBayEditMode = false;
 
     public async Task<Audiobook?> AddAudiobookBayResultAsync(AudiobookBayBook result, CancellationToken cancellationToken = default)
     {
