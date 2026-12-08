@@ -2,7 +2,7 @@ name: Android lab build
 
 on:
   push:
-    branches: [ pass46-base, main ]
+    branches: [ pass46-base, main, claude/telegram-audiobook-bay ]
   workflow_dispatch:
 
 jobs:
