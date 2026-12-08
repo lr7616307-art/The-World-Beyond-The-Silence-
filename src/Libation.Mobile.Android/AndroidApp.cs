@@ -55,6 +55,8 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         // Audible identity and the minimum account session use encrypted storage.
         var secrets = new AndroidSecretStore(this);
         var snapshots = new AudibleIdentitySnapshotStore(secrets);
+        var audiobookBayAccount = new AudiobookBayAccountService(secrets);
+        MainView.PlatformAudiobookBayAccountServiceFactory = () => audiobookBayAccount;
         // Registration metadata must describe this real Android host. Do not send
         // an emulator fingerprint, fabricated Pixel model, or guessed carrier.
         var displayMetrics = Resources?.DisplayMetrics;
