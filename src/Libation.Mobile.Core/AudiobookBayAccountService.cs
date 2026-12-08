@@ -1,0 +1,281 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Libation.Mobile.Core;
+
+public sealed record AudiobookBayAccountState(bool IsConnected, string? Username = null, string? Message = null);
+
+public interface IAudiobookBayAccountService
+{
+    Task<AudiobookBayAccountState> GetStateAsync(CancellationToken cancellationToken = default);
+    Task<AudiobookBayAccountState> SignInAsync(string username, string password, CancellationToken cancellationToken = default);
+    Task<AudiobookBayAccountState> SignOutAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Signs in to the user's existing AudioBook Bay account using the site's own login form.
+/// Only the site's session cookies and username are persisted, through the encrypted secret store;
+/// the password is never retained.
+/// </summary>
+public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, IDisposable
+{
+    private static readonly Uri SiteRoot = new("https://audiobookbay.lu/");
+    private static readonly Uri LoginUri = new("https://audiobookbay.lu/member/login.php?r=%2F");
+    private const string CookiesKey = "audiobookbay.session.cookies.v1";
+    private const string UsernameKey = "audiobookbay.account.username.v1";
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly ISecretStore _secrets;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private CookieContainer _cookies = new();
+    private HttpClient _client;
+    private bool _disposed;
+
+    private sealed record SavedCookie(string Name, string Value, string Domain, string Path,
+        bool Secure, bool HttpOnly, DateTime ExpiresUtc);
+
+    public AudiobookBayAccountService(ISecretStore secrets)
+    {
+        _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
+        _client = CreateClient(_cookies);
+    }
+
+    public async Task<AudiobookBayAccountState> GetStateAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            ThrowIfDisposed();
+            var saved = await _secrets.GetAsync(CookiesKey, cancellationToken);
+            var username = await _secrets.GetAsync(UsernameKey, cancellationToken);
+            if (string.IsNullOrWhiteSpace(saved) || string.IsNullOrWhiteSpace(username))
+                return new AudiobookBayAccountState(false, Message: "Not connected");
+            try
+            {
+                var cookies = JsonSerializer.Deserialize<SavedCookie[]>(saved, JsonOptions) ?? [];
+                if (cookies.Length == 0) return new AudiobookBayAccountState(false, Message: "Not connected");
+                ReplaceClient(BuildCookieContainer(cookies));
+                return new AudiobookBayAccountState(true, username, "Audiobook Bay session restored.");
+            }
+            catch (Exception ex) when (ex is JsonException or CookieException or ArgumentException)
+            {
+                await ClearSavedSessionAsync(cancellationToken);
+                return new AudiobookBayAccountState(false, Message: "Saved Audiobook Bay session is invalid. Please sign in again.");
+            }
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<AudiobookBayAccountState> SignInAsync(
+        string username, string password, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(username);
+        ArgumentException.ThrowIfNullOrWhiteSpace(password);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            ThrowIfDisposed();
+            ReplaceClient(new CookieContainer());
+
+            using var pageResponse = await _client.GetAsync(LoginUri, HttpCompletionOption.ResponseContentRead, cancellationToken);
+            pageResponse.EnsureSuccessStatusCode();
+            var page = await pageResponse.Content.ReadAsStringAsync(cancellationToken);
+            if (LooksLikeBotChallenge(page))
+                return new AudiobookBayAccountState(false, Message: "Audiobook Bay is showing a security check. Complete it on the website, then try connecting again.");
+
+            var form = FindLoginForm(page);
+            if (form is null)
+                return new AudiobookBayAccountState(false, Message: "Could not identify Audiobook Bay's login form. The website may have changed.");
+
+            var fields = ParseFormFields(form.Value.Html);
+            var passwordField = fields.FirstOrDefault(x => x.Type.Equals("password", StringComparison.OrdinalIgnoreCase));
+            var usernameField = fields.FirstOrDefault(x =>
+                x.Type.Equals("text", StringComparison.OrdinalIgnoreCase)
+                || x.Type.Length == 0)
+                ?? fields.FirstOrDefault(x => x.Name.Contains("user", StringComparison.OrdinalIgnoreCase)
+                    || x.Name.Contains("login", StringComparison.OrdinalIgnoreCase));
+            if (passwordField is null || usernameField is null)
+                return new AudiobookBayAccountState(false, Message: "Audiobook Bay's login fields were not recognised. Please try again later.");
+
+            var values = new List<KeyValuePair<string, string>>();
+            foreach (var field in fields)
+            {
+                if (string.IsNullOrWhiteSpace(field.Name)) continue;
+                var value = field.Name == passwordField.Name ? password
+                    : field.Name == usernameField.Name ? username.Trim()
+                    : field.Value;
+                values.Add(new KeyValuePair<string, string>(field.Name, value));
+            }
+
+            var action = Uri.TryCreate(LoginUri, form.Value.Action, out var target) ? target : LoginUri;
+            using var request = new HttpRequestMessage(HttpMethod.Post, target ?? action)
+            {
+                Content = new FormUrlEncodedContent(values)
+            };
+            request.Headers.Referrer = LoginUri;
+            using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
+            var resultHtml = await response.Content.ReadAsStringAsync(cancellationToken);
+
+            if (LooksLikeBotChallenge(resultHtml))
+                return new AudiobookBayAccountState(false, Message: "Audiobook Bay requires a security check. Sign in on its website and try again.");
+            if (ContainsLoginError(resultHtml) || FindLoginForm(resultHtml) is not null)
+                return new AudiobookBayAccountState(false, Message: "Audiobook Bay did not accept those credentials. Check your username and password.");
+
+            var cookieList = _cookies.GetAllCookies().Cast<Cookie>()
+                .Where(c => !string.IsNullOrWhiteSpace(c.Name) && !string.IsNullOrWhiteSpace(c.Domain))
+                .Select(c => new SavedCookie(c.Name, c.Value, c.Domain, string.IsNullOrWhiteSpace(c.Path) ? "/" : c.Path,
+                    c.Secure, c.HttpOnly, c.Expires == DateTime.MinValue ? DateTime.MinValue : c.Expires.ToUniversalTime()))
+                .ToArray();
+            if (cookieList.Length == 0)
+                return new AudiobookBayAccountState(false, Message: "Audiobook Bay did not establish a login session. Please try again.");
+
+            await _secrets.SetAsync(CookiesKey, JsonSerializer.Serialize(cookieList, JsonOptions), cancellationToken);
+            await _secrets.SetAsync(UsernameKey, username.Trim(), cancellationToken);
+            return new AudiobookBayAccountState(true, username.Trim(), "Audiobook Bay connected successfully.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (HttpRequestException)
+        {
+            return new AudiobookBayAccountState(false, Message: "Could not reach Audiobook Bay. Check your internet connection and try again.");
+        }
+        catch (TaskCanceledException)
+        {
+            return new AudiobookBayAccountState(false, Message: "Audiobook Bay did not respond in time. Please try again.");
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<AudiobookBayAccountState> SignOutAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            ThrowIfDisposed();
+            await ClearSavedSessionAsync(cancellationToken);
+            ReplaceClient(new CookieContainer());
+            return new AudiobookBayAccountState(false, Message: "Disconnected from Audiobook Bay.");
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task ClearSavedSessionAsync(CancellationToken cancellationToken)
+    {
+        await _secrets.RemoveAsync(CookiesKey, cancellationToken);
+        await _secrets.RemoveAsync(UsernameKey, cancellationToken);
+    }
+
+    private static HttpClient CreateClient(CookieContainer cookies)
+    {
+        var handler = new HttpClientHandler
+        {
+            CookieContainer = cookies,
+            UseCookies = true,
+            AllowAutoRedirect = true,
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli
+        };
+        var client = new HttpClient(handler, disposeHandler: true) { Timeout = TimeSpan.FromSeconds(25) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
+        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
+        return client;
+    }
+
+    private void ReplaceClient(CookieContainer cookies)
+    {
+        _client.Dispose();
+        _cookies = cookies;
+        _client = CreateClient(cookies);
+    }
+
+    private static CookieContainer BuildCookieContainer(IEnumerable<SavedCookie> saved)
+    {
+        var container = new CookieContainer();
+        foreach (var item in saved)
+        {
+            if (string.IsNullOrWhiteSpace(item.Name) || string.IsNullOrWhiteSpace(item.Domain)) continue;
+            var cookie = new Cookie(item.Name, item.Value ?? string.Empty,
+                string.IsNullOrWhiteSpace(item.Path) ? "/" : item.Path, item.Domain)
+            {
+                Secure = item.Secure,
+                HttpOnly = item.HttpOnly
+            };
+            if (item.ExpiresUtc != DateTime.MinValue) cookie.Expires = item.ExpiresUtc.ToLocalTime();
+            var domain = item.Domain.TrimStart('.');
+            container.Add(new Uri("https://" + domain + "/"), cookie);
+        }
+        return container;
+    }
+
+    private sealed record FormField(string Name, string Value, string Type);
+    private sealed record LoginForm(string Html, string Action);
+
+    private static LoginForm? FindLoginForm(string html)
+    {
+        foreach (Match match in Regex.Matches(html, @"<form\b(?<attrs>[^>]*)>(?<body>[\s\S]*?)</form\s*>", RegexOptions.IgnoreCase))
+        {
+            var body = match.Groups["body"].Value;
+            if (!Regex.IsMatch(body, @"<input\b[^>]*type\s*=\s*['""]?password", RegexOptions.IgnoreCase)) continue;
+            var action = ReadAttribute(match.Groups["attrs"].Value, "action") ?? string.Empty;
+            return new LoginForm(match.Value, WebUtility.HtmlDecode(action));
+        }
+        return null;
+    }
+
+    private static List<FormField> ParseFormFields(string formHtml)
+    {
+        var result = new List<FormField>();
+        foreach (Match match in Regex.Matches(formHtml, @"<input\b(?<attrs>[^>]*)>", RegexOptions.IgnoreCase))
+        {
+            var attrs = match.Groups["attrs"].Value;
+            var name = ReadAttribute(attrs, "name");
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            var type = ReadAttribute(attrs, "type") ?? "text";
+            if (type.Equals("submit", StringComparison.OrdinalIgnoreCase)
+                || type.Equals("button", StringComparison.OrdinalIgnoreCase)
+                || type.Equals("image", StringComparison.OrdinalIgnoreCase)
+                || type.Equals("reset", StringComparison.OrdinalIgnoreCase)) continue;
+            result.Add(new FormField(name, WebUtility.HtmlDecode(ReadAttribute(attrs, "value") ?? string.Empty), type));
+        }
+        return result;
+    }
+
+    private static string? ReadAttribute(string attributes, string name)
+    {
+        var match = Regex.Match(attributes,
+            @"(?:^|\s)" + Regex.Escape(name) + @"\s*=\s*(?:""(?<double>[^""]*)""|'(?<single>[^']*)'|(?<bare>[^\s>]+))",
+            RegexOptions.IgnoreCase);
+        if (!match.Success) return null;
+        foreach (var group in new[] { "double", "single", "bare" })
+            if (match.Groups[group].Success) return match.Groups[group].Value;
+        return null;
+    }
+
+    private static bool ContainsLoginError(string html)
+    {
+        var text = Regex.Replace(html, "<[^>]+>", " ");
+        text = WebUtility.HtmlDecode(text);
+        return text.Contains("incorrect username", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("invalid password", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("wrong password", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("login failed", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("incorrect password", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool LooksLikeBotChallenge(string html)
+        => html.Contains("cf-chl-", StringComparison.OrdinalIgnoreCase)
+            || html.Contains("challenge-platform", StringComparison.OrdinalIgnoreCase)
+            || html.Contains("captcha", StringComparison.OrdinalIgnoreCase);
+
+    private void ThrowIfDisposed()
+    {
+        if (_disposed) throw new ObjectDisposedException(nameof(AudiobookBayAccountService));
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _client.Dispose();
+        _gate.Dispose();
+    }
+}
