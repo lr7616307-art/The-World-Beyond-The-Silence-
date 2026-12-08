@@ -281,12 +281,21 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 var next = response.Headers.Location.IsAbsoluteUri
                     ? response.Headers.Location
                     : new Uri(currentUri, response.Headers.Location);
-                var nextUri = RequireHttpsAudiobookBayUri(next);
+                Uri nextUri;
+                try
+                {
+                    nextUri = RequireHttpsAudiobookBayUri(next);
+                }
+                catch
+                {
+                    response.Dispose();
+                    throw;
+                }
 
                 // Match normal browser form behaviour: 301/302/303 convert a POST to GET.
                 // 307/308 preserve the method and body, which are replayable because they
                 // were buffered above.
-                if (status is 301 or 302 or 303 && method != HttpMethod.Get && method != HttpMethod.Head)
+                if ((status is 301 or 302 or 303) && method != HttpMethod.Get && method != HttpMethod.Head)
                 {
                     method = HttpMethod.Get;
                     body = null;
