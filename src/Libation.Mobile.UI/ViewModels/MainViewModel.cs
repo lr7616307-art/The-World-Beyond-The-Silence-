@@ -3292,7 +3292,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 !string.IsNullOrWhiteSpace(finishedBook.AudioFilePath))
                 continue;
             // Telegram and torrent downloads are scanned and registered once saved, so a finished one never stays here.
-            if (item.Status == DownloadStatus.Completed && !AudiobookIds.IsAudible(item.AudiobookId))
+            if (item.Status == DownloadStatus.Completed && (AudiobookIds.IsTelegram(item.AudiobookId) || AudiobookIds.IsTorrent(item.AudiobookId)))
                 continue;
             if (string.IsNullOrWhiteSpace(item.DisplayTitle) &&
                 booksById.TryGetValue(item.AudiobookId, out var book))
