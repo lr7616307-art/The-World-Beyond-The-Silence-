@@ -915,7 +915,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _telegramConnectionStatus = state.Step == TelegramLoginStep.NotConfigured ? "Not configured" : "Disconnected";
         }
         if (state.AccountChanged) _ = ForgetPreviousTelegramAccountAsync();
-        if (state.Step == TelegramLoginStep.SignedIn) StartTelegramKeepAlive();
+        if (state.Step == TelegramLoginStep.SignedIn)
+        {
+            if (_telegramConnectionOnline == false && state.Message is null) _telegramConnectionOnline = null;
+            StartTelegramKeepAlive();
+        }
         if (state.Step != TelegramLoginStep.AwaitingCode) TelegramCodeInput = string.Empty;
         if (state.Step != TelegramLoginStep.AwaitingPassword) TelegramPasswordInput = string.Empty;
         if (state.Step == TelegramLoginStep.SignedIn) TelegramPhoneInput = string.Empty;
