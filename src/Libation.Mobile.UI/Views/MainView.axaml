@@ -10,6 +10,21 @@
     <Geometry x:Key="NextChapterIconGeometry">M 16 4 H 19 V 20 H 16 Z M 5 5 L 15 12 L 5 19 Z</Geometry>
     <Geometry x:Key="RewindIconGeometry">M 13 5 L 5 12 L 13 19 M 21 5 L 13 12 L 21 19</Geometry>
     <Geometry x:Key="ForwardIconGeometry">M 11 5 L 19 12 L 11 19 M 3 5 L 11 12 L 3 19</Geometry>
+    <DataTemplate x:Key="PodcastEpisodeRowTemplate">
+      <Border CornerRadius="14" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding Meta}" FontSize="11" Opacity="0.65"/>
+          </StackPanel>
+          <Button Grid.Column="1" Width="40" Height="40" MinWidth="40" MinHeight="40" CornerRadius="20" Padding="0"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  ToolTip.Tip="Download episode" Click="PodcastEpisodeDownloadClicked">
+            <TextBlock Text="⬇" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Button>
+        </Grid>
+      </Border>
+    </DataTemplate>
     <DataTemplate x:Key="LibraryBookCard">
                   <Border CornerRadius="16" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
                     <Grid ColumnDefinitions="78,*,Auto">
@@ -37,7 +52,14 @@
                           </StackPanel>
                         </Grid>
                       </Button>
-                      <Button Grid.Column="2" Padding="0"
+                      <Button Grid.Column="2" Padding="0" IsVisible="{Binding IsPodcast}"
+                              Width="44" Height="44" MinWidth="44" MinHeight="44" CornerRadius="22"
+                              HorizontalAlignment="Right" VerticalAlignment="Center" Margin="4,0,0,0"
+                              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                              ToolTip.Tip="Episodes" Click="PodcastEpisodesClicked">
+                        <TextBlock Text="☰" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Button>
+                      <Button Grid.Column="2" Padding="0" IsVisible="{Binding IsNotPodcast}"
                               Width="44" Height="44" MinWidth="44" MinHeight="44" CornerRadius="22"
                               HorizontalAlignment="Right" VerticalAlignment="Center" Margin="4,0,0,0"
                               HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -340,6 +362,13 @@
                 <ctl:ExpandableText Text="{Binding DetailBookDescription}"/>
               </StackPanel>
             </Border>
+            <StackPanel Spacing="8" IsVisible="{Binding IsDetailPodcast}">
+              <TextBlock Text="EPISODES" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
+              <Button Content="Download all episodes" HorizontalAlignment="Stretch" Click="PodcastDownloadAllClicked" IsVisible="{Binding HasPodcastEpisodes}"/>
+              <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsPodcastBusy}"/>
+              <TextBlock Text="{Binding PodcastStatus}" IsVisible="{Binding HasPodcastStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
+              <ItemsControl ItemsSource="{Binding PodcastEpisodes}" ItemTemplate="{StaticResource PodcastEpisodeRowTemplate}"/>
+            </StackPanel>
             <StackPanel Spacing="8" IsVisible="{Binding IsDetailTorrentBook}">
               <TextBlock Text="FILES IN THIS TORRENT" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
               <TextBlock Text="File list appears once the torrent's details have been fetched." FontSize="12" Opacity="0.65" IsVisible="{Binding HasNoDetailTorrentFiles}"/>
@@ -641,6 +670,21 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+          </StackPanel>
+
+          <!-- Podcast: episodes only -->
+          <StackPanel IsVisible="{Binding IsPodcastEpisodesPage}" Spacing="12">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
+              <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="LibraryPageBackClicked">
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#B9A5E8" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Button>
+              <TextBlock Grid.Column="1" Text="{Binding PodcastParent.Title}" FontSize="20" FontWeight="Bold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            </Grid>
+            <Button Content="Download all episodes" HorizontalAlignment="Stretch" Click="PodcastDownloadAllClicked" IsVisible="{Binding HasPodcastEpisodes}"/>
+            <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsPodcastBusy}"/>
+            <TextBlock Text="{Binding PodcastStatus}" IsVisible="{Binding HasPodcastStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
+            <ItemsControl ItemsSource="{Binding PodcastEpisodes}" ItemTemplate="{StaticResource PodcastEpisodeRowTemplate}"/>
           </StackPanel>
 
           <!-- Audiobook Bay: latest releases are loaded only when this page is opened -->

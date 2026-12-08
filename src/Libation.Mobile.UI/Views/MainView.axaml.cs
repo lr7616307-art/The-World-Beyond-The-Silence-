@@ -1255,7 +1255,7 @@ public partial class MainView : UserControl
         var tab = vm.IsHomeTab ? "home" : vm.IsHomeSearchVisible ? "home-search"
             : vm.IsLibraryRootVisible ? "library-" + (vm.IsAudibleSourceSelected ? "audible" : vm.IsTelegramSourceSelected ? "telegram" : "torrent")
             : vm.IsAudibleSearchPage ? "audible-search" : vm.IsTelegramManagePage ? "tg-manage"
-            : vm.IsTelegramChannelPage ? "tg-channel" : vm.IsTorrentAddPage ? "torrent-add" : vm.IsTelegramUploadPage ? "tg-upload"
+            : vm.IsTelegramChannelPage ? "tg-channel" : vm.IsTorrentAddPage ? "torrent-add" : vm.IsPodcastEpisodesPage ? "podcast" : vm.IsTelegramUploadPage ? "tg-upload"
             : vm.IsAudibleAccountTab ? "account" : vm.IsDownloadsPageVisible ? "downloads" : vm.IsSettingsTab ? "settings" : "other";
         return tab;
     }
@@ -1808,6 +1808,28 @@ public partial class MainView : UserControl
 
     // ---- Library ⋮ pages ----
     private void OpenLibraryMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenLibraryMenu();
+    private void PodcastEpisodesClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: Audiobook book }) _viewModel.OpenPodcastEpisodesPage(book);
+    }
+
+    private async void PodcastEpisodeDownloadClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: PodcastEpisodeRow row }) return;
+        var card = await _viewModel.EnsureEpisodeCardAsync(row);
+        await DownloadOrPlayAudibleBookAsync(card);
+    }
+
+    private async void PodcastDownloadAllClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        foreach (var row in _viewModel.PodcastEpisodes.ToList())
+        {
+            var card = await _viewModel.EnsureEpisodeCardAsync(row);
+            if (!string.IsNullOrWhiteSpace(card.AudioFilePath)) continue;
+            await DownloadOrPlayAudibleBookAsync(card);
+        }
+    }
+
     private void LibraryPageBackClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseLibraryPage();
     private async void TelegramChannelOpenClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

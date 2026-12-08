@@ -1197,7 +1197,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// <summary>Imported books can be edited or removed; downloaded Audible books only play and show info.</summary>
     public bool IsMenuBookOwned => _menuBook is not null && !_menuBook.IsProviderCatalogueEntry;
     public bool DetailCanPlay => _detailBook?.HasPlayableAudio == true;
-    public bool DetailCanDownload => IsDetailProviderBook && !DetailCanPlay;
+    public bool DetailCanDownload => IsDetailProviderBook && !DetailCanPlay && !IsDetailPodcast;
     public bool IsDetailProviderBook => _detailBook?.IsProviderCatalogueEntry == true;
     private bool _isScanningInfo;
     public bool IsScanningInfo { get => _isScanningInfo; private set { if (_isScanningInfo == value) return; _isScanningInfo = value; OnPropertyChanged(); OnPropertyChanged(nameof(DetailCanScan)); OnPropertyChanged(nameof(MenuCanScan)); } }
@@ -1309,6 +1309,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(DetailChapterEmptyMessage));
         OnPropertyChanged(nameof(IsBookDetailsVisible));
         _ = LoadDetailTorrentFilesAsync();
+        LoadDetailPodcastEpisodes();
         OnPropertyChanged(nameof(IsDetailProviderBook));
         OnPropertyChanged(nameof(IsDetailLocalBook));
         OnPropertyChanged(nameof(DetailCanPlay));
@@ -2004,6 +2005,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _allBooks = stored;
             ApplyFilter(_allBooks);
             RefreshAudibleBooks(_allBooks);
+            _ = ClassifyPodcastsAsync();
             await ReloadQueueAsync(cancellationToken);
             LastSuccessfulSync = DateTimeOffset.UtcNow;
             FlashLastSyncLabel();
@@ -2203,6 +2205,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
             RefreshAudibleBooks(_allBooks);
+            _ = ClassifyPodcastsAsync();
             await ReloadQueueAsync(cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -3247,7 +3250,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         var query = AudibleSearchText.Trim();
         var books = source
-            .Where(book => AudiobookIds.IsAudible(book.Id))
+            .Where(book => AudiobookIds.IsAudible(book.Id) && string.IsNullOrEmpty(book.ParentAsin))
             .Where(book => string.IsNullOrWhiteSpace(query)
                 || book.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || book.Author.Contains(query, StringComparison.OrdinalIgnoreCase))

@@ -3,7 +3,7 @@ using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
 
-public enum LibraryPage { None, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest }
+public enum LibraryPage { None, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest, PodcastEpisodes }
 
 /// <summary>The three-dot pages of the Library tab, and uploading a book to Telegram.</summary>
 public sealed partial class MainViewModel
@@ -20,6 +20,7 @@ public sealed partial class MainViewModel
     public bool IsAudiobookBayDetailsPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayDetails;
     public bool IsAudiobookBaySearchPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBaySearch;
     public bool IsAudiobookBayLatestPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayLatest;
+    // IsPodcastEpisodesPage lives in MainViewModel.Podcasts.cs
     public bool IsTelegramUploadPage => _selectedTabIndex == 0 && OverlayFree && _isTelegramUploadVisible;
 
     private void RaiseLibraryPageState()
@@ -33,6 +34,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsAudiobookBaySearchPage));
         OnPropertyChanged(nameof(IsAudiobookBayLatestPage));
         OnPropertyChanged(nameof(IsTelegramUploadPage));
+        OnPropertyChanged(nameof(IsPodcastEpisodesPage));
     }
 
     /// <summary>The three-dot button: opens the page that belongs to the selected source.</summary>

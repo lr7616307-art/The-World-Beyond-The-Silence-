@@ -1,0 +1,128 @@
+using System.Collections.ObjectModel;
+using Libation.Mobile.Core;
+
+namespace Libation.Mobile.UI.ViewModels;
+
+/// <summary>One episode line on the podcast episodes page and the details page.</summary>
+public sealed class PodcastEpisodeRow(PodcastEpisode episode)
+{
+    public PodcastEpisode Episode { get; } = episode;
+    public string Title => Episode.Title;
+    public string Meta => string.Join(" • ", new[] { Episode.Released, Episode.Length }.Where(s => !string.IsNullOrWhiteSpace(s)));
+}
+
+public sealed partial class MainViewModel
+{
+    private static readonly HttpClient PodcastHttp = new() { Timeout = TimeSpan.FromSeconds(20) };
+    private readonly HashSet<string> _podcastClassified = new(StringComparer.OrdinalIgnoreCase);
+    private Audiobook? _podcastParent;
+    private bool _podcastBusy;
+    private string _podcastStatus = string.Empty;
+
+    public ObservableCollection<PodcastEpisodeRow> PodcastEpisodes { get; } = [];
+    public Audiobook? PodcastParent => _podcastParent;
+    public bool IsPodcastBusy => _podcastBusy;
+    public string PodcastStatus => _podcastStatus;
+    public bool HasPodcastStatus => !string.IsNullOrWhiteSpace(_podcastStatus);
+    public bool IsPodcastEpisodesPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.PodcastEpisodes;
+    public bool IsDetailPodcast => _detailBook?.IsPodcast == true;
+    public bool HasPodcastEpisodes => PodcastEpisodes.Count > 0;
+
+    /// <summary>Tells podcasts from audiobooks (once per session per title) so the card can offer an episodes page.</summary>
+    public async Task ClassifyPodcastsAsync()
+    {
+        try
+        {
+            var todo = _allBooks
+                .Where(b => AudiobookIds.IsAudible(b.Id) && string.IsNullOrEmpty(b.ContentKind) && string.IsNullOrEmpty(b.ParentAsin))
+                .Where(b => _podcastClassified.Add(b.Id))
+                .ToList();
+            if (todo.Count == 0) return;
+            var asins = todo.Select(b => b.Id[(b.Id.IndexOf(':') + 1)..]).ToList();
+            var found = await new AudiblePodcastCatalog(PodcastHttp).ClassifyAsync(asins);
+            var changed = false;
+            foreach (var book in todo)
+            {
+                var asin = book.Id[(book.Id.IndexOf(':') + 1)..];
+                if (!found.TryGetValue(asin, out var isPodcast)) continue;
+                await _repository.UpsertAsync(book with { ContentKind = isPodcast ? "Podcast" : "Book" });
+                changed = true;
+            }
+            if (changed) await ReloadAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Classification is a convenience; the Library keeps working without it.
+        }
+    }
+
+    private async Task LoadPodcastEpisodesAsync(Audiobook parent)
+    {
+        _podcastParent = parent;
+        PodcastEpisodes.Clear();
+        _podcastBusy = true;
+        _podcastStatus = string.Empty;
+        RaisePodcastState();
+        try
+        {
+            var asin = parent.Id[(parent.Id.IndexOf(':') + 1)..];
+            var episodes = await new AudiblePodcastCatalog(PodcastHttp).GetEpisodesAsync(asin);
+            if (_podcastParent?.Id != parent.Id) return;
+            foreach (var episode in episodes) PodcastEpisodes.Add(new PodcastEpisodeRow(episode));
+            if (episodes.Count == 0) _podcastStatus = "No episodes were found for this podcast.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _podcastStatus = "Could not load episodes: " + ex.Message;
+        }
+        finally
+        {
+            _podcastBusy = false;
+            RaisePodcastState();
+        }
+    }
+
+    public void OpenPodcastEpisodesPage(Audiobook parent)
+    {
+        _libraryPage = LibraryPage.PodcastEpisodes;
+        RaiseNavigationState();
+        _ = LoadPodcastEpisodesAsync(parent);
+    }
+
+    /// <summary>Called when the details of a podcast open, so its episodes sit just below About.</summary>
+    private void LoadDetailPodcastEpisodes()
+    {
+        OnPropertyChanged(nameof(IsDetailPodcast));
+        if (_detailBook is { IsPodcast: true } book) _ = LoadPodcastEpisodesAsync(book);
+    }
+
+    private void RaisePodcastState()
+    {
+        OnPropertyChanged(nameof(PodcastParent));
+        OnPropertyChanged(nameof(IsPodcastBusy));
+        OnPropertyChanged(nameof(PodcastStatus));
+        OnPropertyChanged(nameof(HasPodcastStatus));
+        OnPropertyChanged(nameof(HasPodcastEpisodes));
+    }
+
+    /// <summary>Creates (or reuses) the library card for one episode so it downloads like any Audible title.</summary>
+    public async Task<Audiobook> EnsureEpisodeCardAsync(PodcastEpisodeRow row)
+    {
+        var parent = _podcastParent;
+        var id = AudiobookIds.ForAudible(row.Episode.Asin);
+        var existing = _allBooks.FirstOrDefault(b => b.Id == id);
+        if (existing is not null) return existing;
+        var card = new Audiobook(id, row.Title, parent?.Author ?? string.Empty, parent?.Narrator ?? string.Empty,
+            row.Episode.Length, "Podcast episode")
+        {
+            ParentAsin = parent is null ? string.Empty : parent.Id[(parent.Id.IndexOf(':') + 1)..],
+            ContentKind = "Episode",
+            CoverImagePath = parent?.CoverImagePath,
+            CoverImageUrl = parent?.CoverImageUrl ?? string.Empty,
+            Series = parent?.Title ?? string.Empty
+        };
+        await _repository.UpsertAsync(card);
+        await ReloadAsync();
+        return _allBooks.FirstOrDefault(b => b.Id == id) ?? card;
+    }
+}
