@@ -671,6 +671,9 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <Button Content="Load more" HorizontalAlignment="Stretch" Padding="14,10"
+                    IsVisible="{Binding CanLoadMoreAudiobookBay}" IsEnabled="{Binding AudiobookBayControlsEnabled}"
+                    Click="AudiobookBayLoadMoreClicked"/>
           </StackPanel>
 
           <!-- Podcast: episodes only -->
@@ -729,6 +732,9 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <Button Content="Load more" HorizontalAlignment="Stretch" Padding="14,10"
+                    IsVisible="{Binding CanLoadMoreAudiobookBay}" IsEnabled="{Binding AudiobookBayControlsEnabled}"
+                    Click="AudiobookBayLoadMoreClicked"/>
           </StackPanel>
 
           <!-- Audiobook Bay: full listing information, fetched only when a card is opened -->
