@@ -636,7 +636,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
         var summary = text[(marker.Index + marker.Length)..];
         var end = Regex.Match(summary,
-            @"\s+(?:Disclaimer\b|Follow\s+Us\b|Related\s+Audio\s+Books\b|ADs?\s+Related\b|Creation\s+Date\b|This\s+is\s+a\s+Multifile\s+Torrent\b|Info\s+Hash\b|Announce\s+URL\b|Seeders?\b|Leechers?\b|Magnet\s+Link\b)",
+            @"\s+(?:Category|Language|Keywords|Shared\s+by|Posted|Format|Bitrate|File\s+Size|Written\s+by|Read\s+by|Disclaimer|Follow\s+Us|Related\s+Audio\s+Books|ADs?\s+Related|Creation\s+Date|This\s+is\s+a\s+Multifile\s+Torrent|Info\s+Hash|Announce\s+URL|Seeders?|Leechers?|Magnet\s+Link)\b\s*:?",
             RegexOptions.IgnoreCase);
         if (end.Success) summary = summary[..end.Index];
 
