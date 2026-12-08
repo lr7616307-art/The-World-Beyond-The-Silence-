@@ -25,6 +25,7 @@ public sealed record AudiobookBayBook(
     public bool HasLocalCover => !string.IsNullOrWhiteSpace(CoverPath);
     public bool HasNoLocalCover => !HasLocalCover;
     public bool HasNarrator => !string.IsNullOrWhiteSpace(Narrator);
+    public string DescriptionLabel => string.IsNullOrWhiteSpace(Description) ? "No description was provided with this listing." : Description;
     public string FileSizeLabel => FileSizeBytes > 0 ? FormatSize(FileSizeBytes) : "File size not provided";
     private static string FormatSize(long bytes)
     {
