@@ -374,6 +374,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     // ---- Torrent tab (magnet link / .torrent file) ----
     private readonly ITorrentLibrary? _torrentLibrary;
+    private readonly IAudiobookBayAccountService? _audiobookBayAccountService;
     private string _torrentSearchText = string.Empty;
     private string _audiobookBaySearchText = string.Empty;
     private string _audiobookBayUsername = string.Empty;
@@ -420,21 +421,93 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanAddTorrentFile));
     }
 
-    /// <summary>Audiobook Bay sign-in is separate from Audible and Telegram.</summary>
+    /// <summary>Restores the encrypted Audiobook Bay web session without storing the password.</summary>
+    public async Task InitializeAudiobookBayAccountAsync(CancellationToken cancellationToken = default)
+    {
+        if (_audiobookBayAccountService is null) return;
+        try
+        {
+            var state = await _audiobookBayAccountService.GetStateAsync(cancellationToken);
+            ApplyAudiobookBayAccountState(state);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            _audiobookBayConnected = false;
+            _audiobookBayAccountStatus = "Could not restore Audiobook Bay session: " + ex.Message;
+            RaiseAudiobookBayAccountState();
+        }
+    }
+
+    /// <summary>Audiobook Bay sign-in is independent from Audible and Telegram.</summary>
     public async Task ConnectAudiobookBayAsync(CancellationToken cancellationToken = default)
     {
         if (!CanConnectAudiobookBay) return;
+        if (_audiobookBayAccountService is null)
+        {
+            _audiobookBayAccountStatus = "Audiobook Bay sign-in is unavailable on this platform.";
+            OnPropertyChanged(nameof(AudiobookBayAccountStatus));
+            return;
+        }
         _audiobookBayBusy = true;
         OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(CanConnectAudiobookBay));
-        try { _audiobookBayAccountStatus = "Audiobook Bay authentication adapter is not connected in this build."; }
-        catch (Exception ex) when (ex is not OperationCanceledException) { _audiobookBayAccountStatus = "Sign-in failed: " + ex.Message; }
-        finally { _audiobookBayBusy = false; OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(CanConnectAudiobookBay)); OnPropertyChanged(nameof(AudiobookBayAccountStatus)); }
+        try
+        {
+            var state = await _audiobookBayAccountService.SignInAsync(
+                _audiobookBayUsername, _audiobookBayPassword, cancellationToken);
+            ApplyAudiobookBayAccountState(state);
+            if (state.IsConnected) _audiobookBayPassword = string.Empty;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { _audiobookBayAccountStatus = "Sign-in failed: " + ex.Message; }
+        finally
+        {
+            _audiobookBayBusy = false;
+            OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+            OnPropertyChanged(nameof(CanConnectAudiobookBay));
+            OnPropertyChanged(nameof(AudiobookBayPassword));
+            OnPropertyChanged(nameof(AudiobookBayAccountStatus));
+        }
     }
 
-    public void DisconnectAudiobookBay()
+    public async Task DisconnectAudiobookBayAsync(CancellationToken cancellationToken = default)
     {
-        _audiobookBayConnected = false; _audiobookBayPassword = string.Empty; _audiobookBayAccountStatus = "Not connected";
-        OnPropertyChanged(nameof(IsAudiobookBayConnected)); OnPropertyChanged(nameof(IsAudiobookBayNotConnected)); OnPropertyChanged(nameof(AudiobookBayAccountStatus));
+        _audiobookBayBusy = true;
+        OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+        try
+        {
+            if (_audiobookBayAccountService is not null)
+                ApplyAudiobookBayAccountState(await _audiobookBayAccountService.SignOutAsync(cancellationToken));
+            else
+                ApplyAudiobookBayAccountState(new AudiobookBayAccountState(false, Message: "Not connected"));
+            _audiobookBayPassword = string.Empty;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { _audiobookBayAccountStatus = "Could not disconnect: " + ex.Message; }
+        finally
+        {
+            _audiobookBayBusy = false;
+            OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+            OnPropertyChanged(nameof(AudiobookBayPassword));
+            OnPropertyChanged(nameof(AudiobookBayAccountStatus));
+        }
+    }
+
+    private void ApplyAudiobookBayAccountState(AudiobookBayAccountState state)
+    {
+        _audiobookBayConnected = state.IsConnected;
+        if (!string.IsNullOrWhiteSpace(state.Username)) _audiobookBayUsername = state.Username;
+        _audiobookBayAccountStatus = state.Message ?? (state.IsConnected ? "Connected" : "Not connected");
+        RaiseAudiobookBayAccountState();
+    }
+
+    private void RaiseAudiobookBayAccountState()
+    {
+        OnPropertyChanged(nameof(AudiobookBayUsername));
+        OnPropertyChanged(nameof(IsAudiobookBayConnected));
+        OnPropertyChanged(nameof(IsAudiobookBayNotConnected));
+        OnPropertyChanged(nameof(AudiobookBayAccountStatus));
+        OnPropertyChanged(nameof(CanSearchAudiobookBay));
     }
 
     public async Task SearchAudiobookBayAsync(CancellationToken cancellationToken = default)
@@ -1611,9 +1684,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         SelectedBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
     }
 
-    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, IAudiobookDetailsProvider? audiobookDetailsProvider = null, IDownloadSettingsStore? downloadSettingsStore = null, ITelegramAccountService? telegramAccount = null, TelegramCatalogueService? telegramCatalogue = null, ITorrentLibrary? torrentLibrary = null)
+    public MainViewModel(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null, LocalAudioImportService? audioImportService = null, CoverArtImportService? coverArtImportService = null, ISyncStateStore? syncStateStore = null, Func<string>? widevineDiagnosticFactory = null, AudiobookFileImportService? audiobookFileImportService = null, IAudiobookDetailsProvider? audiobookDetailsProvider = null, IDownloadSettingsStore? downloadSettingsStore = null, ITelegramAccountService? telegramAccount = null, TelegramCatalogueService? telegramCatalogue = null, ITorrentLibrary? torrentLibrary = null, IAudiobookBayAccountService? audiobookBayAccountService = null)
     {
         _torrentLibrary = torrentLibrary;
+        _audiobookBayAccountService = audiobookBayAccountService;
         _telegramAccount = telegramAccount;
         _telegramCatalogue = telegramCatalogue;
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
