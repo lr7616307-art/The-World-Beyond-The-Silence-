@@ -306,25 +306,25 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             var html = await response.Content.ReadAsStringAsync(cancellationToken);
             if (LooksLikeBotChallenge(html)) throw new HttpRequestException("Audiobook Bay requires a browser security check.");
             var text = HtmlToText(html);
-            var hashMatch = Regex.Match(text, @"Info\\s*Hash\\s*:\\s*([0-9a-f]{40})", RegexOptions.IgnoreCase);
+            var hashMatch = Regex.Match(text, @"Info\s*Hash\s*:\s*([0-9a-f]{40})", RegexOptions.IgnoreCase);
             var hash = hashMatch.Success ? hashMatch.Groups[1].Value.ToLowerInvariant() : string.Empty;
             var magnet = hash.Length == 40
                 ? "magnet:?xt=urn:btih:" + hash + "&dn=" + Uri.EscapeDataString(book.Title)
                 : string.Empty;
             var description = string.Empty;
-            var summaryMatch = Regex.Match(html, @"(?:<h[1-6][^>]*>\\s*Summary\\s*</h[1-6]>)(?<summary>[\\s\\S]*?)(?:Announce\\s*URL|Torrent\\s*Download)", RegexOptions.IgnoreCase);
+            var summaryMatch = Regex.Match(html, @"(?:<h[1-6][^>]*>\s*Summary\s*</h[1-6]>)(?<summary>[\s\S]*?)(?:Announce\s*URL|Torrent\s*Download)", RegexOptions.IgnoreCase);
             if (summaryMatch.Success) description = HtmlToText(summaryMatch.Groups["summary"].Value);
             if (description.Length > 6000) description = description[..6000];
             return book with
             {
                 Title = FirstNonEmpty(ExtractHeading(html), book.Title),
-                Author = FirstNonEmpty(ExtractLabel(text, @"Written\\s+by"), book.Author),
+                Author = FirstNonEmpty(ExtractLabel(text, @"Written\s+by"), book.Author),
                 Category = ExtractLabel(text, @"Category"),
                 Language = ExtractLabel(text, @"Language"),
-                Uploader = ExtractLabel(text, @"Shared\\s+by"),
+                Uploader = ExtractLabel(text, @"Shared\s+by"),
                 Format = ExtractLabel(text, @"Format"),
                 Bitrate = ExtractLabel(text, @"Bitrate"),
-                FileSizeBytes = ParseFileSize(ExtractLabel(text, @"File\\s+Size")),
+                FileSizeBytes = ParseFileSize(ExtractLabel(text, @"File\s+Size")),
                 Description = description,
                 InfoHash = hash,
                 MagnetLink = magnet,
@@ -338,7 +338,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
     {
         var results = new List<AudiobookBayBook>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (Match link in Regex.Matches(html, @"<a\\b(?<attrs>[^>]*)>(?<body>[\\s\\S]*?)</a\\s*>", RegexOptions.IgnoreCase))
+        foreach (Match link in Regex.Matches(html, @"<a\b(?<attrs>[^>]*)>(?<body>[\s\S]*?)</a\s*>", RegexOptions.IgnoreCase))
         {
             var href = ReadAttribute(link.Groups["attrs"].Value, "href");
             if (string.IsNullOrWhiteSpace(href) || !href.Contains("/abss/", StringComparison.OrdinalIgnoreCase)) continue;
@@ -355,13 +355,13 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             var split = title.LastIndexOf(" - ", StringComparison.Ordinal);
             if (split > 0 && split < title.Length - 3) { author = title[(split + 3)..].Trim(); title = title[..split].Trim(); }
             var cover = ExtractCover(cardHtml);
-            var size = ParseFileSize(ExtractLabel(text, @"File\\s+Size"));
+            var size = ParseFileSize(ExtractLabel(text, @"File\s+Size"));
             var format = ExtractLabel(text, @"Format");
             var bitrate = ExtractLabel(text, @"Bitrate");
             var id = detailsUri.AbsolutePath.TrimEnd('/');
             results.Add(new AudiobookBayBook(id, title, author, detailsUri.AbsoluteUri,
                 cover, ExtractLabel(text, @"Category"), ExtractLabel(text, @"Language"),
-                ExtractLabel(text, @"Shared\\s+by"), ExtractLabel(text, @"Posted"),
+                ExtractLabel(text, @"Shared\s+by"), ExtractLabel(text, @"Posted"),
                 format, bitrate, size));
         }
         return results;
@@ -369,26 +369,26 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
     private static string HtmlToText(string html)
     {
-        var text = Regex.Replace(html, @"<(script|style)\\b[\\s\\S]*?</\\1>", " ", RegexOptions.IgnoreCase);
+        var text = Regex.Replace(html, @"<(script|style)\b[\s\S]*?</\1>", " ", RegexOptions.IgnoreCase);
         text = Regex.Replace(text, @"<[^>]+>", " ");
-        return Regex.Replace(WebUtility.HtmlDecode(text), @"\\s+", " ").Trim();
+        return Regex.Replace(WebUtility.HtmlDecode(text), @"\s+", " ").Trim();
     }
 
     private static string ExtractLabel(string text, string label)
     {
-        var match = Regex.Match(text, label + @"\\s*:\\s*(.*?)(?=\\s+(?:Category|Language|Keywords|Shared by|Posted|Format|Bitrate|File Size|Written by|Summary|Announce URL|Creation Date|Info Hash)\\s*:|$)", RegexOptions.IgnoreCase);
+        var match = Regex.Match(text, label + @"\s*:\s*(.*?)(?=\s+(?:Category|Language|Keywords|Shared by|Posted|Format|Bitrate|File Size|Written by|Summary|Announce URL|Creation Date|Info Hash)\s*:|$)", RegexOptions.IgnoreCase);
         return match.Success ? match.Groups[1].Value.Trim().Trim('|') : string.Empty;
     }
 
     private static string ExtractHeading(string html)
     {
-        var match = Regex.Match(html, @"<h1\\b[^>]*>(?<value>[\\s\\S]*?)</h1>", RegexOptions.IgnoreCase);
+        var match = Regex.Match(html, @"<h1\b[^>]*>(?<value>[\s\S]*?)</h1>", RegexOptions.IgnoreCase);
         return match.Success ? HtmlToText(match.Groups["value"].Value) : string.Empty;
     }
 
     private static string ExtractCover(string html)
     {
-        var match = Regex.Match(html, @"<img\\b(?<attrs>[^>]*)>", RegexOptions.IgnoreCase);
+        var match = Regex.Match(html, @"<img\b(?<attrs>[^>]*)>", RegexOptions.IgnoreCase);
         var src = match.Success ? ReadAttribute(match.Groups["attrs"].Value, "src") : null;
         if (string.IsNullOrWhiteSpace(src)) return string.Empty;
         return Uri.TryCreate(SiteRoot, WebUtility.HtmlDecode(src), out var uri)
@@ -397,7 +397,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
     private static long ParseFileSize(string value)
     {
-        var match = Regex.Match(value, @"([0-9]+(?:[.,][0-9]+)?)\\s*(B|KB|MB|GB|TB)", RegexOptions.IgnoreCase);
+        var match = Regex.Match(value, @"([0-9]+(?:[.,][0-9]+)?)\s*(B|KB|MB|GB|TB)", RegexOptions.IgnoreCase);
         if (!match.Success || !double.TryParse(match.Groups[1].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var amount)) return 0;
         var power = match.Groups[2].Value.ToUpperInvariant() switch { "B" => 0, "KB" => 1, "MB" => 2, "GB" => 3, "TB" => 4, _ => 0 };
         return (long)Math.Min(long.MaxValue, amount * Math.Pow(1024, power));
