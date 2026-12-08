@@ -1714,9 +1714,6 @@ public partial class MainView : UserControl
         => _viewModel.OpenAudiobookBaySearchPage();
     private async void AudiobookBayOpenLatestClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => await _viewModel.OpenAudiobookBayLatestPageAsync();
-    private async void AudiobookBaySearchGotFocus(object? sender, Avalonia.Input.FocusChangedEventArgs e)
-        => await _viewModel.BrowseAudiobookBayAsync();
-
     private async void AudiobookBayResultDetailsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: AudiobookBayBook result })
