@@ -118,10 +118,14 @@ public sealed class LibrarySyncService
 
         var manual = existing.Where(book => !AudiobookIds.IsAudible(book.Id)
             && book.Status != "Library" && book.Status != "Demo");
-        // Podcast episodes the user chose to download are not in the library listing; keep them.
-        var keptEpisodes = existing.Where(book => AudiobookIds.IsAudible(book.Id) && !string.IsNullOrEmpty(book.ParentAsin)
-            && !ids.Contains(book.Id));
-        var merged = manual.Concat(mergedProviderBooks).Concat(keptEpisodes).ToArray();
+        // Podcast episodes and titles manually added from catalogue search are not
+        // necessarily returned by the purchased-library endpoint. Preserve both.
+        var retainedProviderEntries = existing.Where(book =>
+            AudiobookIds.IsAudible(book.Id)
+            && !ids.Contains(book.Id)
+            && (!string.IsNullOrEmpty(book.ParentAsin)
+                || string.Equals(book.Status, "Added from Audible search", StringComparison.Ordinal)));
+        var merged = manual.Concat(mergedProviderBooks).Concat(retainedProviderEntries).ToArray();
         cancellationToken.ThrowIfCancellationRequested();
         await _repository.ReplaceAllAsync(merged, cancellationToken);
         return mapped.Count;
