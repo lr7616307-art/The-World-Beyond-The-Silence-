@@ -317,6 +317,9 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     {
         try
         {
+            // Do not trust Client.User alone: it remains populated after a transport drop.
+            // Recreate the client from the encrypted session to verify a fresh connection.
+            await ResetConnectionAsync(cancellationToken);
             var client = await GetConnectedClientAsync(cancellationToken);
             return client?.User is not null;
         }
