@@ -33,9 +33,13 @@ public sealed partial class MainViewModel
     {
         try
         {
+            // Do not mark an ASIN as classified until Audible actually returns it.
+            // Network failures and marketplace misses must be retried on the next sync/load.
             var todo = _allBooks
-                .Where(b => AudiobookIds.IsAudible(b.Id) && string.IsNullOrEmpty(b.ContentKind) && string.IsNullOrEmpty(b.ParentAsin))
-                .Where(b => _podcastClassified.Add(b.Id))
+                .Where(b => AudiobookIds.IsAudible(b.Id)
+                    && string.IsNullOrEmpty(b.ContentKind)
+                    && string.IsNullOrEmpty(b.ParentAsin)
+                    && !_podcastClassified.Contains(b.Id))
                 .ToList();
             if (todo.Count == 0) return;
             var asins = todo.Select(b => b.Id[(b.Id.IndexOf(':') + 1)..]).ToList();
@@ -46,6 +50,7 @@ public sealed partial class MainViewModel
                 var asin = book.Id[(book.Id.IndexOf(':') + 1)..];
                 if (!found.TryGetValue(asin, out var isPodcast)) continue;
                 await _repository.UpsertAsync(book with { ContentKind = isPodcast ? "Podcast" : "Book" });
+                _podcastClassified.Add(book.Id);
                 changed = true;
             }
             if (changed) await ReloadAsync();
