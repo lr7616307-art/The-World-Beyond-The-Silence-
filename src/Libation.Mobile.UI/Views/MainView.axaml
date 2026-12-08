@@ -759,7 +759,7 @@
             <Button Content="Show Latest Audiobook" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                     Padding="16,14" Click="AudiobookBayOpenLatestClicked"/>
             <Border Height="1" Background="#40324F" Margin="0,8"/>
-            <TextBlock Text="Add torrent manually" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock Text="Add Torrent" FontSize="16" FontWeight="SemiBold"/>
             <TextBox PlaceholderText="Paste a magnet link" Text="{Binding TorrentMagnetInput}" AcceptsReturn="False"/>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
               <Button Grid.Column="0" Content="Add magnet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
