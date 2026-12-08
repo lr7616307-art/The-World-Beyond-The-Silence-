@@ -464,6 +464,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             return;
         }
         _audiobookBayBusy = true;
+        _audiobookBayAccountStatus = "Connecting to Audiobook Bay…";
+        OnPropertyChanged(nameof(AudiobookBayAccountStatus));
         OnPropertyChanged(nameof(AudiobookBayControlsEnabled)); OnPropertyChanged(nameof(CanConnectAudiobookBay));
         try
         {
