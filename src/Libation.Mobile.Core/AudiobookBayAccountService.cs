@@ -456,7 +456,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 : string.Empty;
             var description = ExtractDescription(text);
             if (description.Length > 6000) description = description[..6000];
-            var author = FirstNonEmpty(ExtractClassText(html, "author"), ExtractWrittenBy(text), book.Author);
+            var author = FirstNonEmpty(ExtractClassText(html, "author"), FirstNonEmpty(ExtractWrittenBy(text), book.Author));
             var narrator = ExtractClassText(html, "narrator");
             return book with
             {
@@ -582,7 +582,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
     {
         var marker = Regex.Match(text, @"(?:Publisher[’']?s\s+)?Summary\s*[:：-]?\s*", RegexOptions.IgnoreCase);
         if (!marker.Success) return string.Empty;
-        var summary = text[marker.Index + marker.Length..];
+        var summary = text[(marker.Index + marker.Length)..];
         var end = Regex.Match(summary, @"\s+(?:Creation Date|This is a Multifile Torrent|Info Hash)\s*:?", RegexOptions.IgnoreCase);
         if (end.Success) summary = summary[..end.Index];
         return summary.Trim();
