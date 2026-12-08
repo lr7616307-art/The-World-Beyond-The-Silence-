@@ -1710,6 +1710,53 @@ public partial class MainView : UserControl
     private async void AudiobookBayConnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConnectAudiobookBayAsync();
     private async void AudiobookBayDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.DisconnectAudiobookBayAsync();
     private async void AudiobookBaySearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SearchAudiobookBayAsync();
+
+    private async void AudiobookBayResultDetailsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: AudiobookBayBook result })
+            await _viewModel.OpenAudiobookBayDetailsAsync(result);
+    }
+
+    private async void AudiobookBayResultAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: AudiobookBayBook result }) return;
+        var added = await _viewModel.AddAudiobookBayResultAsync(result);
+        if (added is not null)
+            _viewModel.ReportTorrentStatus($"Added “{added.Title}” to your Audiobook Bay library. Tap its download icon when ready.");
+    }
+
+    private async void AudiobookBayDetailAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedAudiobookBayBook is not { } result) return;
+        var added = await _viewModel.AddAudiobookBayResultAsync(result);
+        if (added is not null)
+            _viewModel.ReportTorrentStatus($"Added “{added.Title}” to your Audiobook Bay library.");
+    }
+
+    private async void AudiobookBayDetailDownloadClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedAudiobookBayBook is not { } result) return;
+        var book = await _viewModel.AddAudiobookBayResultAsync(result);
+        if (book is null) return;
+        if (_downloadQueue is null)
+        {
+            _viewModel.ReportAudioStatus("The download queue is not available in this build.");
+            return;
+        }
+        await _viewModel.EnqueueSourceDownloadAsync(book);
+        await _viewModel.RefreshDownloadQueueAsync();
+        await StartPendingDownloadsAsync(book.Id);
+        var refreshed = await _viewModel.RefreshAudiobookStateAsync(book.Id) ?? book;
+        var item = (await _downloadQueue.GetItemsAsync()).FirstOrDefault(x => x.AudiobookId == book.Id);
+        _viewModel.ReportAudioStatus(item?.Status switch
+        {
+            DownloadStatus.Completed when !string.IsNullOrWhiteSpace(refreshed.AudioFilePath) => "Download finished. Tap Play to listen.",
+            DownloadStatus.Failed => item.ErrorMessage ?? "The Audiobook Bay torrent download failed. Try again.",
+            DownloadStatus.Downloading => "The download is running. See Settings → Downloads for progress.",
+            _ => "Audiobook Bay download queued."
+        });
+    }
+
     private async void AddTorrentMagnetClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTorrentMagnetAsync();
 
     private async void AddTorrentFileClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
