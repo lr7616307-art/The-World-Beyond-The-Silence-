@@ -3,7 +3,7 @@ using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
 
-public enum LibraryPage { None, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd }
+public enum LibraryPage { None, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayDetails }
 
 /// <summary>The three-dot pages of the Library tab, and uploading a book to Telegram.</summary>
 public sealed partial class MainViewModel
@@ -16,6 +16,7 @@ public sealed partial class MainViewModel
     public bool IsTelegramManagePage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TelegramManage;
     public bool IsTelegramChannelPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TelegramChannel;
     public bool IsTorrentAddPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TorrentAdd;
+    public bool IsAudiobookBayDetailsPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayDetails;
     public bool IsTelegramUploadPage => _selectedTabIndex == 0 && OverlayFree && _isTelegramUploadVisible;
 
     private void RaiseLibraryPageState()
@@ -25,6 +26,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsTelegramManagePage));
         OnPropertyChanged(nameof(IsTelegramChannelPage));
         OnPropertyChanged(nameof(IsTorrentAddPage));
+        OnPropertyChanged(nameof(IsAudiobookBayDetailsPage));
         OnPropertyChanged(nameof(IsTelegramUploadPage));
     }
 
@@ -49,7 +51,12 @@ public sealed partial class MainViewModel
 
     public void CloseLibraryPage()
     {
-        _libraryPage = _libraryPage == LibraryPage.TelegramChannel ? LibraryPage.TelegramManage : LibraryPage.None;
+        _libraryPage = _libraryPage switch
+        {
+            LibraryPage.TelegramChannel => LibraryPage.TelegramManage,
+            LibraryPage.AudiobookBayDetails => LibraryPage.TorrentAdd,
+            _ => LibraryPage.None
+        };
         RaiseNavigationState();
     }
 
