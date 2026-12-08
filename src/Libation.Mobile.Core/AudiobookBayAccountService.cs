@@ -89,7 +89,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             if (form is null)
                 return new AudiobookBayAccountState(false, Message: "Could not identify Audiobook Bay's login form. The website may have changed.");
 
-            var fields = ParseFormFields(form.Value.Html);
+            var fields = ParseFormFields(form.Html);
             var passwordField = fields.FirstOrDefault(x => x.Type.Equals("password", StringComparison.OrdinalIgnoreCase));
             var usernameField = fields.FirstOrDefault(x =>
                 x.Type.Equals("text", StringComparison.OrdinalIgnoreCase)
@@ -109,7 +109,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 values.Add(new KeyValuePair<string, string>(field.Name, value));
             }
 
-            var action = Uri.TryCreate(LoginUri, form.Value.Action, out var target) ? target : LoginUri;
+            var action = Uri.TryCreate(LoginUri, form.Action, out var target) ? target : LoginUri;
             using var request = new HttpRequestMessage(HttpMethod.Post, target ?? action)
             {
                 Content = new FormUrlEncodedContent(values)
