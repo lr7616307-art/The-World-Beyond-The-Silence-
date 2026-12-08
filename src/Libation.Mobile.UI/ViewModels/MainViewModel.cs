@@ -376,6 +376,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private readonly ITorrentLibrary? _torrentLibrary;
     private readonly IAudiobookBayAccountService? _audiobookBayAccountService;
     private readonly IAudiobookBayCatalogue? _audiobookBayCatalogue;
+    private static readonly HttpClient AudiobookBayCoverHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
     private string _torrentSearchText = string.Empty;
     private string _audiobookBaySearchText = string.Empty;
     private string _audiobookBayUsername = string.Empty;
@@ -526,7 +527,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (_audiobookBayCatalogue is null)
                 throw new InvalidOperationException("Audiobook Bay search is unavailable on this platform.");
             var results = await _audiobookBayCatalogue.SearchAsync(_audiobookBaySearchText.Trim(), cancellationToken);
-            foreach (var result in results) AudiobookBaySearchResults.Add(result);
+            foreach (var result in results)
+                AudiobookBaySearchResults.Add(await CacheAudiobookBayCoverAsync(result, cancellationToken));
             _audiobookBaySearchStatus = results.Count == 0
                 ? "No audiobooks found. Try another title or author."
                 : $"Found {results.Count} audiobook(s). Select Details to review a title or Add to add it to your library.";
@@ -540,6 +542,29 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(CanSearchAudiobookBay));
             OnPropertyChanged(nameof(AudiobookBaySearchStatus));
         }
+    }
+
+    private async Task<AudiobookBayBook> CacheAudiobookBayCoverAsync(AudiobookBayBook result, CancellationToken cancellationToken)
+    {
+        if (_coverArtImportService is null || string.IsNullOrWhiteSpace(result.CoverImageUrl)
+            || !Uri.TryCreate(result.CoverImageUrl, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || !uri.Host.Equals("audiobookbay.lu", StringComparison.OrdinalIgnoreCase))
+            return result;
+        try
+        {
+            using var response = await AudiobookBayCoverHttp.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            if (response.Content.Headers.ContentLength is > CoverArtImportService.DefaultMaximumFileBytes) return result;
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var extension = Path.GetExtension(uri.AbsolutePath);
+            if (!CoverArtImportService.IsSupportedFileName("cover" + extension)) return result;
+            var path = await _coverArtImportService.ImportAsync(
+                "audiobookbay-search:" + result.Id, "cover" + extension, stream, cancellationToken);
+            return result with { CoverPath = path };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception) { return result; }
     }
 
     public async Task OpenAudiobookBayDetailsAsync(AudiobookBayBook result, CancellationToken cancellationToken = default)
@@ -584,7 +609,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             {
                 FileSizeBytes = details.FileSizeBytes,
                 Description = BuildAudiobookBayDescription(details),
-                CoverImageUrl = details.CoverImageUrl
+                CoverImageUrl = details.CoverImageUrl,
+                CoverImagePath = details.CoverPath
             };
             if (existing is not null)
                 book = existing with
@@ -593,6 +619,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                     Author = details.Author,
                     Description = BuildAudiobookBayDescription(details),
                     CoverImageUrl = details.CoverImageUrl,
+                    CoverImagePath = details.CoverPath ?? existing.CoverImagePath,
                     FileSizeBytes = Math.Max(existing.FileSizeBytes, details.FileSizeBytes)
                 };
             await _repository.UpsertAsync(book, cancellationToken);
