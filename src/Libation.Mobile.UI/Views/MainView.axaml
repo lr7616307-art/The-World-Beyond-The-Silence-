@@ -791,10 +791,11 @@
               <StackPanel Spacing="8">
                 <TextBlock Text="Audiobook Bay" FontSize="18" FontWeight="Bold"/>
                 <TextBlock Text="{Binding AudiobookBayAccountStatus}" FontSize="13" Foreground="#C4B5FD" TextWrapping="Wrap"/>
+                <ProgressBar Height="4" IsIndeterminate="True" IsVisible="{Binding IsAudiobookBayBusy}"/>
                 <StackPanel Spacing="8" IsVisible="{Binding IsAudiobookBayNotConnected}">
                   <TextBox PlaceholderText="Username" Text="{Binding AudiobookBayUsername}"/>
                   <TextBox PlaceholderText="Password" Text="{Binding AudiobookBayPassword}" PasswordChar="●"/>
-                  <Button Content="Connect Audiobook Bay" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding CanConnectAudiobookBay}" Click="AudiobookBayConnectClicked"/>
+                  <Button Content="{Binding AudiobookBayConnectButtonText}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding CanConnectAudiobookBay}" Click="AudiobookBayConnectClicked"/>
                 </StackPanel>
                 <Button Content="Disconnect Audiobook Bay" HorizontalAlignment="Stretch" IsVisible="{Binding IsAudiobookBayConnected}" Click="AudiobookBayDisconnectClicked"/>
               </StackPanel>
