@@ -900,7 +900,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string TelegramAccountStatus => TelegramStep switch
     {
         TelegramLoginStep.NotConfigured => "Telegram is not configured in this build.",
-        TelegramLoginStep.SignedIn => "Connected",
+        TelegramLoginStep.SignedIn => _telegramConnectionOnline == false ? "Signed in, but not reachable right now. Tap Sync to reconnect." : "Connected",
         TelegramLoginStep.AwaitingCode => "Enter the code Telegram sent you.",
         TelegramLoginStep.AwaitingPassword => "Enter your Telegram two-step verification password.",
         _ => "Not connected. Sign in with your phone number."
@@ -915,6 +915,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _telegramConnectionStatus = state.Step == TelegramLoginStep.NotConfigured ? "Not configured" : "Disconnected";
         }
         if (state.AccountChanged) _ = ForgetPreviousTelegramAccountAsync();
+        if (state.Step == TelegramLoginStep.SignedIn) StartTelegramKeepAlive();
         if (state.Step != TelegramLoginStep.AwaitingCode) TelegramCodeInput = string.Empty;
         if (state.Step != TelegramLoginStep.AwaitingPassword) TelegramPasswordInput = string.Empty;
         if (state.Step == TelegramLoginStep.SignedIn) TelegramPhoneInput = string.Empty;
@@ -1066,6 +1067,16 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             {
                 _telegramConnectionOnline = await _telegramAccount.CheckConnectionAsync(cancellationToken);
                 _telegramConnectionStatus = _telegramConnectionOnline == true ? "Connected" : "Connection unavailable — tap Sync to retry";
+                if (_telegramConnectionOnline != true)
+                {
+                    // Telegram may have ended the login: the Account tab must then say so instead of "Connected".
+                    var latest = await _telegramAccount.GetStateAsync(cancellationToken);
+                    if (latest.Step != TelegramLoginStep.SignedIn)
+                    {
+                        ApplyTelegramState(latest with { Message = "Telegram signed this device out. Connect Telegram again in Account." });
+                        _telegramConnectionStatus = "Disconnected";
+                    }
+                }
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception) { _telegramConnectionOnline = false; _telegramConnectionStatus = "Connection unavailable — tap Sync to retry"; }
@@ -1077,11 +1088,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 return new SourceSyncOutcome(false, TelegramScanStatus);
             }
         }
-        if (_telegramCatalogue is not null && CanChooseTelegramChats && _telegramSelectedCount == 0 && !_isTelegramScanning)
+        if (_telegramAccount is not null && IsTelegramSignedIn)
         {
-            // Nothing chosen yet: Sync opens the channel and group page instead of doing nothing.
-            OpenLibraryMenu();
-            return new SourceSyncOutcome(true, string.Empty, Skipped: true);
+            // Sync for Telegram only keeps the connection alive (or restores it). Files are picked per channel.
+            TelegramScanStatus = "Telegram is connected.";
+            return new SourceSyncOutcome(true, TelegramScanStatus);
         }
         if (_telegramCatalogue is null || !CanScanTelegram) return new SourceSyncOutcome(true, string.Empty, Skipped: true);
         _isTelegramScanning = true;
@@ -1896,6 +1907,16 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _isQueueRemovalConfirmationVisible = true;
         OnPropertyChanged(nameof(QueueRemovalConfirmationMessage));
         OnPropertyChanged(nameof(IsQueueRemovalConfirmationVisible));
+    }
+
+    /// <summary>Hides the confirmation straight away and hands back the item to remove.</summary>
+    public string? TakePendingQueueRemoval()
+    {
+        var id = _pendingQueueRemovalId;
+        _pendingQueueRemovalId = null;
+        _isQueueRemovalConfirmationVisible = false;
+        OnPropertyChanged(nameof(IsQueueRemovalConfirmationVisible));
+        return id;
     }
 
     public void CancelQueueRemoval()

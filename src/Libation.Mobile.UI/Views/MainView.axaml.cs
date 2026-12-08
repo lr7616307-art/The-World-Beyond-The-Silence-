@@ -179,6 +179,16 @@ public partial class MainView : UserControl
             if (_activeView is not null && _activeView.TryGetTarget(out var activeView))
                 Dispatcher.UIThread.Post(async () => await activeView.ResumeOrStartAsync());
         };
+        PlatformDownloadPauseBookAction = id =>
+        {
+            if (_activeView is not null && _activeView.TryGetTarget(out var activeView))
+                Dispatcher.UIThread.Post(async () => await activeView.PauseOneDownloadAsync(id, quiet: true));
+        };
+        PlatformDownloadResumeBookAction = id =>
+        {
+            if (_activeView is not null && _activeView.TryGetTarget(out var activeView))
+                Dispatcher.UIThread.Post(async () => await activeView.ResumeItemAsync(id));
+        };
         PlatformWidevineOfflineDownloadCompletedAction = asin =>
         {
             if (_activeView is null || !_activeView.TryGetTarget(out var activeView))
@@ -2531,13 +2541,18 @@ public partial class MainView : UserControl
     {
         if (_downloadWorker is null || !_downloadWorker.PauseItem(audiobookId))
             return;
-        // Wait (briefly) until the book has really stopped and been marked Paused.
-        for (var i = 0; i < 100 && _downloadQueue is not null; i++)
-        {
-            var item = (await _downloadQueue.GetItemsAsync()).FirstOrDefault(x => x.AudiobookId == audiobookId);
-            if (item is null || item.Status != DownloadStatus.Downloading) break;
-            await Task.Delay(100);
-        }
+        // Wait (briefly) until the book has really stopped and been marked Paused, off the UI thread.
+        var queue = _downloadQueue;
+        if (queue is not null)
+            await Task.Run(async () =>
+            {
+                for (var i = 0; i < 100; i++)
+                {
+                    var item = (await queue.GetItemsAsync()).FirstOrDefault(x => x.AudiobookId == audiobookId);
+                    if (item is null || item.Status != DownloadStatus.Downloading) break;
+                    await Task.Delay(100);
+                }
+            });
         await _viewModel.RefreshDownloadQueueAsync();
         if (!quiet)
             _viewModel.ReportDownloadSettingsStatus("Download paused. Partial bytes are saved and will be used when you resume.");
@@ -2590,17 +2605,26 @@ public partial class MainView : UserControl
 
     private async void ConfirmQueueRemovalClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        var pendingId = _viewModel.PendingQueueRemovalId;
-        if (!string.IsNullOrWhiteSpace(pendingId) && _downloadQueue is not null)
+        var id = _viewModel.TakePendingQueueRemoval();
+        if (string.IsNullOrWhiteSpace(id) || _downloadQueue is null) return;
+        var queue = _downloadQueue;
+        var worker = _downloadWorker;
+        // A running book is stopped first and removed once it has really stopped (the queue refuses to
+        // drop a Downloading entry). All of that waiting happens off the UI thread.
+        var removed = await Task.Run(async () =>
         {
-            var pendingItem = (await _downloadQueue.GetItemsAsync())
-                .FirstOrDefault(item => item.AudiobookId == pendingId);
-            // Stop it in the background; removal must not wait for a transport to unwind.
-            if (pendingItem?.Status == DownloadStatus.Downloading)
-                _downloadWorker?.PauseItem(pendingId);
-        }
-
-        await _viewModel.ConfirmQueueRemovalAsync();
+            for (var attempt = 0; attempt < 100; attempt++)
+            {
+                var item = (await queue.GetItemsAsync()).FirstOrDefault(x => x.AudiobookId == id);
+                if (item is null) return true;
+                if (item.Status == DownloadStatus.Downloading) worker?.PauseItem(id);
+                else if (await queue.RemoveAsync(id)) return true;
+                await Task.Delay(100);
+            }
+            return false;
+        });
+        await _viewModel.RefreshDownloadQueueAsync();
+        if (!removed) _viewModel.ReportDownloadSettingsStatus("The download is still stopping. Tap Remove again in a moment.");
     }
 
     private string? _preferredNextDownloadId;

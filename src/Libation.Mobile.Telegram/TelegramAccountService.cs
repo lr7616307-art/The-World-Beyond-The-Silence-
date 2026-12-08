@@ -21,10 +21,17 @@ internal sealed class SecretBackedSessionStream : MemoryStream
     private readonly ISecretStore _secrets;
     private readonly string _key;
 
+    /// <summary>
+    /// Writes to the secret store only while allowed. A reconnect that fails must never overwrite the saved
+    /// login with a half-empty session, which is what made the account look connected but stop working.
+    /// </summary>
+    public bool AllowPersist { get; set; }
+
     public SecretBackedSessionStream(ISecretStore secrets, string key, byte[]? existing)
     {
         _secrets = secrets;
         _key = key;
+        AllowPersist = existing is not { Length: > 0 }; // a brand-new login may save; a restored one waits until it is confirmed
         if (existing is { Length: > 0 })
         {
             Write(existing, 0, existing.Length);
@@ -54,6 +61,7 @@ internal sealed class SecretBackedSessionStream : MemoryStream
     /// <summary>Saves the current session into the secret store.</summary>
     public void Persist()
     {
+        if (!AllowPersist) return;
         byte[] bytes;
         try { bytes = ToArray(); } catch (ObjectDisposedException) { return; }
         if (bytes.Length == 0) return;
@@ -65,6 +73,8 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
 {
     internal const string SessionKey = "telegram.session.v1";
     internal const string NameKey = "telegram.display_name.v1";
+    /// <summary>Copy of the last session that was confirmed to be logged in.</summary>
+    internal const string SessionBackupKey = "telegram.session.backup.v1";
     internal const string UsernameKey = "telegram.username.v1";
     /// <summary>Kept across sign-out so a different account signing in later can be recognised.</summary>
     internal const string LastUserIdKey = "telegram.last_user_id.v1";
@@ -164,6 +174,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         {
             DisposeClient();
             await _secrets.RemoveAsync(SessionKey, cancellationToken);
+            await _secrets.RemoveAsync(SessionBackupKey, cancellationToken);
             await _secrets.RemoveAsync(NameKey, cancellationToken);
             await _secrets.RemoveAsync(UsernameKey, cancellationToken);
             DeletePhoto();
@@ -250,6 +261,8 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                 if (string.IsNullOrWhiteSpace(name)) name = user?.username ?? "Telegram account";
                 // Make sure the session is really saved before the account counts as signed in.
                 _sessionStream?.Persist();
+                if (_sessionStream is not null)
+                    await _secrets.SetAsync(SessionBackupKey, Convert.ToBase64String(_sessionStream.ToArray()), cancellationToken);
                 var userId = (user?.id ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 var lastId = await _secrets.GetAsync(LastUserIdKey, cancellationToken);
                 var changed = userId != "0" && lastId != userId; // no remembered account counts as different: stale data is dropped once
@@ -293,7 +306,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
             try
             {
                 if (_client is null && _keys is not null && await _secrets.GetAsync(SessionKey, cancellationToken) is { Length: > 0 })
-                    _client = await CreateClientAsync(existingSession: await LoadSessionAsync(cancellationToken), cancellationToken);
+                    _client = await CreateClientAsync(existingSession: await LoadSessionAsync(SessionKey, cancellationToken), cancellationToken);
                 if (_client is not null)
                     await _client.Auth_LogOut().WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
             }
@@ -317,8 +330,21 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     {
         try
         {
-            // Do not trust Client.User alone: it remains populated after a transport drop.
-            // Recreate the client from the encrypted session to verify a fresh connection.
+            // Client.User stays populated after a transport drop, so ask Telegram something small.
+            // Only a failed ping rebuilds the connection from the saved session.
+            var live = await GetConnectedClientAsync(cancellationToken);
+            if (live is not null)
+            {
+                try
+                {
+                    await live.Users_GetUsers(TL.InputUser.Self).WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+                    return true;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    DiagnosticLog.Write("telegram ping failed, reconnecting: " + ex.GetType().Name);
+                }
+            }
             await ResetConnectionAsync(cancellationToken);
             var client = await GetConnectedClientAsync(cancellationToken);
             return client?.User is not null;
@@ -347,8 +373,9 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         try
         {
             if (_client?.User is not null) return _client;
-            var session = await LoadSessionAsync(cancellationToken);
+            var session = await LoadSessionAsync(SessionKey, cancellationToken);
             if (session is null) return null;
+            var triedBackup = false;
             for (var attempt = 0; ; attempt++)
             {
                 try
@@ -356,22 +383,34 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                     DisposeClient();
                     _client = await CreateClientAsync(session, cancellationToken);
                     await _client.LoginUserIfNeeded().WaitAsync(cancellationToken);
-                    _sessionStream?.Persist();
+                    if (_client.User is null) throw new InvalidOperationException("SESSION_LOST: not logged in");
+                    // Confirmed logged in: now it is safe to save, and to keep a known-good copy.
+                    _sessionStream!.AllowPersist = true;
+                    _sessionStream.Persist();
+                    await _secrets.SetAsync(SessionBackupKey, Convert.ToBase64String(_sessionStream.ToArray()), cancellationToken);
                     return _client;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     DiagnosticLog.Write("telegram connect failed: " + ex.GetType().Name + ": " + ex.Message);
-                    if (IsRevoked(ex))
+                    DisposeClient();
+                    if (IsSessionLost(ex))
                     {
-                        // Telegram ended this session: forget it so the Account tab stops claiming it is connected.
-                        DisposeClient();
+                        // Telegram no longer accepts this session. Try the last confirmed copy once, then give up for good.
+                        if (!triedBackup && await LoadSessionAsync(SessionBackupKey, cancellationToken) is { } backup
+                            && !backup.AsSpan().SequenceEqual(session))
+                        {
+                            triedBackup = true;
+                            session = backup;
+                            continue;
+                        }
                         await _secrets.RemoveAsync(SessionKey, cancellationToken);
+                        await _secrets.RemoveAsync(SessionBackupKey, cancellationToken);
                         await _secrets.RemoveAsync(NameKey, cancellationToken);
                         await _secrets.RemoveAsync(UsernameKey, cancellationToken);
                         throw new InvalidOperationException("SESSION_REVOKED: Telegram signed this device out.");
                     }
-                    if (attempt >= 1) { DisposeClient(); return null; }
+                    if (attempt >= 1) return null;
                     await Task.Delay(TimeSpan.FromMilliseconds(600), cancellationToken);
                 }
             }
@@ -379,15 +418,21 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         finally { _gate.Release(); }
     }
 
+    /// <summary>Telegram refused the saved login (revoked, expired, or asking for a phone number again).</summary>
+    private static bool IsSessionLost(Exception ex)
+        => IsRevoked(ex)
+        || ex.Message.Contains("phone_number", StringComparison.OrdinalIgnoreCase)
+        || ex.Message.Contains("SESSION_LOST", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsRevoked(Exception ex)
         => ex.Message.Contains("AUTH_KEY_UNREGISTERED", StringComparison.OrdinalIgnoreCase)
         || ex.Message.Contains("SESSION_REVOKED", StringComparison.OrdinalIgnoreCase)
         || ex.Message.Contains("SESSION_EXPIRED", StringComparison.OrdinalIgnoreCase)
         || ex.Message.Contains("USER_DEACTIVATED", StringComparison.OrdinalIgnoreCase);
 
-    private async Task<byte[]?> LoadSessionAsync(CancellationToken cancellationToken)
+    private async Task<byte[]?> LoadSessionAsync(string key, CancellationToken cancellationToken)
     {
-        var text = await _secrets.GetAsync(SessionKey, cancellationToken);
+        var text = await _secrets.GetAsync(key, cancellationToken);
         if (string.IsNullOrEmpty(text)) return null;
         try { return Convert.FromBase64String(text); }
         catch (FormatException) { return null; }

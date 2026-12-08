@@ -24,6 +24,9 @@ public sealed class AndroidDownloadNotificationService : Service
     private const string ActionPause = "org.libationmobile.app.action.DOWNLOAD_NOTIFICATION_PAUSE";
     private const string ActionResume = "org.libationmobile.app.action.DOWNLOAD_NOTIFICATION_RESUME";
     private const string ActionPaused = "org.libationmobile.app.action.DOWNLOAD_NOTIFICATION_PAUSED";
+    private const string ActionPauseBook = "org.libationmobile.app.action.DOWNLOAD_NOTIFICATION_PAUSE_BOOK";
+    private const string ActionResumeBook = "org.libationmobile.app.action.DOWNLOAD_NOTIFICATION_RESUME_BOOK";
+    private const string ExtraBookId = "audiobook_id";
     private const string ActionFinish = "org.libationmobile.app.action.DOWNLOAD_NOTIFICATION_FINISH";
     private const string ExtraTitle = "title";
     private const string ExtraText = "text";
@@ -90,6 +93,7 @@ public sealed class AndroidDownloadNotificationService : Service
         => current?.CancelBook(audiobookId);
 
     private readonly Dictionary<string, int> bookNotificationIds = new();
+    private readonly Dictionary<string, string> bookTitles = new();
 
     private int BookNotificationId(string audiobookId)
     {
@@ -108,6 +112,7 @@ public sealed class AndroidDownloadNotificationService : Service
         {
             var manager = (NotificationManager?)GetSystemService(NotificationService);
             if (manager is null || info.AudiobookId is null) return;
+            bookTitles[info.AudiobookId] = info.Title;
             var pct = info.Percent is { } p ? $"{p}%" : string.Empty;
             var lines = new List<string>
             {
@@ -127,9 +132,41 @@ public sealed class AndroidDownloadNotificationService : Service
                 .SetOngoing(true);
             if (info.Percent is { } value) builder.SetProgress(100, Math.Clamp(value, 0, 100), false);
             else builder.SetProgress(0, 0, true);
+            builder.AddAction(Resource.Drawable.vorath_notification, new Java.Lang.String("Pause"),
+                BookActionIntent(ActionPauseBook, info.AudiobookId));
             manager.Notify(BookNotificationId(info.AudiobookId), builder.Build());
         }
         catch (Exception) { /* a missing per-book notification must never affect the download */ }
+    }
+
+    private PendingIntent BookActionIntent(string action, string audiobookId)
+    {
+        var intent = new Intent(this, typeof(AndroidDownloadNotificationService));
+        intent.SetAction(action);
+        intent.PutExtra(ExtraBookId, audiobookId);
+        var request = BookNotificationId(audiobookId) * 2 + (action == ActionPauseBook ? 0 : 1);
+        return PendingIntent.GetService(this, request, intent, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)!;
+    }
+
+    /// <summary>A stopped book keeps its own notification with a Resume button.</summary>
+    private void NotifyBookPaused(string audiobookId, string title)
+    {
+        try
+        {
+            var manager = (NotificationManager?)GetSystemService(NotificationService);
+            if (manager is null) return;
+            var builder = new Notification.Builder(this, ChannelId)
+                .SetSmallIcon(Resource.Drawable.vorath_notification)
+                .SetContentTitle(title)
+                .SetContentText("Paused")
+                .SetCategory(Notification.CategoryProgress)
+                .SetOnlyAlertOnce(true)
+                .SetOngoing(false);
+            builder.AddAction(Resource.Drawable.vorath_notification, new Java.Lang.String("Resume"),
+                BookActionIntent(ActionResumeBook, audiobookId));
+            manager.Notify(BookNotificationId(audiobookId), builder.Build());
+        }
+        catch (Exception) { }
     }
 
     private void CancelBook(string audiobookId)
@@ -311,6 +348,21 @@ public sealed class AndroidDownloadNotificationService : Service
             {
                 ((NotificationManager?)GetSystemService(NotificationService))?.Notify(NotificationId, notification);
             }
+            return StartCommandResult.Sticky;
+        }
+
+        if (action == ActionPauseBook && intent?.GetStringExtra(ExtraBookId) is { Length: > 0 } pauseId)
+        {
+            NotifyBookPaused(pauseId, bookTitles.GetValueOrDefault(pauseId) ?? "Audiobook download");
+            MainView.PlatformDownloadPauseBookAction?.Invoke(pauseId);
+            return StartCommandResult.Sticky;
+        }
+
+        if (action == ActionResumeBook && intent?.GetStringExtra(ExtraBookId) is { Length: > 0 } resumeId)
+        {
+            CancelBook(resumeId);
+            AcquireDownloadWakeLock();
+            MainView.PlatformDownloadResumeBookAction?.Invoke(resumeId);
             return StartCommandResult.Sticky;
         }
 

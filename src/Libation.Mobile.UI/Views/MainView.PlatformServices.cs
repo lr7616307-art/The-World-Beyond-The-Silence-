@@ -37,6 +37,8 @@ public partial class MainView
     /// <summary>Notification action callbacks routed to the same ADRM queue worker as the UI.</summary>
     public static Action? PlatformDownloadQueuePauseAction { get; set; }
     public static Action? PlatformDownloadQueueResumeAction { get; set; }
+    public static Action<string>? PlatformDownloadPauseBookAction { get; set; }
+    public static Action<string>? PlatformDownloadResumeBookAction { get; set; }
 
     /// <summary>Creates an authorized Widevine offline-licence/playback coordinator on demand.</summary>
     public static Func<CancellationToken, Task<IAudibleWidevinePlaybackCoordinator?>>? PlatformWidevinePlaybackCoordinatorFactory { get; set; }

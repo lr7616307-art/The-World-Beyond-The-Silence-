@@ -242,6 +242,18 @@ public sealed partial class RustAudiobookDownloader(
                 throttled);
         }
 
+        catch (RustBridgeException exception) when (exception.Message.Contains("PodcastParent", StringComparison.OrdinalIgnoreCase)
+            || exception.Message.Contains("non_audio", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new AudibleLicenseException(
+                "This is a podcast, not a single audiobook. Open its episodes list and download the episodes you want.", false);
+        }
+        catch (RustBridgeException exception) when (exception.Message.Contains("Missing product attributes", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new AudibleLicenseException(
+                "This title is not in your Audible library yet, so Audible will not license it. Add it to your library in the Audible app (or buy / borrow it) and sync again.", false);
+        }
+
         return ParseLicense(data);
     }
 

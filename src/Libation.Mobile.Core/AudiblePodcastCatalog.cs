@@ -40,6 +40,8 @@ public sealed class AudiblePodcastCatalog(HttpClient http)
                         var asin = Str(p, "asin");
                         if (asin.Length == 0) continue;
                         var type = Str(p, "content_delivery_type");
+                        // Some marketplaces know the ASIN but return no attributes; ask the next one instead of guessing "book".
+                        if (type.Length == 0) continue;
                         result[asin] = type.Contains("PodcastParent", StringComparison.OrdinalIgnoreCase)
                             || type.Contains("Periodical", StringComparison.OrdinalIgnoreCase);
                     }
