@@ -318,10 +318,11 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             return book with
             {
                 Title = FirstNonEmpty(ExtractHeading(html), book.Title),
-                Author = FirstNonEmpty(ExtractLabel(text, @"Written\s+by"), book.Author),
+                Author = FirstNonEmpty(ExtractWrittenBy(text), book.Author),
                 Category = ExtractLabel(text, @"Category"),
                 Language = ExtractLabel(text, @"Language"),
                 Uploader = ExtractLabel(text, @"Shared\s+by"),
+                Posted = ExtractLabel(text, @"Posted"),
                 Format = ExtractLabel(text, @"Format"),
                 Bitrate = ExtractLabel(text, @"Bitrate"),
                 FileSizeBytes = ParseFileSize(ExtractLabel(text, @"File\s+Size")),
@@ -378,6 +379,12 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
     {
         var match = Regex.Match(text, label + @"\s*:\s*(.*?)(?=\s+(?:Category|Language|Keywords|Shared by|Posted|Format|Bitrate|File Size|Written by|Summary|Announce URL|Creation Date|Info Hash)\s*:|$)", RegexOptions.IgnoreCase);
         return match.Success ? match.Groups[1].Value.Trim().Trim('|') : string.Empty;
+    }
+
+    private static string ExtractWrittenBy(string text)
+    {
+        var match = Regex.Match(text, @"Written\\s+by\\s+(.+?)(?=\\s+(?:Format|Bitrate|Summary|Announce URL|Creation Date|Info Hash)\\b|$)", RegexOptions.IgnoreCase);
+        return match.Success ? match.Groups[1].Value.Trim() : string.Empty;
     }
 
     private static string ExtractHeading(string html)
