@@ -16,7 +16,19 @@ public sealed record AudiobookBayBook(
     long FileSizeBytes = 0,
     string Description = "",
     string InfoHash = "",
-    string MagnetLink = "");
+    string MagnetLink = "")
+{
+    public bool HasCover => !string.IsNullOrWhiteSpace(CoverImageUrl);
+    public string FileSizeLabel => FileSizeBytes > 0 ? FormatSize(FileSizeBytes) : "File size not provided";
+    private static string FormatSize(long bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        double value = bytes;
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1) { value /= 1024; unit++; }
+        return $"{value:0.##} {units[unit]}";
+    }
+}
 
 public interface IAudiobookBayCatalogue
 {
