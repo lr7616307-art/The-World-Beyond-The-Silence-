@@ -427,7 +427,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             response.EnsureSuccessStatusCode();
             var html = await response.Content.ReadAsStringAsync(cancellationToken);
             if (LooksLikeBotChallenge(html)) throw new HttpRequestException("Audiobook Bay requires a browser security check.");
-            return ParseSearchResults(html);
+            return ParseSearchResults(html, normalizedQuery);
         }
         finally { _gate.Release(); }
     }
@@ -466,7 +466,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 Narrator = narrator,
                 Language = ExtractLabel(text, @"Language"),
                 Uploader = ExtractLabel(text, @"Shared\s+by"),
-                Format = ExtractLabel(text, @"Format"),
+                Format = ExtractKnownFormats(ExtractLabel(text, @"Format") + " " + text),
                 FileSizeBytes = ParseFileSize(ExtractLabel(text, @"File\s+Size")),
                 Description = description,
                 InfoHash = hash,
@@ -477,7 +477,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
         finally { _gate.Release(); }
     }
 
-    private static IReadOnlyList<AudiobookBayBook> ParseSearchResults(string html)
+    private static IReadOnlyList<AudiobookBayBook> ParseSearchResults(string html, string query)
     {
         var results = new List<AudiobookBayBook>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -497,7 +497,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             if (split > 0 && split < title.Length - 3) { author = title[(split + 3)..].Trim(); title = title[..split].Trim(); }
             var cover = ExtractCover(cardHtml);
             var size = ParseFileSize(ExtractLabel(text, @"File\s+Size"));
-            var format = ExtractLabel(text, @"Format");
+            var format = ExtractKnownFormats(ExtractLabel(text, @"Format") + " " + text);
             var bitrate = ExtractLabel(text, @"Bitrate");
             var id = detailsUri.AbsolutePath.TrimEnd('/');
             results.Add(new AudiobookBayBook(id, title, author, detailsUri.AbsoluteUri,
@@ -505,6 +505,21 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 ExtractLabel(text, @"Shared\s+by"), ExtractLabel(text, @"Posted"),
                 format, bitrate, size));
         }
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .Select(term => term.Trim().Trim('"', '\'', '.', ',', ':', ';'))
+                .Where(term => term.Length >= 2)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (terms.Length > 0)
+                results = results.Where(book =>
+                {
+                    var searchable = (book.Title + " " + book.Author).ToLowerInvariant();
+                    return terms.All(term => searchable.Contains(term, StringComparison.OrdinalIgnoreCase));
+                }).ToList();
+        }
+
         return results;
     }
 
@@ -594,14 +609,44 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
         return match.Success ? HtmlToText(match.Groups["value"].Value) : string.Empty;
     }
 
+    private static string ExtractKnownFormats(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        // Only expose recognised audio file extensions. Never allow descriptive prose,
+        // codecs, release notes or torrent metadata to leak into the File type field.
+        string[] extensions = ["M4B", "MP3", "M4A", "AAC", "FLAC", "OGG", "OPUS", "WAV", "WMA", "AAX", "AA", "MP2", "AIFF", "APE"];
+        var found = new List<string>();
+        foreach (Match match in Regex.Matches(value, @"(?<![A-Z0-9])(?:M4B|MP3|M4A|AAC|FLAC|OGG|OPUS|WAV|WMA|AAX|AA|MP2|AIFF|APE)(?![A-Z0-9])", RegexOptions.IgnoreCase))
+        {
+            var extension = match.Value.ToUpperInvariant();
+            if (extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)
+                && !found.Contains(extension, StringComparer.OrdinalIgnoreCase))
+                found.Add(extension);
+        }
+        return string.Join(", ", found);
+    }
+
     private static string ExtractDescription(string text)
     {
-        var marker = Regex.Match(text, @"(?:Publisher[’']?s\s+)?Summary\s*[:：-]?\s*", RegexOptions.IgnoreCase);
+        // Do not mistake generic page/footer text containing the word "Summary"
+        // for the book's actual description. Audiobook Bay's book copy is labelled
+        // explicitly as Publisher's Summary on supported detail pages.
+        var marker = Regex.Match(text, @"Publisher[’']?s\s+Summary\s*[:：-]?\s*", RegexOptions.IgnoreCase);
         if (!marker.Success) return string.Empty;
+
         var summary = text[(marker.Index + marker.Length)..];
-        var end = Regex.Match(summary, @"\s+(?:Creation Date|This is a Multifile Torrent|Info Hash)\s*:?", RegexOptions.IgnoreCase);
+        var end = Regex.Match(summary,
+            @"\s+(?:Disclaimer\b|Follow\s+Us\b|Related\s+Audio\s+Books\b|ADs?\s+Related\b|Creation\s+Date\b|This\s+is\s+a\s+Multifile\s+Torrent\b|Info\s+Hash\b|Announce\s+URL\b|Seeders?\b|Leechers?\b|Magnet\s+Link\b)",
+            RegexOptions.IgnoreCase);
         if (end.Success) summary = summary[..end.Index];
-        return summary.Trim();
+
+        // Reject boilerplate or torrent/tracker fragments even if they occur
+        // immediately after the summary marker.
+        summary = Regex.Replace(summary, @"\s+", " ").Trim();
+        if (summary.Length < 35
+            || Regex.IsMatch(summary, @"^(?:None|N/?A|Disclaimer|Follow\s+Us|ADs?\s+Related|Related\s+Audio\s+Books)\b", RegexOptions.IgnoreCase))
+            return string.Empty;
+        return summary.Length > 6000 ? summary[..6000].Trim() : summary;
     }
 
     private static string ExtractCover(string html)
