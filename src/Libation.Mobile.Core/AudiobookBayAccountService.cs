@@ -21,7 +21,6 @@ public interface IAudiobookBayAccountService
 /// </summary>
 public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, IDisposable
 {
-    private static readonly Uri SiteRoot = new("https://audiobookbay.lu/");
     private static readonly Uri LoginUri = new("https://audiobookbay.lu/member/login.php?r=%2F");
     private const string CookiesKey = "audiobookbay.session.cookies.v1";
     private const string UsernameKey = "audiobookbay.account.username.v1";
@@ -117,6 +116,8 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
             var resultHtml = await response.Content.ReadAsStringAsync(cancellationToken);
 
+            if (!response.IsSuccessStatusCode)
+                return new AudiobookBayAccountState(false, Message: "Audiobook Bay rejected the sign-in request. Please try again later.");
             if (LooksLikeBotChallenge(resultHtml))
                 return new AudiobookBayAccountState(false, Message: "Audiobook Bay requires a security check. Sign in on its website and try again.");
             if (ContainsLoginError(resultHtml) || FindLoginForm(resultHtml) is not null)
@@ -230,10 +231,11 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             var name = ReadAttribute(attrs, "name");
             if (string.IsNullOrWhiteSpace(name)) continue;
             var type = ReadAttribute(attrs, "type") ?? "text";
-            if (type.Equals("submit", StringComparison.OrdinalIgnoreCase)
-                || type.Equals("button", StringComparison.OrdinalIgnoreCase)
+            if (type.Equals("button", StringComparison.OrdinalIgnoreCase)
                 || type.Equals("image", StringComparison.OrdinalIgnoreCase)
                 || type.Equals("reset", StringComparison.OrdinalIgnoreCase)) continue;
+            if (type.Equals("checkbox", StringComparison.OrdinalIgnoreCase)
+                && !Regex.IsMatch(attrs, @"(?:^|\\s)checked(?:\\s|=|$)", RegexOptions.IgnoreCase)) continue;
             result.Add(new FormField(name, WebUtility.HtmlDecode(ReadAttribute(attrs, "value") ?? string.Empty), type));
         }
         return result;
