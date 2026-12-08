@@ -1710,6 +1710,8 @@ public partial class MainView : UserControl
     private async void AudiobookBayConnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConnectAudiobookBayAsync();
     private async void AudiobookBayDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.DisconnectAudiobookBayAsync();
     private async void AudiobookBaySearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SearchAudiobookBayAsync();
+    private async void AudiobookBaySearchGotFocus(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await _viewModel.BrowseAudiobookBayAsync();
 
     private async void AudiobookBayResultDetailsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
