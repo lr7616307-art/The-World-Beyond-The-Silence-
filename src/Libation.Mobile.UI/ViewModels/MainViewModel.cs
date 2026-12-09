@@ -2867,13 +2867,21 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             return ImportOutcome.Duplicate;
         }
 
+        // This entry point is deliberately metadata-only. A missing durable file reference
+        // must never trigger ImportAsync, because that method copies the entire audio stream
+        // into private app storage and can consume gigabytes.
+        if (!AudioPath.IsReference(reference))
+        {
+            AudioImportStatus = "Metadata-only import requires a persistent Android file reference. Re-select the audiobook or its parent folder.";
+            return ImportOutcome.Failed;
+        }
+
         var id = Guid.NewGuid().ToString("N");
         try
         {
-            AudioImportStatus = "Importing audiobook and reading its embedded metadata…";
-            var imported = reference is not null
-                ? await _audiobookFileImportService.ImportReferenceAsync(id, fileName, reference, source, cancellationToken)
-                : await _audiobookFileImportService.ImportAsync(id, fileName, source, cancellationToken);
+            AudioImportStatus = "Reading audiobook metadata without copying the audio file…";
+            var imported = await _audiobookFileImportService.ImportReferenceAsync(
+                id, fileName, reference!, source, cancellationToken);
             var title = string.IsNullOrWhiteSpace(imported.Title)
                 ? Path.GetFileNameWithoutExtension(fileName) : imported.Title;
             var book = new Audiobook(id, title, imported.Author, imported.Narrator, imported.Length, "Imported")
