@@ -71,19 +71,92 @@ public sealed record DownloadSettings(
     }
 }
 
-/// <summary>Where each source keeps its files below the chosen download folder.</summary>
+/// <summary>Shared output-folder and file naming rules for every download source.</summary>
 public static class DownloadFolders
 {
-    /// <summary>
-    /// Sub-folder for a source. Audible and local books keep their existing layout (null) so books
-    /// already on disk are never moved; Telegram and torrent downloads go to their own folder.
-    /// </summary>
-    public static string? SourceFolderName(AudiobookSource source) => source switch
+    /// <summary>Source prefix applied to the audiobook folder name, never as a parent directory.</summary>
+    public static string SourcePrefix(AudiobookSource source) => source switch
     {
-        AudiobookSource.Telegram => "Telegram",
-        AudiobookSource.Torrent => "Torrent",
-        _ => null
+        AudiobookSource.Telegram => "tg_",
+        AudiobookSource.Torrent => "tr_",
+        _ => string.Empty
     };
+
+    /// <summary>The source-qualified name of the audiobook's own folder.</summary>
+    public static string BookFolderName(Audiobook book)
+    {
+        ArgumentNullException.ThrowIfNull(book);
+        return SafeSegment(SourcePrefix(book.Source) + book.Title);
+    }
+
+    /// <summary>
+    /// The chosen author/book or author/series/book hierarchy. Flat stays flat for single-file
+    /// downloads; Audible's segments are unchanged, while non-Audible book segments receive a prefix.
+    /// </summary>
+    public static IReadOnlyList<string> GetOrganizationSegments(
+        Audiobook book,
+        DownloadFolderOrganization organization)
+    {
+        ArgumentNullException.ThrowIfNull(book);
+        if (organization == DownloadFolderOrganization.Flat)
+            return [];
+
+        var author = SafeSegment(book.Author);
+        var title = BookFolderName(book);
+        if (organization == DownloadFolderOrganization.AuthorSeriesBook)
+            return [author, SafeSegment(string.IsNullOrWhiteSpace(book.Series) ? "Other" : book.Series), title];
+
+        return [author, title];
+    }
+
+    /// <summary>
+    /// A multi-file audiobook requires its own directory even when the user selected Flat.
+    /// That directory gets the same source prefix as the normal book-folder segment.
+    /// </summary>
+    public static IReadOnlyList<string> GetPublicationSegments(
+        Audiobook book,
+        DownloadFolderOrganization organization,
+        bool isMultiFile)
+    {
+        var segments = GetOrganizationSegments(book, organization).ToList();
+        if (isMultiFile && organization == DownloadFolderOrganization.Flat)
+            segments.Add(BookFolderName(book));
+        return segments;
+    }
+
+    /// <summary>
+    /// Flat single-file mode has no audiobook folder, so put the source prefix on the published
+    /// file stem instead. Other organizations keep the Audible-compatible file name unchanged.
+    /// </summary>
+    public static string GetSingleFileName(
+        Audiobook book,
+        string extension,
+        DownloadFolderOrganization organization)
+    {
+        ArgumentNullException.ThrowIfNull(book);
+        var prefix = organization == DownloadFolderOrganization.Flat ? SourcePrefix(book.Source) : string.Empty;
+        var stem = SafeSegment(prefix + book.Title);
+        var idSuffix = SafeSegment(book.Id);
+        if (idSuffix.Length > 10) idSuffix = idSuffix[..10];
+        return $"{stem} [{idSuffix}]{extension}";
+    }
+
+    public static string SafeSegment(string value)
+    {
+        var invalid = Path.GetInvalidFileNameChars().ToHashSet();
+        var cleaned = new string((value ?? string.Empty)
+            .Select(character => char.IsControl(character) || invalid.Contains(character) ||
+                                 character is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|'
+                ? '_'
+                : character)
+            .ToArray())
+            .Trim()
+            .TrimEnd('.');
+
+        if (string.IsNullOrWhiteSpace(cleaned))
+            cleaned = "Unknown";
+        return cleaned.Length > 80 ? cleaned[..80].TrimEnd() : cleaned;
+    }
 }
 
 public interface IDownloadSettingsStore

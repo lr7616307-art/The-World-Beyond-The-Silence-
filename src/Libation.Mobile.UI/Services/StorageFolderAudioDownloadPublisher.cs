@@ -302,9 +302,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         try
         {
             IStorageFolder destination = root;
-            var segments = GetOrganizationSegments(book, settings.FolderOrganization).ToList();
-            // A multi-file book always gets its own folder, even with "flat" organisation.
-            if (settings.FolderOrganization == DownloadFolderOrganization.Flat) segments.Add(SafeSegment(book.Title));
+            var segments = DownloadFolders.GetPublicationSegments(book, settings.FolderOrganization, isMultiFile: true).ToList();
             foreach (var segment in segments)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -365,7 +363,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         try
         {
             IStorageFolder destination = root;
-            foreach (var segment in GetOrganizationSegments(book, settings.FolderOrganization))
+            foreach (var segment in DownloadFolders.GetOrganizationSegments(book, settings.FolderOrganization))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var next = await destination.GetFolderAsync(segment);
@@ -376,9 +374,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
                 destination = next;
             }
 
-            var idSuffix = SafeSegment(book.Id);
-            if (idSuffix.Length > 10) idSuffix = idSuffix[..10];
-            var fileName = $"{SafeSegment(book.Title)} [{idSuffix}]{extension}";
+            var fileName = DownloadFolders.GetSingleFileName(book, extension, settings.FolderOrganization);
             outputFile = await destination.CreateFileAsync(fileName);
             if (outputFile is null)
                 throw new IOException("Could not create the audiobook file in the selected folder.");
@@ -401,7 +397,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
             }
 
             if (extrasDirectory is not null)
-                await CopyExtrasAsync(destination, extrasDirectory, SafeSegment(book.Title), cancellationToken);
+                await CopyExtrasAsync(destination, extrasDirectory, DownloadFolders.BookFolderName(book), cancellationToken);
             else if (settings.SaveCoverImage)
                 await TryWriteCoverFileAsync(destination, book, fileName, settings.FolderOrganization, cancellationToken);
 
@@ -463,7 +459,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         try
         {
             IStorageFolder destination = root;
-            foreach (var segment in GetOrganizationSegments(book, settings.FolderOrganization))
+            foreach (var segment in DownloadFolders.GetOrganizationSegments(book, settings.FolderOrganization))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var next = await destination.GetFolderAsync(segment);
@@ -474,9 +470,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
                 destination = next;
             }
 
-            var idSuffix = SafeSegment(book.Id);
-            if (idSuffix.Length > 10) idSuffix = idSuffix[..10];
-            var fileName = $"{SafeSegment(book.Title)} [{idSuffix}]{extension}";
+            var fileName = DownloadFolders.GetSingleFileName(book, extension, settings.FolderOrganization);
             outputFile = await destination.CreateFileAsync(fileName);
             if (outputFile is null)
                 throw new IOException("Could not create the protected audiobook file in the selected folder.");
@@ -564,43 +558,5 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
         catch (Exception) { /* Optional extra. */ }
     }
 
-    private static IEnumerable<string> GetOrganizationSegments(
-        Audiobook book,
-        DownloadFolderOrganization organization)
-    {
-        // Telegram and torrent downloads live in their own folder; Audible keeps its existing layout.
-        var sourceFolder = DownloadFolders.SourceFolderName(book.Source);
-        IEnumerable<string> prefix = sourceFolder is null ? [] : [sourceFolder];
-        return prefix.Concat(GetBookSegments(book, organization));
-    }
-
-    private static IEnumerable<string> GetBookSegments(Audiobook book, DownloadFolderOrganization organization)
-    {
-        if (organization == DownloadFolderOrganization.Flat)
-            return [];
-
-        var author = SafeSegment(book.Author);
-        var title = SafeSegment(book.Title);
-        if (organization == DownloadFolderOrganization.AuthorSeriesBook)
-            return [author, SafeSegment(string.IsNullOrWhiteSpace(book.Series) ? "Other" : book.Series), title];
-
-        return [author, title];
-    }
-
-    private static string SafeSegment(string value)
-    {
-        var invalid = Path.GetInvalidFileNameChars().ToHashSet();
-        var cleaned = new string((value ?? string.Empty)
-            .Select(character => char.IsControl(character) || invalid.Contains(character) ||
-                                 character is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|'
-                ? '_'
-                : character)
-            .ToArray())
-            .Trim()
-            .TrimEnd('.');
-
-        if (string.IsNullOrWhiteSpace(cleaned))
-            cleaned = "Unknown";
-        return cleaned.Length > 80 ? cleaned[..80].TrimEnd() : cleaned;
-    }
+    private static string SafeSegment(string value) => DownloadFolders.SafeSegment(value);
 }
