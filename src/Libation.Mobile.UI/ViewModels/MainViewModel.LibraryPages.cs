@@ -406,6 +406,8 @@ public sealed partial class MainViewModel
     // ---- Audible catalogue search ------------------------------------------------------------------------------
 
     public ObservableCollection<AudibleSearchItem> AudibleSearchResults { get; } = [];
+    /// <summary>Returns the marketplace code selected for the connected Audible account.</summary>
+    public Func<string>? AudibleMarketplaceProvider { get; set; }
     private string _catalogueSearchText = string.Empty;
     private bool _isAudibleSearching;
     private string _audibleSearchStatus = string.Empty;
@@ -428,11 +430,23 @@ public sealed partial class MainViewModel
     public async Task SearchAudibleAsync()
     {
         if (!CanSearchAudible) return;
+
+        int selectedMarket;
+        try
+        {
+            selectedMarket = AudibleCatalogLookup.GetMarketIndex(AudibleMarketplaceProvider?.Invoke() ?? "in");
+        }
+        catch (ArgumentException)
+        {
+            AudibleSearchStatus = "The selected Audible marketplace is not supported. Check the marketplace in your Audible account settings.";
+            return;
+        }
+
         _audibleSearchCts?.Cancel();
         var cts = _audibleSearchCts = new CancellationTokenSource();
         _audibleQuery = _catalogueSearchText.Trim();
         _audiblePage = 0;
-        _audibleMarket = -1;
+        _audibleMarket = selectedMarket;
         _audibleHasMore = true;
         AudibleSearchResults.Clear();
         AudibleSearchStatus = "Searching Audible…";
