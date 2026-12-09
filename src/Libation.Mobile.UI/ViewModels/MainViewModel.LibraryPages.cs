@@ -231,7 +231,11 @@ public sealed partial class MainViewModel
             if (!cts.IsCancellationRequested)
                 TelegramSearchStatus = "Telegram search failed: " + TelegramErrorMessages.Describe(ex.Message);
         }
-        finally { cts.Dispose(); }
+        finally
+        {
+            if (ReferenceEquals(_fileSearchCts, cts)) _fileSearchCts = null;
+            cts.Dispose();
+        }
     }
 
     /// <summary>Opens the originating chat at the result's message location.</summary>

@@ -251,7 +251,10 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             foreach (var message in result.Messages.OfType<Message>())
             {
                 var chatId = message.peer_id?.ID ?? 0;
-                if (chatId == 0 || result.UserOrChat(message.peer_id) is not ChatBase chat) continue;
+                // Global search can return public results that are not part of this account's
+                // dialog list. This feature intentionally covers the account's accessible chats only.
+                if (chatId == 0 || !chatKinds.ContainsKey(chatId)
+                    || result.UserOrChat(message.peer_id) is not ChatBase chat) continue;
                 if (!seen.Add((chatId, message.id))) continue;
 
                 var isProtected = _chatProtected.GetValueOrDefault(chatId)
