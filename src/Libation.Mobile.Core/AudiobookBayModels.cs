@@ -42,7 +42,7 @@ public sealed record AudiobookBayBook(
     {
         get
         {
-            var text = System.Text.RegularExpressions.Regex.Replace(Description ?? string.Empty, @"\\s+", " ").Trim();
+            var text = System.Text.RegularExpressions.Regex.Replace(Description ?? string.Empty, @"\s+", " ").Trim();
             return text.Length > 240 ? text[..240].TrimEnd() + "…" : text;
         }
     }
