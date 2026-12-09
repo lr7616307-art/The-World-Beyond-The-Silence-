@@ -216,10 +216,19 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         foreach (var filter in new MessagesFilter[] { new InputMessagesFilterMusic(), new InputMessagesFilterDocument() })
         {
             var result = await CallAsync(c => c.Messages_SearchGlobal(query.Trim(), filter, limit: limit), cancellationToken);
+            // Messages_SearchGlobal returns Messages_MessagesBase. Its concrete response variants
+            // carry their own chat dictionaries; the base type has no Chats property in WTelegram 4.4.12.
+            var chats = result switch
+            {
+                Messages_Messages messages => messages.chats,
+                Messages_MessagesSlice slice => slice.chats,
+                Messages_ChannelMessages channelMessages => channelMessages.chats,
+                _ => new Dictionary<long, ChatBase>()
+            };
             foreach (var message in result.Messages.OfType<Message>())
             {
                 var chatId = message.peer_id?.ID ?? 0;
-                if (chatId == 0 || !result.Chats.TryGetValue(chatId, out var chat)) continue;
+                if (chatId == 0 || !chats.TryGetValue(chatId, out var chat)) continue;
                 if (ToMediaItem(chatId, message, false) is not { } item) continue;
                 if (hits.Any(h => h.Item.ChatId == chatId && h.Item.MessageId == item.MessageId)) continue;
                 hits.Add(new TelegramFileHit(item, chat.Title ?? $"Chat {chatId}"));
