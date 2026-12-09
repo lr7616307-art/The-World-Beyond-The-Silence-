@@ -85,7 +85,11 @@ public sealed class TorrentDownloadTransport(
             if (onSizeResolved is not null)
             {
                 var selectedBytes = selectedIndexes.Sum(index => metadata.Files[index].Size);
-                if (selectedBytes > 0) await onSizeResolved(item.AudiobookId, selectedBytes);
+                if (selectedBytes > 0)
+                {
+                    Interlocked.Exchange(ref sizeReported, 1);
+                    await onSizeResolved(item.AudiobookId, selectedBytes);
+                }
             }
         });
 
