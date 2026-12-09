@@ -11,6 +11,20 @@ public sealed class TelegramFloodWaitException(int seconds)
 
 public sealed record TelegramFileHit(TelegramMediaItem Item, string ChatTitle);
 
+public enum TelegramSearchHitKind { Audio, Picture, AudiobookCover }
+
+/// <summary>A message-level search result. MessageId is retained so the UI can reopen the exact source location.</summary>
+public sealed record TelegramSearchHit(
+    long ChatId,
+    string ChatTitle,
+    string ChatKind,
+    long MessageId,
+    DateTimeOffset Date,
+    TelegramSearchHitKind Kind,
+    string Title,
+    string Caption,
+    bool IsProtected = false);
+
 public sealed record TelegramFilePage(IReadOnlyList<TelegramMediaItem> Items, long NextAfterId, bool HasMore);
 
 public sealed record TelegramHistoryPage(IReadOnlyList<TelegramMediaItem> Items, long OldestMessageId, long NewestMessageId, int MessagesRead);
@@ -33,6 +47,17 @@ public interface ITelegramMessageSource
     /// <summary>Audio and archive files whose name or caption matches the text, across all chats.</summary>
     Task<IReadOnlyList<TelegramFileHit>> SearchFilesAsync(string query, int limit, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<TelegramFileHit>>([]);
+
+    /// <summary>Searches audio, picture and audiobook-cover messages across every accessible chat, independent of chat selection.</summary>
+    async Task<IReadOnlyList<TelegramSearchHit>> SearchMessagesAsync(string query, int limit, CancellationToken cancellationToken = default)
+    {
+        var files = await SearchFilesAsync(query, limit, cancellationToken);
+        return files.Select(hit => new TelegramSearchHit(
+            hit.Item.ChatId, hit.ChatTitle, "Chat", hit.Item.MessageId, hit.Item.Date,
+            TelegramSearchHitKind.Audio,
+            string.IsNullOrWhiteSpace(hit.Item.AudioTitle) ? hit.Item.FileName : hit.Item.AudioTitle,
+            hit.Item.Caption, hit.Item.IsProtected)).ToArray();
+    }
 
     /// <summary>Small profile picture of a channel or group as JPEG bytes, or null when it has none.</summary>
     Task<byte[]?> DownloadChatPhotoAsync(long chatId, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
@@ -233,6 +258,16 @@ public sealed class TelegramCatalogueService(
     {
         var hits = await source.SearchFilesAsync(query, limit, cancellationToken);
         return hits.Where(h => !h.Item.IsProtected && (h.Item.IsAudio || h.Item.IsArchive)).ToList();
+    }
+
+    /// <summary>Searches message metadata across all accessible chats; selected-chat state is only for library import.</summary>
+    public async Task<IReadOnlyList<TelegramSearchHit>> SearchMessagesAsync(string query, int limit = 30, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return [];
+        var hits = await source.SearchMessagesAsync(query.Trim(), limit, cancellationToken);
+        return hits.Where(hit => !hit.IsProtected && hit.MessageId > 0)
+            .DistinctBy(hit => (hit.ChatId, hit.MessageId))
+            .ToList();
     }
 
     /// <summary>Reads the whole history of one channel or group and returns its audio files, oldest first.</summary>

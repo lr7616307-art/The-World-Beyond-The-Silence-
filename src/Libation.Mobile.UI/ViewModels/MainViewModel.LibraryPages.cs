@@ -94,6 +94,7 @@ public sealed partial class MainViewModel
 
     public void CloseLibraryPage()
     {
+        if (_libraryPage == LibraryPage.TelegramChannel) FocusedTelegramSearchHit = null;
         _libraryPage = _libraryPage switch
         {
             LibraryPage.TelegramChannel => LibraryPage.TelegramManage,
@@ -165,7 +166,7 @@ public sealed partial class MainViewModel
         var query = _telegramChatSearch.Trim();
         var matches = TelegramChats
             .Where(c => query.Length == 0 || c.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase))
-            .Where(c => _isTelegramUploadVisible ? c.CanPost : (c.HasAudio || c.CanPost || c.IsSelected))
+            .Where(c => _isTelegramUploadVisible ? c.CanPost : (query.Length > 0 || c.HasAudio || c.CanPost || c.IsSelected))
             .ToList();
         VisibleTelegramChats.Clear();
         foreach (var chat in matches) VisibleTelegramChats.Add(chat);
@@ -178,6 +179,26 @@ public sealed partial class MainViewModel
     public ObservableCollection<TelegramFileHitRow> TelegramFileHits { get; } = [];
     private CancellationTokenSource? _fileSearchCts;
     public bool HasTelegramFileHits => TelegramFileHits.Count > 0;
+    private string _telegramSearchStatus = string.Empty;
+    public string TelegramSearchStatus
+    {
+        get => _telegramSearchStatus;
+        private set { if (_telegramSearchStatus == value) return; _telegramSearchStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasTelegramSearchStatus)); }
+    }
+    public bool HasTelegramSearchStatus => !string.IsNullOrWhiteSpace(_telegramSearchStatus);
+    private TelegramFileHitRow? _focusedTelegramSearchHit;
+    public TelegramFileHitRow? FocusedTelegramSearchHit
+    {
+        get => _focusedTelegramSearchHit;
+        private set
+        {
+            if (_focusedTelegramSearchHit == value) return;
+            _focusedTelegramSearchHit = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasFocusedTelegramSearchHit));
+        }
+    }
+    public bool HasFocusedTelegramSearchHit => FocusedTelegramSearchHit is not null;
 
     private async Task SearchTelegramFilesAsync(string query)
     {
@@ -185,28 +206,40 @@ public sealed partial class MainViewModel
         query = query.Trim();
         if (query.Length < 3 || _isTelegramUploadVisible || _telegramCatalogue is null)
         {
-            if (TelegramFileHits.Count > 0) { TelegramFileHits.Clear(); OnPropertyChanged(nameof(HasTelegramFileHits)); }
+            TelegramFileHits.Clear();
+            OnPropertyChanged(nameof(HasTelegramFileHits));
+            TelegramSearchStatus = string.Empty;
             return;
         }
         var cts = _fileSearchCts = new CancellationTokenSource();
+        TelegramSearchStatus = "Searching audio, pictures and audiobook covers across all accessible chats…";
         try
         {
             await Task.Delay(600, cts.Token);
-            var hits = await Task.Run(() => _telegramCatalogue.SearchFilesAsync(query, 30, cts.Token), cts.Token);
+            var hits = await Task.Run(() => _telegramCatalogue.SearchMessagesAsync(query, 30, cts.Token), cts.Token);
             if (cts.IsCancellationRequested) return;
             TelegramFileHits.Clear();
             foreach (var hit in hits) TelegramFileHits.Add(new TelegramFileHitRow(hit));
             OnPropertyChanged(nameof(HasTelegramFileHits));
+            TelegramSearchStatus = hits.Count == 0
+                ? "No matching audio, pictures or audiobook covers were found."
+                : $"Found {hits.Count} message result(s). Each result shows its chat and message number.";
         }
-        catch (Exception) { /* search is a convenience; the chat list still works */ }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!cts.IsCancellationRequested)
+                TelegramSearchStatus = "Telegram search failed: " + TelegramErrorMessages.Describe(ex.Message);
+        }
+        finally { cts.Dispose(); }
     }
 
-    /// <summary>Opens the chat that holds a found file.</summary>
+    /// <summary>Opens the originating chat at the result's message location.</summary>
     public async Task OpenTelegramFileHitAsync(TelegramFileHitRow hit)
     {
         var chat = TelegramChats.FirstOrDefault(c => c.Id == hit.ChatId)
                    ?? new TelegramChatItem(hit.ChatId, hit.ChatTitle, "Chat");
-        await OpenTelegramChannelAsync(chat);
+        await OpenTelegramChannelAsync(chat, hit);
     }
 
     // ---- Browsing one channel or group and adding files by hand ----------------------------------------------
@@ -235,19 +268,23 @@ public sealed partial class MainViewModel
     private int _channelGeneration;
     public bool HasTelegramSelection => TelegramChannelSelectedCount > 0;
 
-    public async Task OpenTelegramChannelAsync(TelegramChatItem chat)
+    public async Task OpenTelegramChannelAsync(TelegramChatItem chat, TelegramFileHitRow? focusedHit = null)
     {
         if (_telegramCatalogue is null) return;
         _channelChat = chat;
         _libraryPage = LibraryPage.TelegramChannel;
         _channelGeneration++;
-        _channelAfterId = 0;
+        FocusedTelegramSearchHit = focusedHit;
+        _channelAfterId = focusedHit is { MessageId: > 0 } ? focusedHit.MessageId - 1 : 0;
         _channelHasMore = true;
         TelegramChannelFiles.Clear();
         OnPropertyChanged(nameof(TelegramChannelTitle));
         RaiseChannelSelection();
         RaiseNavigationState();
-        await LoadMoreTelegramFilesAsync(20);
+        if (focusedHit is null || focusedHit.Kind == TelegramSearchHitKind.Audio)
+            await LoadMoreTelegramFilesAsync(20);
+        else
+            TelegramChannelStatus = $"Showing message #{focusedHit.MessageId} from {chat.Title}.";
     }
 
     /// <summary>Reads the chat in upload order a few files at a time; called again as the list is scrolled.</summary>

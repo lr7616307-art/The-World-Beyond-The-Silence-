@@ -111,11 +111,16 @@ public sealed class TelegramCatalogueTests
     private sealed class FakeSource(params TelegramMediaItem[] all) : ITelegramMessageSource
     {
         public List<TelegramMediaItem> Messages = [.. all];
+        public List<TelegramChatInfo> Chats = [new TelegramChatInfo(7, "Books", "Channel")];
+        public List<TelegramSearchHit> SearchHits = [];
         public int Reads;
         public Queue<int> FloodWaits = new();
         public int FailAfterPages = int.MaxValue;
         public Task<IReadOnlyList<TelegramChatInfo>> ListChatsAsync(CancellationToken c = default)
-            => Task.FromResult<IReadOnlyList<TelegramChatInfo>>([new TelegramChatInfo(7, "Books", "Channel")]);
+            => Task.FromResult<IReadOnlyList<TelegramChatInfo>>(Chats);
+
+        public Task<IReadOnlyList<TelegramSearchHit>> SearchMessagesAsync(string query, int limit, CancellationToken c = default)
+            => Task.FromResult<IReadOnlyList<TelegramSearchHit>>(SearchHits.Take(limit).ToList());
 
         public Task<TelegramHistoryPage> ReadPageAsync(long chatId, long offsetId, long minId, int limit, CancellationToken c = default)
         {
@@ -228,6 +233,29 @@ public sealed class TelegramCatalogueTests
         await svc.ScanAsync();
         Assert.Equal("My own title", lib.Books["telegram:7:2"].Title);
         Assert.Equal("/x.mp3", lib.Books["telegram:7:2"].AudioFilePath);
+    }
+
+    [Fact]
+    public async Task Search_IncludesResultsFromAccessibleChatsEvenWhenTheyAreNotSelected()
+    {
+        var photo = new TelegramSearchHit(8, "Private Group", "Group", 421, T0,
+            TelegramSearchHitKind.Picture, "Lecture notes", "Physics lecture image");
+        var protectedHit = new TelegramSearchHit(8, "Private Group", "Group", 422, T0,
+            TelegramSearchHitKind.Picture, "Protected", "No-save content", IsProtected: true);
+        var source = new FakeSource(Many(1))
+        {
+            Chats = [new TelegramChatInfo(7, "Books", "Channel"), new TelegramChatInfo(8, "Private Group", "Group", HasAudio: false)],
+            SearchHits = [photo, protectedHit]
+        };
+        var svc = new TelegramCatalogueService(source, new MemoryStore(), new MemoryLibrary());
+        var refreshed = await svc.RefreshChatsAsync();
+        Assert.Contains(refreshed, entry => entry.Chat.Id == 8 && !entry.Selected);
+
+        var hits = await svc.SearchMessagesAsync("lecture", 30);
+        var hit = Assert.Single(hits);
+        Assert.Equal(8, hit.ChatId);
+        Assert.Equal(421, hit.MessageId);
+        Assert.Equal(TelegramSearchHitKind.Picture, hit.Kind);
     }
 
     [Fact]

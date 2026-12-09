@@ -560,19 +560,29 @@
               <TextBlock Grid.Column="1" Text="Telegram channels &amp; groups" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </Grid>
             <TextBox PlaceholderText="Search channels, groups and files" Text="{Binding TelegramChatSearch, UpdateSourceTrigger=PropertyChanged}"/>
+            <TextBlock Text="Matching messages" FontSize="13" FontWeight="SemiBold"
+                       IsVisible="{Binding HasTelegramFileHits}"/>
             <ItemsControl ItemsSource="{Binding TelegramFileHits}" IsVisible="{Binding HasTelegramFileHits}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,8" Margin="0,0,0,4"
                           Background="#171321" BorderBrush="#51416F" BorderThickness="1" Click="TelegramFileHitClicked">
-                    <StackPanel Spacing="2">
-                      <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                      <TextBlock Text="{Binding Details}" FontSize="11" Opacity="0.65" TextWrapping="Wrap"/>
+                    <StackPanel Spacing="3">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Column="1" Text="{Binding KindLabel}" FontSize="10" Foreground="#C4B5FD"
+                                   VerticalAlignment="Center"/>
+                      </Grid>
+                      <TextBlock Text="{Binding Details}" FontSize="11" Opacity="0.72" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding Caption}" FontSize="11" Opacity="0.6" TextWrapping="Wrap"
+                                 MaxLines="2" IsVisible="{Binding HasCaption}"/>
                     </StackPanel>
                   </Button>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <TextBlock Text="{Binding TelegramSearchStatus}" IsVisible="{Binding HasTelegramSearchStatus}"
+                       FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
             <TextBlock Text="Tap a channel or group to pick the audio files you want in your library."
                        FontSize="12" Opacity="0.7" TextWrapping="Wrap"/>
             <TextBlock Text="{Binding TelegramScanStatus}" IsVisible="{Binding HasTelegramScanStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
@@ -612,6 +622,17 @@
               </Button>
               <TextBlock Grid.Column="1" Text="{Binding TelegramChannelTitle}" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </Grid>
+            <Border IsVisible="{Binding HasFocusedTelegramSearchHit}" CornerRadius="12" Padding="12"
+                    Background="#201A2B" BorderBrush="#69568D" BorderThickness="1">
+              <StackPanel Spacing="4">
+                <TextBlock Text="Opened search result" FontSize="11" Foreground="#C4B5FD" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding FocusedTelegramSearchHit.KindLabel}" FontSize="11" Opacity="0.75"/>
+                <TextBlock Text="{Binding FocusedTelegramSearchHit.Name}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding FocusedTelegramSearchHit.Details}" FontSize="11" Opacity="0.7" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding FocusedTelegramSearchHit.Caption}" FontSize="12" Opacity="0.8"
+                           TextWrapping="Wrap" IsVisible="{Binding FocusedTelegramSearchHit.HasCaption}"/>
+              </StackPanel>
+            </Border>
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Grid.Column="0" Text="{Binding TelegramChannelSelectionLabel}" FontSize="13" Foreground="#C4B5FD" VerticalAlignment="Center"/>
               <Button Grid.Column="1" Content="Select all" Padding="12,6" Click="TelegramSelectAllClicked"/>

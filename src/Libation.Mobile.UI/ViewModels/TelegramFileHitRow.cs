@@ -2,11 +2,21 @@ using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
 
-/// <summary>A file found by searching messages; tapping it opens the chat it was posted in.</summary>
-public sealed class TelegramFileHitRow(TelegramFileHit hit)
+/// <summary>A Telegram search result with its originating chat and exact message location.</summary>
+public sealed class TelegramFileHitRow(TelegramSearchHit hit)
 {
-    public long ChatId { get; } = hit.Item.ChatId;
+    public long ChatId { get; } = hit.ChatId;
+    public long MessageId { get; } = hit.MessageId;
+    public TelegramSearchHitKind Kind { get; } = hit.Kind;
+    public string KindLabel { get; } = hit.Kind switch
+    {
+        TelegramSearchHitKind.AudiobookCover => "Audiobook cover",
+        TelegramSearchHitKind.Picture => "Picture",
+        _ => "Audio"
+    };
+    public string Name { get; } = string.IsNullOrWhiteSpace(hit.Title) ? "Untitled result" : hit.Title;
     public string ChatTitle { get; } = hit.ChatTitle;
-    public string Name { get; } = string.IsNullOrWhiteSpace(hit.Item.AudioTitle) ? hit.Item.FileName : hit.Item.AudioTitle;
-    public string Details { get; } = $"{hit.ChatTitle} · {hit.Item.Date.LocalDateTime:d MMM yyyy}";
+    public string Caption { get; } = hit.Caption;
+    public bool HasCaption => !string.IsNullOrWhiteSpace(Caption);
+    public string Details { get; } = $"{hit.ChatKind} · {hit.ChatTitle} · Message #{hit.MessageId} · {hit.Date.LocalDateTime:d MMM yyyy}";
 }

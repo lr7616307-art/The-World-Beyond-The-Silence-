@@ -96,5 +96,27 @@ Run: https://github.com/lr7616307-art/The-World-Beyond-The-Silence-/actions/runs
 Part K (regression and release) is **in progress**, not fully complete. The current Library UI labels its third view Audiobook Bay while the original Part E describes a Torrent tab; the generic torrent import is available via a separate manual Add Torrent action. This UI divergence is documented in the device checklist. The Audiobook Bay site connector remains outside the agreed multi-source scope and was not extended in this phase. The build artifacts are lab-signed test packages, not production releases. Physical-device checks listed in
 `docs/multi-source-device-checklist.md` remain outstanding. CI cannot verify real account login, Telegram API-secret configuration, on-device install/upgrade, Android notifications, long-running downloads or playback recovery. `main` remains untouched and must not be updated without the user's approval.
 
+## 2.2 Phase 5 — Unified Telegram search (user scope, 2026-12-09)
+
+One search field in the Telegram channel/group browser searches the current account's accessible chats, independently of which chats are selected for audiobook import.
+
+| Search target | Search behaviour |
+|---|---|
+| Channels | Search channel names |
+| Groups | Search group names |
+| Audio | Search audio filenames, embedded titles and other searchable message metadata |
+| Pictures | Search photo captions and image-document metadata |
+| Audiobook covers | Find photo messages carrying audiobook-post metadata, including VØRATH's photo-caption format beginning with the book symbol |
+
+Every message result retains the originating channel/group and exact Telegram message ID. Opening a result navigates to that chat with the result message identified in the focused-message panel; audio results also position the file browser at that message. Protected/no-save messages remain excluded. Searching is metadata-only and does not download media. Chat selection continues to control catalogue scans/imports only.
+
+Acceptance checks:
+- A chat-name search can find accessible channels/groups that have no audiobook files and are not selected.
+- Audio, photo, and audiobook-cover results are returned from chats outside the selected-chat set.
+- Result rows display chat name/type, message number and date.
+- Opening a result preserves its exact chat/message identity.
+- Protected/no-save messages never appear.
+- Search remains separate from the resumable all-history catalogue scan.
+
 ## 3. Order and dependencies
-A → B → C → D → (E, F in parallel) → G → H → I → J → K. A–D are source-agnostic and safe to ship alone.
+A → B → C → D → (E, F in parallel) → G → H → I → J → K → Phase 5 unified search. A–D are source-agnostic and safe to ship alone.

@@ -210,24 +210,106 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
     /// <summary>Finds audio and archive files by name or caption across all chats.</summary>
     public async Task<IReadOnlyList<TelegramFileHit>> SearchFilesAsync(string query, int limit, CancellationToken cancellationToken = default)
     {
+        var messages = await SearchMessagesAsync(query, limit, cancellationToken);
+        var files = new List<TelegramFileHit>();
+        foreach (var hit in messages.Where(h => h.Kind == TelegramSearchHitKind.Audio))
+        {
+            // The legacy file search contract is retained for callers that need a TelegramMediaItem.
+            if (_peers.TryGetValue(hit.ChatId, out var peer))
+            {
+                var result = await CallAsync(c => c.GetMessages(peer, new InputMessageID { id = (int)hit.MessageId }), cancellationToken);
+                var message = result.Messages.OfType<Message>().FirstOrDefault();
+                if (message is not null && ToMediaItem(hit.ChatId, message, false) is { } item)
+                    files.Add(new TelegramFileHit(item, hit.ChatTitle));
+            }
+        }
+        return files;
+    }
+
+    /// <summary>Searches accessible chats for audio/document metadata and photo captions.</summary>
+    public async Task<IReadOnlyList<TelegramSearchHit>> SearchMessagesAsync(string query, int limit, CancellationToken cancellationToken = default)
+    {
         await RequireClientAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(query)) return [];
-        var hits = new List<TelegramFileHit>();
-        foreach (var filter in new MessagesFilter[] { new InputMessagesFilterMusic(), new InputMessagesFilterDocument() })
+
+        // Refresh peer/protection data for the current account. Search is deliberately not limited
+        // to chats selected for audiobook import.
+        var chats = await ListChatsAsync(cancellationToken);
+        var chatKinds = chats.ToDictionary(c => c.Id, c => c.Kind);
+        var filters = new MessagesFilter[]
         {
-            var result = await CallAsync(c => c.Messages_SearchGlobal(query.Trim(), filter, limit: limit), cancellationToken);
-            // The response implements IPeerResolver; resolve a message's chat from its own peer.
-            // This avoids depending on the concrete response subtype or a Chats property on the base class.
+            new InputMessagesFilterMusic(),
+            new InputMessagesFilterDocument(),
+            new InputMessagesFilterPhotos()
+        };
+        var hits = new List<TelegramSearchHit>();
+        var seen = new HashSet<(long ChatId, long MessageId)>();
+
+        foreach (var filter in filters)
+        {
+            var result = await CallAsync(c => c.Messages_SearchGlobal(query.Trim(), filter, limit: Math.Clamp(limit, 1, 100)), cancellationToken);
             foreach (var message in result.Messages.OfType<Message>())
             {
                 var chatId = message.peer_id?.ID ?? 0;
                 if (chatId == 0 || result.UserOrChat(message.peer_id) is not ChatBase chat) continue;
-                if (ToMediaItem(chatId, message, false) is not { } item) continue;
-                if (hits.Any(h => h.Item.ChatId == chatId && h.Item.MessageId == item.MessageId)) continue;
-                hits.Add(new TelegramFileHit(item, chat.Title ?? $"Chat {chatId}"));
+                if (!seen.Add((chatId, message.id))) continue;
+
+                var isProtected = _chatProtected.GetValueOrDefault(chatId)
+                    || message.flags.HasFlag(Message.Flags.noforwards);
+                if (isProtected) continue;
+
+                var chatTitle = chat.Title ?? $"Chat {chatId}";
+                var chatKind = chatKinds.GetValueOrDefault(chatId, chat is Channel channel
+                    ? (channel.flags.HasFlag(Channel.Flags.broadcast) ? "Channel" : "Group")
+                    : "Group");
+                var caption = message.message ?? string.Empty;
+
+                if (message.media is MessageMediaPhoto)
+                {
+                    hits.Add(new TelegramSearchHit(chatId, chatTitle, chatKind, message.id,
+                        new DateTimeOffset(message.Date, TimeSpan.Zero),
+                        IsAudiobookCoverCaption(caption) ? TelegramSearchHitKind.AudiobookCover : TelegramSearchHitKind.Picture,
+                        FirstCaptionLine(caption, "Photo"), caption));
+                    continue;
+                }
+
+                if (ToMediaItem(chatId, message, isProtected) is not { } item) continue;
+                if (item.IsAudio || item.IsArchive)
+                {
+                    hits.Add(new TelegramSearchHit(chatId, chatTitle, chatKind, item.MessageId, item.Date,
+                        TelegramSearchHitKind.Audio,
+                        string.IsNullOrWhiteSpace(item.AudioTitle) ? item.FileName : item.AudioTitle,
+                        item.Caption));
+                }
+                else if (IsImageDocument(item))
+                {
+                    hits.Add(new TelegramSearchHit(chatId, chatTitle, chatKind, item.MessageId, item.Date,
+                        IsAudiobookCoverCaption(caption) ? TelegramSearchHitKind.AudiobookCover : TelegramSearchHitKind.Picture,
+                        FirstCaptionLine(caption, string.IsNullOrWhiteSpace(item.FileName) ? "Picture" : item.FileName),
+                        caption));
+                }
             }
         }
-        return hits;
+
+        return hits.OrderByDescending(hit => hit.Date).Take(Math.Clamp(limit, 1, 100) * 3).ToList();
+    }
+
+    private static bool IsImageDocument(TelegramMediaItem item)
+        => item.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+           || new[] { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp" }
+               .Contains(Path.GetExtension(item.FileName), StringComparer.OrdinalIgnoreCase);
+
+    private static string FirstCaptionLine(string caption, string fallback)
+        => caption.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0) ?? fallback;
+
+    /// <summary>Recognises the cover-caption format VØRATH sends before an audiobook's audio tracks.</summary>
+    private static bool IsAudiobookCoverCaption(string caption)
+    {
+        var text = caption.TrimStart();
+        return text.StartsWith("📖", StringComparison.Ordinal)
+            || (caption.Contains("Author:", StringComparison.OrdinalIgnoreCase)
+                && caption.Contains("Narrator:", StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task DownloadAsync(TelegramMediaItem item, Stream destination, long resumeFrom, IProgress<long> bytesWritten, CancellationToken cancellationToken = default)
