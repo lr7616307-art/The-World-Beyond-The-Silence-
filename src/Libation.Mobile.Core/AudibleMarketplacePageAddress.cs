@@ -4,6 +4,8 @@ namespace Libation.Mobile.Core;
 public static class AudibleMarketplacePageAddress
 {
     private sealed record Marketplace(string AudibleDomain, string AmazonDomain);
+    private const string SourceCode = "ASSORAP0511160007";
+
     private static readonly IReadOnlyDictionary<string, Marketplace> Marketplaces =
         new Dictionary<string, Marketplace>(StringComparer.OrdinalIgnoreCase)
         {
@@ -28,7 +30,7 @@ public static class AudibleMarketplacePageAddress
         var normalizedAsin = asin.Trim().ToUpperInvariant();
         if (normalizedAsin.Length != 10 || normalizedAsin.Any(character => !char.IsAsciiLetterOrDigit(character)))
             throw new ArgumentException("The Audible product identifier is invalid.", nameof(asin));
-        return new Uri($"https://www.{selected.AudibleDomain}/pd/{normalizedAsin}", UriKind.Absolute);
+        return new Uri($"https://www.{selected.AudibleDomain}/pd/{normalizedAsin}?source_code={SourceCode}", UriKind.Absolute);
     }
 
     /// <summary>The marketplace's own search page, used when a title's direct page is not available in that store.</summary>
