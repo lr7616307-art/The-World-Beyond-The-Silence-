@@ -428,53 +428,49 @@ public sealed partial class MainViewModel
         catch (Exception) { }
     }
 
-    /// <summary>Puts a found audiobook into the library as a metadata card.</summary>
-    public IAudibleLibraryAdder? AudibleLibraryAdder { get; set; }
+    /// <summary>Opens Audible's official title page inside VØRATH; account sync is the only success check.</summary>
+    public IAudibleLibraryAddPage? AudibleLibraryAddPage { get; set; }
 
     public async Task AddAudibleResultAsync(AudibleSearchItem item)
     {
-        if (!item.CanAdd) return;
-        var r = item.Result;
-        var id = AudiobookIds.ForAudible(r.Asin);
+        if (!item.CanAdd || AudibleLibraryAddPage is not { } addPage) return;
+        var result = item.Result;
+        var id = AudiobookIds.ForAudible(result.Asin);
+        item.IsAdding = true;
         try
         {
-            if (AudibleLibraryAdder is { } adder)
+            AudibleSearchStatus = $"Opening Audible's page for “{result.Title}”…";
+            var returned = await addPage.OpenAsync(result.Asin);
+            if (!returned)
             {
-                AudibleSearchStatus = $"Adding “{r.Title}” to your Audible library…";
-                var failure = await adder.AddAsync(r.Asin);
-                if (failure is not null)
-                {
-                    // Audible does not let this kind of app add titles itself. Hand over to the Audible app, where the
-                    // title has an "Add to library" button; the next Sync here then picks it up.
-                    AudibleSearchStatus = $"Audible does not let other apps add titles directly. Opening “{r.Title}” in Audible: add it to your library there, then tap Sync here. ({failure})";
-                    var open = Views.MainView.PlatformOpenAudibleTitleFactory;
-                    if (open is not null) { try { await open(r.Asin); } catch (Exception) { } }
-                    return;
-                }
+                AudibleSearchStatus = $"Audible's page was closed. “{result.Title}” has not been marked Added.";
+                return;
             }
-            if (_allBooks.All(b => b.Id != id))
+
+            AudibleSearchStatus = $"Checking whether “{result.Title}” is now in your Audible library…";
+            await SyncLibraryAsync();
+
+            if (!_allBooks.Any(book => string.Equals(book.Id, id, StringComparison.Ordinal)))
             {
-                var book = new Audiobook(id, r.Title, r.Author, r.Narrator, r.Length, "Added from Audible search")
-                {
-                    Series = r.Series,
-                    Description = r.Description,
-                    CoverImageUrl = r.CoverUrl
-                };
-                if (item.CoverPath is { } cover && File.Exists(cover) && _coverArtImportService is not null)
-                {
-                    await using var stream = File.OpenRead(cover);
-                    book = book with { CoverImagePath = await _coverArtImportService.ImportAsync(id, "cover.jpg", stream) };
-                }
-                await _repository.UpsertAsync(book);
-                await ReloadAsync();
+                AudibleSearchStatus = $"Returned from Audible, but “{result.Title}” was not found in the connected account's library. Check that you used the same Audible account, finish Add to Library on Audible, then sync again.";
+                return;
             }
+
             item.IsAdded = true;
-            AudibleSearchStatus = $"Added “{r.Title}” to your Audible library and VØRATH.";
+            AudibleSearchStatus = $"Verified: “{result.Title}” is in your Audible library.";
             _ = ClassifyPodcastsAsync();
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException)
         {
-            AudibleSearchStatus = "Could not add that audiobook: " + ex.Message;
+            AudibleSearchStatus = "Audible library addition was cancelled.";
+        }
+        catch (Exception)
+        {
+            AudibleSearchStatus = "Could not open or verify the Audible title page. Your library has not been marked Added.";
+        }
+        finally
+        {
+            item.IsAdding = false;
         }
     }
 

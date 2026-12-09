@@ -99,7 +99,8 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         MainView.PlatformLibraryCatalogProviderFactory =
             () => new SavedIdentityAudibleCatalogProvider(snapshots);
         MainView.PlatformUploadNotificationAction = AndroidUploadNotifier.Notify;
-        MainView.PlatformAudibleLibraryAdderFactory = () => new SavedIdentityAudibleLibraryAdder(snapshots);
+        MainView.PlatformAudibleLibraryAddPageFactory =
+            () => new AndroidAudibleLibraryAddPage(this, () => signInViewModel.Marketplace);
         MainView.PlatformAudiobookDetailsProviderFactory =
             () => new SavedIdentityAudibleBookDetailsProvider(snapshots);
         MainView.PlatformOpenAudibleTitleFactory =

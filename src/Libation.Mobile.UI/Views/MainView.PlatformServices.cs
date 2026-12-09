@@ -70,7 +70,8 @@ public partial class MainView
     /// <summary>Raised by the foreground service after it persists a queue status or progress update.</summary>
     public static Action? PlatformWidevineOfflineDownloadQueueChangedAction { get; set; }
 
-    public static Func<IAudibleLibraryAdder?>? PlatformAudibleLibraryAdderFactory { get; set; }
+    /// <summary>Creates the in-app Audible title-page flow; completion is verified by library sync.</summary>
+    public static Func<IAudibleLibraryAddPage?>? PlatformAudibleLibraryAddPageFactory { get; set; }
     /// <summary>(id, title, text, ongoing) → a system notification for background Telegram uploads.</summary>
     public static Action<int, string, string, bool>? PlatformUploadNotificationAction { get; set; }
 

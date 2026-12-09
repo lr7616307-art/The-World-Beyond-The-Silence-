@@ -31,11 +31,13 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
     public string? CoverPath { get => _coverPath; set { if (_coverPath == value) return; _coverPath = value; Raise(); Raise(nameof(HasNoCover)); } }
     public bool HasNoCover => string.IsNullOrEmpty(_coverPath);
     public bool IsAdded { get => _isAdded; set { if (_isAdded == value) return; _isAdded = value; Raise(); Raise(nameof(CanAdd)); Raise(nameof(AddLabel)); } }
+    private bool _isAdding;
+    public bool IsAdding { get => _isAdding; set { if (_isAdding == value) return; _isAdding = value; Raise(); Raise(nameof(CanAdd)); Raise(nameof(AddLabel)); } }
     /// <summary>Only titles Audible explicitly marks as included are treated as available.</summary>
     public bool IsAvailable => Result.InMembership == true;
     public bool IsUnavailable => !IsAvailable;
-    public bool CanAdd => !_isAdded && IsAvailable;
-    public string AddLabel => _isAdded ? "Added" : "Add";
+    public bool CanAdd => !_isAdded && !_isAdding && IsAvailable;
+    public string AddLabel => _isAdded ? "Added" : _isAdding ? "Opening…" : "Add";
     public string AvailabilityNote => IsAvailable ? "Available" : "Unavailable";
     private bool _isExpanded;
     public bool IsExpanded { get => _isExpanded; set { if (_isExpanded == value) return; _isExpanded = value; Raise(); } }

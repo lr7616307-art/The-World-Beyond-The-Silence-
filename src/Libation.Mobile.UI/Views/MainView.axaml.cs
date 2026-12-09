@@ -96,7 +96,7 @@ public partial class MainView : UserControl
             torrentServices?.Library,
             audiobookBayAccountService);
         _viewModel.TelegramUploader = telegramMessageSource as ITelegramUploader;
-        _viewModel.AudibleLibraryAdder = PlatformAudibleLibraryAdderFactory?.Invoke();
+        _viewModel.AudibleLibraryAddPage = PlatformAudibleLibraryAddPageFactory?.Invoke();
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
             () => CurrentStorageProvider(),
             downloadSettingsStore, repository, audioImport,
