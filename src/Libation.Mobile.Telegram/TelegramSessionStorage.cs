@@ -43,10 +43,10 @@ internal sealed class TelegramSessionStorage
 
     public async Task<bool> HasAnySessionAsync(CancellationToken cancellationToken = default)
     {
-        foreach (var key in new[] { CurrentSessionKey, CurrentBackupKey, LegacySessionKey, LegacyBackupKey })
-            if (!string.IsNullOrWhiteSpace(await _secrets.GetAsync(key, cancellationToken)))
-                return true;
-        return false;
+        // Validate the candidates as a group. A Keystore/read failure for the primary must not
+        // hide a readable, independently committed backup.
+        var loaded = await LoadCandidatesAsync(cancellationToken);
+        return loaded.Candidates.Count > 0;
     }
 
     public void BeginClient(byte[]? initialSession)
@@ -129,9 +129,22 @@ internal sealed class TelegramSessionStorage
         var keyMismatch = false;
         var invalidData = false;
 
+        async Task<string?> ReadStoredValueAsync(string key)
+        {
+            try { return await _secrets.GetAsync(key, cancellationToken); }
+            catch (Exception exception) when (exception is CryptographicException or IOException
+                or InvalidOperationException or UnauthorizedAccessException)
+            {
+                hadStoredData = true;
+                invalidData = true;
+                DiagnosticLog.Write($"telegram session entry unreadable ({key}): {exception.GetType().Name}");
+                return null;
+            }
+        }
+
         async Task AddEnvelopeAsync(string key, string source)
         {
-            var text = await _secrets.GetAsync(key, cancellationToken);
+            var text = await ReadStoredValueAsync(key);
             if (string.IsNullOrWhiteSpace(text)) return;
             hadStoredData = true;
 
@@ -158,7 +171,7 @@ internal sealed class TelegramSessionStorage
 
         async Task AddLegacyAsync(string key, string source)
         {
-            var text = await _secrets.GetAsync(key, cancellationToken);
+            var text = await ReadStoredValueAsync(key);
             if (string.IsNullOrWhiteSpace(text)) return;
             hadStoredData = true;
 

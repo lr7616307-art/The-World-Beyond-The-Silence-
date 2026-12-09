@@ -132,6 +132,25 @@ public sealed class TelegramAccountTests
     }
 
     [Fact]
+    public async Task SessionStorage_ReadFailureOnPrimaryFallsBackToConfirmedBackup()
+    {
+        var backing = new MemorySecrets();
+        var seed = new TelegramSessionStorage(backing, new TelegramAppKeys(1, ApiHash));
+        var snapshot = CreateSessionSnapshot(ApiHash, includeAuthKey: true);
+        seed.BeginClient(snapshot);
+        await seed.PersistAuthenticatedSessionAsync();
+
+        var secrets = new ReadFailingSecrets(backing, TelegramSessionStorage.CurrentSessionKey);
+        var restored = new TelegramSessionStorage(secrets, new TelegramAppKeys(1, ApiHash));
+        var loaded = await restored.LoadCandidatesAsync();
+
+        var candidate = Assert.Single(loaded.Candidates);
+        Assert.Equal("v2 backup", candidate.Source);
+        Assert.Equal(snapshot, candidate.Bytes);
+        Assert.True(await restored.HasAnySessionAsync());
+    }
+
+    [Fact]
     public async Task SessionStorage_RejectsSnapshotsEncryptedWithDifferentApiHash()
     {
         var secrets = new MemorySecrets();
@@ -239,6 +258,16 @@ public sealed class TelegramAccountTests
         public Task<TelegramAccountState> SubmitCodeAsync(string code, CancellationToken c = default) => Task.FromResult(new TelegramAccountState(TelegramLoginStep.AwaitingPassword));
         public Task<TelegramAccountState> SubmitPasswordAsync(string password, CancellationToken c = default) => Task.FromResult(new TelegramAccountState(TelegramLoginStep.SignedIn, "Asha K"));
         public Task<TelegramAccountState> SignOutAsync(CancellationToken c = default) => Task.FromResult(new TelegramAccountState(TelegramLoginStep.SignedOut));
+    }
+
+    private sealed class ReadFailingSecrets(ISecretStore inner, string failingKey) : ISecretStore
+    {
+        public Task SetAsync(string key, string value, CancellationToken c = default) => inner.SetAsync(key, value, c);
+        public Task<string?> GetAsync(string key, CancellationToken c = default)
+            => key == failingKey
+                ? Task.FromException<string?>(new System.Security.Cryptography.CryptographicException("simulated unreadable primary"))
+                : inner.GetAsync(key, c);
+        public Task RemoveAsync(string key, CancellationToken c = default) => inner.RemoveAsync(key, c);
     }
 
     private sealed class MemorySecrets : ISecretStore
