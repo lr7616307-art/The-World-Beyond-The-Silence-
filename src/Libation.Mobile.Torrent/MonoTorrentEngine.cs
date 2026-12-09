@@ -44,7 +44,6 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter
         var settings = new EngineSettingsBuilder
         {
             CacheDirectory = cacheDirectory,
-            DhtPort = 0,
             AllowLocalPeerDiscovery = true,
             AutoSaveLoadDhtCache = true,
             AutoSaveLoadMagnetLinkMetadata = true
@@ -88,7 +87,7 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter
 
         try
         {
-            DiagnosticLog.Write($"torrent {tag} start dht_supported={ClientEngine.SupportsDht} dht_allowed={manager.CanUseDht} lpd_allowed={manager.CanUseLocalPeerDiscovery} dht_port={settings.DhtPort} private={manager.HasMetadata && manager.Torrent!.IsPrivate}");
+            DiagnosticLog.Write($"torrent {tag} start dht_supported={ClientEngine.SupportsDht} dht_allowed={manager.CanUseDht} lpd_allowed={manager.CanUseLocalPeerDiscovery} private={manager.HasMetadata && manager.Torrent!.IsPrivate}");
             progress.Report(new TorrentProgress(0, 0, GettingMetadata: !manager.HasMetadata));
             await manager.StartAsync();
 
