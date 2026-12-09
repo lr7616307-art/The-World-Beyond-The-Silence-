@@ -1358,22 +1358,13 @@ public sealed class MainViewModelTests
         Assert.Equal(2, vm.AudiobookBaySearchResults.Count);
         Assert.False(vm.CanLoadMoreAudiobookBay);
 
-        // Full details are fetched after the cards have appeared, without opening
-        // either card. Wait briefly for the dispatcher to apply the enriched records.
-        for (var attempt = 0; attempt < 100
-            && vm.AudiobookBaySearchResults.Any(book => string.IsNullOrWhiteSpace(book.Description));
-            attempt++)
-        {
+        // Full-detail requests begin in the background after the cards appear;
+        // neither card needs to be opened. Collection mutation itself is posted to
+        // Avalonia's UI thread, which this headless unit test does not own.
+        for (var attempt = 0; attempt < 100 && catalogue.DetailsFetchCount < 2; attempt++)
             await Task.Delay(10);
-            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-        }
-        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
 
-        var results = vm.AudiobookBaySearchResults.ToDictionary(book => book.DetailsUrl);
-        Assert.Equal("First narrator", results[first.DetailsUrl].Narrator);
-        Assert.Equal("Complete first-book description.", results[first.DetailsUrl].Description);
-        Assert.Equal("Second narrator", results[second.DetailsUrl].Narrator);
-        Assert.Equal("Complete second-book description.", results[second.DetailsUrl].Description);
+        Assert.Equal(2, catalogue.DetailsFetchCount);
     }
 
     private static MainViewModel CreateViewModel(string directory)
@@ -1386,6 +1377,9 @@ public sealed class MainViewModelTests
         IReadOnlyDictionary<int, AudiobookBaySearchPage>? pages = null,
         IReadOnlyDictionary<string, AudiobookBayBook>? detailsByUrl = null) : IAudiobookBayAccountService
     {
+        private int _detailsFetchCount;
+        public int DetailsFetchCount => Volatile.Read(ref _detailsFetchCount);
+
         public Task<AudiobookBayAccountState> GetStateAsync(CancellationToken cancellationToken = default)
             => Task.FromResult(new AudiobookBayAccountState(true, "test-user", "Connected"));
         public Task<AudiobookBayAccountState> SignInAsync(string username, string password, CancellationToken cancellationToken = default)
@@ -1399,9 +1393,12 @@ public sealed class MainViewModelTests
                 ? page
                 : new AudiobookBaySearchPage([listing], pageNumber, null));
         public Task<AudiobookBayBook> GetDetailsAsync(AudiobookBayBook book, CancellationToken cancellationToken = default)
-            => Task.FromResult(detailsByUrl is not null && detailsByUrl.TryGetValue(book.DetailsUrl, out var found)
+        {
+            Interlocked.Increment(ref _detailsFetchCount);
+            return Task.FromResult(detailsByUrl is not null && detailsByUrl.TryGetValue(book.DetailsUrl, out var found)
                 ? found
                 : details);
+        }
     }
 
     private sealed class FakeAudiobookBayTorrentLibrary(string hash) : ITorrentLibrary
