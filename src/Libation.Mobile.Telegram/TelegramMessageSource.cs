@@ -220,9 +220,9 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             // carry their own chat dictionaries; the base type has no Chats property in WTelegram 4.4.12.
             var chats = result switch
             {
+                // Messages_MessagesSlice and Messages_ChannelMessages derive from Messages_Messages.
+                // Keep the single base arm to avoid an unreachable-pattern compiler error.
                 Messages_Messages messages => messages.chats,
-                Messages_MessagesSlice slice => slice.chats,
-                Messages_ChannelMessages channelMessages => channelMessages.chats,
                 _ => new Dictionary<long, ChatBase>()
             };
             foreach (var message in result.Messages.OfType<Message>())
