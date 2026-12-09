@@ -26,6 +26,8 @@ public static class DownloadStages
     public const string Extracting = "Extracting";
     public const string Importing = "Importing";
     public const string Saving = "Saving";
+    public const string WaitingForPeers = "Waiting for peers";
+    public const string ConnectingToPeers = "Connecting to peers";
 }
 
 public sealed record DownloadQueueItem(

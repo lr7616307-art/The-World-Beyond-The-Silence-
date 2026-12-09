@@ -54,7 +54,16 @@ public sealed class TorrentDownloadTransport(
         }, new InlineProgress(p =>
         {
             if (p.GettingMetadata)
-                Report(0, null, p.Peers > 0 ? $"Getting torrent details ({p.Peers} peers)" : "Looking for peers");
+                Report(0, null, p.Peers > 0
+                    ? $"Getting torrent details ({p.Peers} connected)"
+                    : p.AvailablePeers > 0
+                        ? $"Waiting for metadata peers ({p.AvailablePeers} found)"
+                        : "Looking for metadata peers");
+            else if (p.WaitingForPeers)
+                Report(p.BytesDownloaded, p.TotalBytes,
+                    p.AvailablePeers > 0
+                        ? $"{DownloadStages.ConnectingToPeers} ({p.AvailablePeers} found)"
+                        : DownloadStages.WaitingForPeers);
             else if (Interlocked.Exchange(ref sizeReported, 1) == 0 && onSizeResolved is not null && chosenBytes > 0)
             {
                 _ = onSizeResolved(item.AudiobookId, chosenBytes);

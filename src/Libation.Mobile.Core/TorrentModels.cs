@@ -64,7 +64,24 @@ public sealed class JsonTorrentStore(string filePath) : ITorrentStore
 /// <summary>Name, hash and file list of a torrent once its metadata is known.</summary>
 public sealed record TorrentMetadata(string InfoHash, string Name, IReadOnlyList<TorrentFileInfo> Files);
 
-public sealed record TorrentProgress(long BytesDownloaded, long TotalBytes, bool GettingMetadata, int Peers = 0);
+/// <summary>Metadata may be present even when there are no peers to transfer the selected audio.</summary>
+public sealed record TorrentDownloadReadiness(
+    int TotalFiles,
+    IReadOnlyList<string> SelectedPaths,
+    long SelectedBytes,
+    string? Error = null)
+{
+    public bool IsReady => SelectedPaths.Count > 0 && SelectedBytes > 0 && string.IsNullOrWhiteSpace(Error);
+}
+
+/// <summary>Live swarm state. Metadata, connected peers and file-transfer progress are separate facts.</summary>
+public sealed record TorrentProgress(
+    long BytesDownloaded,
+    long TotalBytes,
+    bool GettingMetadata,
+    int Peers = 0,
+    bool WaitingForPeers = false,
+    int AvailablePeers = 0);
 
 /// <summary>The BitTorrent client. The real one (MonoTorrent) is in Libation.Mobile.Torrent.</summary>
 public interface ITorrentEngine
@@ -105,6 +122,9 @@ public interface ITorrentLibrary
     /// <summary>The files inside the torrent (names and sizes) once known; empty while a magnet has not fetched its metadata.</summary>
     Task<IReadOnlyList<TorrentFileInfo>> GetFilesAsync(string audiobookId, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<TorrentFileInfo>>([]);
+    /// <summary>Returns the actual files this app will request, separately from the complete metadata file list.</summary>
+    Task<TorrentDownloadReadiness?> GetDownloadReadinessAsync(string audiobookId, CancellationToken cancellationToken = default)
+        => Task.FromResult<TorrentDownloadReadiness?>(null);
 }
 
 /// <summary>Everything a platform supplies for torrents.</summary>

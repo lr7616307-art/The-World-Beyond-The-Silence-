@@ -87,6 +87,28 @@ public sealed class TorrentLibraryService(
         return entry?.Files.ToList() ?? [];
     }
 
+    public async Task<TorrentDownloadReadiness?> GetDownloadReadinessAsync(
+        string audiobookId, CancellationToken cancellationToken = default)
+    {
+        var entry = (await store.LoadAsync(cancellationToken)).Entries
+            .FirstOrDefault(e => AudiobookIds.ForTorrent(e.InfoHash) == audiobookId);
+        if (entry is null || entry.Files.Count == 0) return null;
+
+        try
+        {
+            var indexes = TorrentFileSelection.Select(entry.Files);
+            var selected = indexes.Select(index => entry.Files[index]).ToArray();
+            return new TorrentDownloadReadiness(
+                entry.Files.Count,
+                selected.Select(file => file.Path).ToArray(),
+                selected.Sum(file => file.Size));
+        }
+        catch (TorrentException exception)
+        {
+            return new TorrentDownloadReadiness(entry.Files.Count, [], 0, exception.Message);
+        }
+    }
+
     public async Task<IReadOnlyDictionary<string, SourceFileSet>> GetFileSetsAsync(CancellationToken cancellationToken = default)
     {
         var result = new Dictionary<string, SourceFileSet>();

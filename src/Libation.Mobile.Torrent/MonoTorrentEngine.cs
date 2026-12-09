@@ -66,7 +66,8 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter
                 var known = manager.Peers.Available;
                 var now = DateTime.UtcNow;
                 if (peers > 0 || known > 0) lastAlive = now;
-                progress.Report(new TorrentProgress(0, 0, true, peers));
+                progress.Report(new TorrentProgress(0, 0, true, peers,
+                    WaitingForPeers: peers == 0, AvailablePeers: known));
                 if (now - lastLog > TimeSpan.FromSeconds(30))
                 {
                     lastLog = now;
@@ -79,12 +80,20 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter
 
             var files = manager.Files;
             var infos = files.Select(f => new TorrentFileInfo(f.Path, f.Length)).ToList();
-            var chosen = select(infos).ToHashSet();
-            DiagnosticLog.Write($"torrent {tag} details ok: files={files.Count} chosen={chosen.Count}");
+            var selectedIndexes = select(infos)?.ToArray()
+                ?? throw new TorrentException("No torrent files were selected for download.");
+            if (selectedIndexes.Length == 0)
+                throw new TorrentException("Torrent metadata was loaded, but no audio file or supported archive was selected.");
+            if (selectedIndexes.Distinct().Count() != selectedIndexes.Length
+                || selectedIndexes.Any(index => index < 0 || index >= files.Count))
+                throw new TorrentException("The torrent file selection returned an invalid file index. Remove this torrent and add it again.");
+            var chosen = selectedIndexes.ToHashSet();
+            var chosenBytes = chosen.Sum(i => files[i].Length);
+            if (chosenBytes <= 0)
+                throw new TorrentException("The selected torrent files are empty; there is no audio data to download.");
+            DiagnosticLog.Write($"torrent {tag} details ok: metadata_files={files.Count} selected_files={chosen.Count} selected_bytes={chosenBytes}");
             for (var i = 0; i < files.Count; i++)
                 if (!chosen.Contains(i)) await manager.SetFilePriorityAsync(files[i], Priority.DoNotDownload);
-            var chosenBytes = chosen.Sum(i => files[i].Length);
-
             // ---- download (may take hours; only a dead swarm ends it) ----
             long lastBytes = -1;
             var lastMoved = DateTime.UtcNow;
@@ -96,17 +105,19 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter
                 var percent = Math.Min(100.0, manager.PartialProgress);
                 var bytes = (long)(chosenBytes * percent / 100.0);
                 var peers = manager.OpenConnections;
+                var availablePeers = manager.Peers.Available;
                 var now = DateTime.UtcNow;
                 if (bytes > lastBytes) { lastBytes = bytes; lastMoved = now; }
-                progress.Report(new TorrentProgress(bytes, chosenBytes, false, peers));
+                progress.Report(new TorrentProgress(bytes, chosenBytes, false, peers,
+                    WaitingForPeers: peers == 0 && percent < 100.0, AvailablePeers: availablePeers));
                 if (percent >= 100.0) break;
                 if (now - lastLog > TimeSpan.FromSeconds(60))
                 {
                     lastLog = now;
-                    DiagnosticLog.Write($"torrent {tag} downloading: {percent:0.0}% connected={peers} state={manager.State}");
+                    DiagnosticLog.Write($"torrent {tag} downloading: selected_progress={percent:0.0}% connected={peers} available={availablePeers} state={manager.State}");
                 }
                 if (peers == 0 && now - lastMoved > _stalledAfter)
-                    throw new TorrentException($"The download stalled: no progress and no peers for {(int)_stalledAfter.TotalMinutes} minutes. Retry later; what is already downloaded is kept.");
+                    throw new TorrentException($"Torrent metadata is loaded, but the file transfer stalled: no progress and no connected peers for {(int)_stalledAfter.TotalMinutes} minutes. The selected files are still in the torrent, but no peer supplied their data. Retry later; what is already downloaded is kept.");
                 await Task.Delay(1000, cancellationToken);
             }
 
