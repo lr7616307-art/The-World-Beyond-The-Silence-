@@ -1302,13 +1302,85 @@ public sealed class MainViewModelTests
         Assert.Equal("Download", restarted.SelectedAudiobookBayBook?.ActionLabel);
     }
 
+    [Fact]
+    public async Task AudiobookBaySearchLoadsNextPageAndEnrichesVisibleCardsAutomatically()
+    {
+        using var directory = new TemporaryDirectory();
+        var first = new AudiobookBayBook(
+            "/abss/first", "Moby Dick", "Herman Melville",
+            "https://audiobookbay.lu/abss/first", Format: "MP3");
+        var second = new AudiobookBayBook(
+            "/abss/second", "The Odyssey", "Homer",
+            "https://audiobookbay.lu/abss/second", Format: "M4B");
+        var firstDetails = first with
+        {
+            Narrator = "First narrator",
+            Description = "Complete first-book description.",
+            Language = "English",
+            Posted = "Today",
+            FileSizeBytes = 12_000
+        };
+        var secondDetails = second with
+        {
+            Narrator = "Second narrator",
+            Description = "Complete second-book description.",
+            Language = "English",
+            Posted = "Yesterday",
+            FileSizeBytes = 24_000
+        };
+        var pages = new Dictionary<int, AudiobookBaySearchPage>
+        {
+            [1] = new([first], 1, 2),
+            [2] = new([second], 2, null)
+        };
+        var detailsByUrl = new Dictionary<string, AudiobookBayBook>(StringComparer.OrdinalIgnoreCase)
+        {
+            [first.DetailsUrl] = firstDetails,
+            [second.DetailsUrl] = secondDetails
+        };
+        var catalogue = new FakeAudiobookBayAccountService(
+            first, firstDetails, pages, detailsByUrl);
+        var vm = new MainViewModel(
+            new JsonLibraryRepository(Path.Combine(directory.Path, "library.json")),
+            new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")),
+            audiobookBayAccountService: catalogue);
+
+        await vm.InitializeAsync();
+        await vm.InitializeAudiobookBayAccountAsync();
+        vm.AudiobookBaySearchText = "MOBY";
+        await vm.SearchAudiobookBayAsync();
+
+        Assert.Single(vm.AudiobookBaySearchResults);
+        Assert.True(vm.CanLoadMoreAudiobookBay);
+
+        await vm.LoadMoreAudiobookBayAsync();
+
+        Assert.Equal(2, vm.AudiobookBaySearchResults.Count);
+        Assert.False(vm.CanLoadMoreAudiobookBay);
+
+        // Full details are fetched after the cards have appeared, without opening
+        // either card. Wait briefly for the dispatcher to apply the enriched records.
+        for (var attempt = 0; attempt < 100
+            && vm.AudiobookBaySearchResults.Any(book => string.IsNullOrWhiteSpace(book.Description));
+            attempt++)
+            await Task.Delay(10);
+
+        var results = vm.AudiobookBaySearchResults.ToDictionary(book => book.DetailsUrl);
+        Assert.Equal("First narrator", results[first.DetailsUrl].Narrator);
+        Assert.Equal("Complete first-book description.", results[first.DetailsUrl].Description);
+        Assert.Equal("Second narrator", results[second.DetailsUrl].Narrator);
+        Assert.Equal("Complete second-book description.", results[second.DetailsUrl].Description);
+    }
+
     private static MainViewModel CreateViewModel(string directory)
         => new(new JsonLibraryRepository(Path.Combine(directory, "library.json")),
             new JsonDownloadQueue(Path.Combine(directory, "queue.json")));
 
     private sealed class FakeAudiobookBayAccountService(
         AudiobookBayBook listing,
-        AudiobookBayBook details) : IAudiobookBayAccountService
+        AudiobookBayBook details,
+        IReadOnlyDictionary<int, AudiobookBaySearchPage>? pages = null,
+        IReadOnlyDictionary<string, AudiobookBayBook>? detailsByUrl = null) : IAudiobookBayAccountService
     {
         public Task<AudiobookBayAccountState> GetStateAsync(CancellationToken cancellationToken = default)
             => Task.FromResult(new AudiobookBayAccountState(true, "test-user", "Connected"));
@@ -1319,9 +1391,13 @@ public sealed class MainViewModelTests
         public Task<IReadOnlyList<AudiobookBayBook>> SearchAsync(string query, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<AudiobookBayBook>>([listing]);
         public Task<AudiobookBaySearchPage> SearchPageAsync(string query, int pageNumber, CancellationToken cancellationToken = default)
-            => Task.FromResult(new AudiobookBaySearchPage([listing], pageNumber, null));
+            => Task.FromResult(pages is not null && pages.TryGetValue(pageNumber, out var page)
+                ? page
+                : new AudiobookBaySearchPage([listing], pageNumber, null));
         public Task<AudiobookBayBook> GetDetailsAsync(AudiobookBayBook book, CancellationToken cancellationToken = default)
-            => Task.FromResult(details);
+            => Task.FromResult(detailsByUrl is not null && detailsByUrl.TryGetValue(book.DetailsUrl, out var found)
+                ? found
+                : details);
     }
 
     private sealed class FakeAudiobookBayTorrentLibrary(string hash) : ITorrentLibrary
