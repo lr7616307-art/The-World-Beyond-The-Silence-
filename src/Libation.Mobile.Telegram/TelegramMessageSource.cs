@@ -216,19 +216,12 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         foreach (var filter in new MessagesFilter[] { new InputMessagesFilterMusic(), new InputMessagesFilterDocument() })
         {
             var result = await CallAsync(c => c.Messages_SearchGlobal(query.Trim(), filter, limit: limit), cancellationToken);
-            // Messages_SearchGlobal returns Messages_MessagesBase. Its concrete response variants
-            // carry their own chat dictionaries; the base type has no Chats property in WTelegram 4.4.12.
-            var chats = result switch
-            {
-                // Messages_MessagesSlice and Messages_ChannelMessages derive from Messages_Messages.
-                // Keep the single base arm to avoid an unreachable-pattern compiler error.
-                Messages_Messages messages => messages.chats,
-                _ => new Dictionary<long, ChatBase>()
-            };
+            // The response implements IPeerResolver; resolve a message's chat from its own peer.
+            // This avoids depending on the concrete response subtype or a Chats property on the base class.
             foreach (var message in result.Messages.OfType<Message>())
             {
                 var chatId = message.peer_id?.ID ?? 0;
-                if (chatId == 0 || !chats.TryGetValue(chatId, out var chat)) continue;
+                if (chatId == 0 || result.UserOrChat(message.peer_id) is not ChatBase chat) continue;
                 if (ToMediaItem(chatId, message, false) is not { } item) continue;
                 if (hits.Any(h => h.Item.ChatId == chatId && h.Item.MessageId == item.MessageId)) continue;
                 hits.Add(new TelegramFileHit(item, chat.Title ?? $"Chat {chatId}"));
