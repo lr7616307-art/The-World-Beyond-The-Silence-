@@ -52,6 +52,9 @@ public partial class MainView
     /// <summary>Set by the platform host before Avalonia creates the main view.</summary>
     public static Func<AudibleSignInViewModel>? PlatformSignInViewModelFactory { get; set; }
 
+    /// <summary>Returns the active Audible account marketplace (in, us, uk, etc.) for catalogue searches.</summary>
+    public static Func<string>? PlatformAudibleMarketplaceProvider { get; set; }
+
     /// <summary>
     /// Supplies a provider that restores the already-saved identity on demand.
     /// The shared UI remains usable without platform-specific account services.
