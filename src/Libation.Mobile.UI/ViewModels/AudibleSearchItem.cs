@@ -33,10 +33,16 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
     public bool IsAdded { get => _isAdded; set { if (_isAdded == value) return; _isAdded = value; Raise(); Raise(nameof(CanAdd)); Raise(nameof(AddLabel)); } }
     private bool _isAdding;
     public bool IsAdding { get => _isAdding; set { if (_isAdding == value) return; _isAdding = value; Raise(); Raise(nameof(CanAdd)); Raise(nameof(AddLabel)); } }
-    /// <summary>Only titles Audible explicitly marks as included are treated as available.</summary>
+    /// <summary>Whether Audible explicitly includes the title with the current membership.</summary>
     public bool IsAvailable => Result.InMembership == true;
     public bool IsUnavailable => !IsAvailable;
-    public bool CanAdd => !_isAdded && !_isAdding && IsAvailable;
+
+    /// <summary>
+    /// Opening the Audible product page is allowed for both included and purchase-only titles.
+    /// Membership availability describes the title; it must not disable the link to Audible.
+    /// </summary>
+    public bool CanAdd => !_isAdded && !_isAdding;
+
     public string AddLabel => _isAdded ? "Added" : _isAdding ? "Opening…" : "Add";
     public string AvailabilityNote => IsAvailable ? "Available" : "Unavailable";
     private bool _isExpanded;
