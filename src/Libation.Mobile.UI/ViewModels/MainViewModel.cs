@@ -2286,7 +2286,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (start >= FilteredLocalAudioBooks.Count) return;
 
         var next = FilteredLocalAudioBooks.Skip(start).Take(HomeLocalPageIncrement).ToArray();
-        foreach (var book in next) VisibleLocalAudioBooks.Add(book);
+        if (VisibleLocalAudioBooks is RangeObservableCollection<Audiobook> batched)
+            batched.AddRange(next);
+        else
+            foreach (var book in next) VisibleLocalAudioBooks.Add(book);
         OnPropertyChanged(nameof(HasMoreHomeLocalAudiobooks));
     }
 
@@ -3757,6 +3760,19 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 /// </summary>
 internal sealed class RangeObservableCollection<T> : ObservableCollection<T>
 {
+    public void AddRange(IEnumerable<T> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        var batch = items as IReadOnlyCollection<T> ?? items.ToArray();
+        if (batch.Count == 0) return;
+
+        CheckReentrancy();
+        foreach (var item in batch) Items.Add(item);
+        OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+        OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+    }
+
     public void ReplaceAll(IEnumerable<T> items)
     {
         ArgumentNullException.ThrowIfNull(items);
