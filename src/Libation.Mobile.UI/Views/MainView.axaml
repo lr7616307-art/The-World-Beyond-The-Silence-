@@ -1,7 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Libation.Mobile.UI.Converters" xmlns:ctl="using:Libation.Mobile.UI.Controls" x:Class="Libation.Mobile.UI.Views.MainView">
   <UserControl.Resources>
-    <local:CoverImageConverter x:Key="CoverImageConverter" />
-    <local:CoverImageVisibilityConverter x:Key="CoverImageVisibilityConverter" />
     <local:BookIsDownloadingConverter x:Key="BookIsDownloadingConverter" />
     <Geometry x:Key="PlayIconGeometry">M 6 3 L 20 12 L 6 21 Z</Geometry>
     <Geometry x:Key="PlayerPlayIconGeometry">M 7.33 3 L 21.33 12 L 7.33 21 Z</Geometry>
@@ -14,7 +12,7 @@
       <Border CornerRadius="14" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
           <Border Grid.Column="0" Width="56" Height="56" CornerRadius="8" ClipToBounds="True" Background="#241C33" VerticalAlignment="Center">
-            <Image Source="{Binding CoverPath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
+            <ctl:AsyncCoverImage CoverPath="{Binding CoverPath}" Stretch="UniformToFill"/>
           </Border>
           <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
             <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
@@ -40,7 +38,7 @@
                                   HorizontalAlignment="Left" VerticalAlignment="Center"
                                   Background="#292238" BorderBrush="#3D3157" BorderThickness="1">
                             <Grid>
-                              <Image Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
+                              <ctl:AsyncCoverImage CoverPath="{Binding CoverImagePath}" Stretch="UniformToFill"/>
                               <TextBlock Text="◉" FontSize="28" Foreground="#B9A5E8"
                                          HorizontalAlignment="Center" VerticalAlignment="Center"
                                          IsVisible="{Binding HasNoCoverArt}"/>
@@ -173,7 +171,7 @@
                             Classes="bookcard" Tapped="BookCardTapped">
                       <Grid ColumnDefinitions="72,*,Auto" ColumnSpacing="12">
                         <Border Grid.Column="0" Width="72" Height="88" CornerRadius="10" ClipToBounds="True" VerticalAlignment="Center">
-                          <Image Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
+                          <ctl:AsyncCoverImage CoverPath="{Binding CoverImagePath}" Stretch="UniformToFill"/>
                         </Border>
                         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
@@ -202,14 +200,14 @@
                 <TextBlock Grid.Column="1" Text="{Binding CatalogueSummaryLabel}" FontSize="11" Opacity="0.6" VerticalAlignment="Center"/>
               </Grid>
               <TextBlock Text="{Binding LocalAudioEmptyMessage}" FontSize="13" Opacity="0.65" IsVisible="{Binding HasNoLocalAudioBooks}"/>
-              <ItemsControl ItemsSource="{Binding FilteredLocalAudioBooks}">
+              <ItemsControl ItemsSource="{Binding VisibleLocalAudioBooks}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border CornerRadius="16" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1"
                             Classes="bookcard" Tapped="BookCardTapped">
                       <Grid ColumnDefinitions="72,*,Auto" ColumnSpacing="12">
                         <Border Grid.Column="0" Width="72" Height="96" CornerRadius="10" ClipToBounds="True" VerticalAlignment="Center">
-                          <Image Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
+                          <ctl:AsyncCoverImage CoverPath="{Binding CoverImagePath}" Stretch="UniformToFill"/>
                         </Border>
                         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
@@ -281,8 +279,8 @@
                     <Border CornerRadius="16" Padding="12" Background="#171321"
                             BorderBrush="#51416F" BorderThickness="1">
                       <Grid ColumnDefinitions="72,*,Auto" ColumnSpacing="10">
-                        <Image Grid.Column="0" Width="64" Height="84"
-                               Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}"
+                        <ctl:AsyncCoverImage Grid.Column="0" Width="64" Height="84"
+                               CoverPath="{Binding CoverImagePath}"
                                Stretch="UniformToFill"/>
                         <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold"
@@ -307,7 +305,7 @@
             </Grid>
             <Border CornerRadius="22" Padding="18" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="13">
-                <Image Width="260" Height="260" HorizontalAlignment="Center" Source="{Binding DetailBook.CoverImagePath, Converter={StaticResource CoverImageConverter}, ConverterParameter=480}" Stretch="Uniform"/>
+                <ctl:AsyncCoverImage Width="260" Height="260" HorizontalAlignment="Center" CoverPath="{Binding DetailBook.CoverImagePath}" DecodeWidth="480" Stretch="Uniform"/>
                 <TextBlock Text="{Binding DetailBook.Title}" FontSize="25" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center"/>
                 <TextBlock Text="{Binding DetailBook.Author}" FontSize="17" TextAlignment="Center" Foreground="#C4B5FD"/>
                 <TextBlock Text="{Binding DetailBook.Narrator}" FontSize="14" TextAlignment="Center" Opacity="0.75"/>
@@ -532,7 +530,7 @@
                     <Grid ColumnDefinitions="60,*,Auto" ColumnSpacing="12">
                       <Border Grid.Column="0" Width="60" Height="60" CornerRadius="8" ClipToBounds="True" Background="#292238" VerticalAlignment="Top">
                         <Grid>
-                          <Image Source="{Binding CoverPath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
+                          <ctl:AsyncCoverImage CoverPath="{Binding CoverPath}" Stretch="UniformToFill"/>
                           <TextBlock Text="◉" FontSize="22" Foreground="#B9A5E8" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasNoCover}"/>
                         </Grid>
                       </Border>
@@ -606,7 +604,7 @@
                           <Grid>
                             <TextBlock Text="{Binding Initial}" FontSize="18" FontWeight="Bold" Foreground="#D8C7FF"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding NoAvatar}"/>
-                            <Image Source="{Binding AvatarPath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"
+                            <ctl:AsyncCoverImage CoverPath="{Binding AvatarPath}" Stretch="UniformToFill"
                                    IsVisible="{Binding HasAvatar}"/>
                           </Grid>
                         </Border>
@@ -697,7 +695,7 @@
                         <Grid ColumnDefinitions="88,*" ColumnSpacing="12">
                           <Border Grid.Column="0" Width="88" Height="112" CornerRadius="8" ClipToBounds="True" Background="#292238" VerticalAlignment="Center">
                             <Grid>
-                              <Image Source="{Binding CoverPath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill" IsVisible="{Binding HasLocalCover}"/>
+                              <ctl:AsyncCoverImage CoverPath="{Binding CoverPath}" Stretch="UniformToFill" IsVisible="{Binding HasLocalCover}"/>
                               <TextBlock Text="◉" FontSize="23" Foreground="#B9A5E8" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasNoLocalCover}"/>
                             </Grid>
                           </Border>
@@ -735,7 +733,7 @@
               <TextBlock Grid.Column="1" Text="{Binding PodcastParent.Title}" FontSize="20" FontWeight="Bold" TextWrapping="Wrap" VerticalAlignment="Center"/>
             </Grid>
             <Border Width="200" Height="200" CornerRadius="14" ClipToBounds="True" HorizontalAlignment="Center" Background="#241C33">
-              <Image Source="{Binding PodcastParent.CoverImagePath, Converter={StaticResource CoverImageConverter}, ConverterParameter=480}" Stretch="UniformToFill"/>
+              <ctl:AsyncCoverImage CoverPath="{Binding PodcastParent.CoverImagePath}" DecodeWidth="480" Stretch="UniformToFill"/>
             </Border>
             <Button Content="Download all episodes" HorizontalAlignment="Stretch" Click="PodcastDownloadAllClicked" IsVisible="{Binding HasPodcastEpisodes}"/>
             <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsPodcastBusy}"/>
@@ -764,7 +762,7 @@
                         <Grid ColumnDefinitions="88,*" ColumnSpacing="12">
                           <Border Grid.Column="0" Width="88" Height="112" CornerRadius="8" ClipToBounds="True" Background="#292238" VerticalAlignment="Center">
                             <Grid>
-                              <Image Source="{Binding CoverPath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill" IsVisible="{Binding HasLocalCover}"/>
+                              <ctl:AsyncCoverImage CoverPath="{Binding CoverPath}" Stretch="UniformToFill" IsVisible="{Binding HasLocalCover}"/>
                               <TextBlock Text="◉" FontSize="23" Foreground="#B9A5E8" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasNoLocalCover}"/>
                             </Grid>
                           </Border>
@@ -806,7 +804,7 @@
                 <Grid ColumnDefinitions="112,*" ColumnSpacing="14">
                   <Border Grid.Column="0" Width="112" Height="148" CornerRadius="10" ClipToBounds="True" Background="#292238" VerticalAlignment="Top">
                     <Grid>
-                      <Image Source="{Binding SelectedAudiobookBayBook.CoverPath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"
+                      <ctl:AsyncCoverImage CoverPath="{Binding SelectedAudiobookBayBook.CoverPath}" Stretch="UniformToFill"
                              IsVisible="{Binding SelectedAudiobookBayBook.HasLocalCover}"/>
                       <TextBlock Text="◉" FontSize="28" Foreground="#B9A5E8" HorizontalAlignment="Center" VerticalAlignment="Center"
                                  IsVisible="{Binding SelectedAudiobookBayBook.HasNoLocalCover}"/>
@@ -900,7 +898,7 @@
                           <Grid>
                             <TextBlock Text="{Binding Initial}" FontSize="18" FontWeight="Bold" Foreground="#D8C7FF"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding NoAvatar}"/>
-                            <Image Source="{Binding AvatarPath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"
+                            <ctl:AsyncCoverImage CoverPath="{Binding AvatarPath}" Stretch="UniformToFill"
                                    IsVisible="{Binding HasAvatar}"/>
                           </Grid>
                         </Border>
@@ -927,7 +925,7 @@
                     <Grid>
                       <TextBlock Text="{Binding TelegramInitial}" FontSize="28" FontWeight="Bold" Foreground="#D8C7FF"
                                  HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding NoTelegramPhoto}"/>
-                      <Image Source="{Binding TelegramPhotoPath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"
+                      <ctl:AsyncCoverImage CoverPath="{Binding TelegramPhotoPath}" Stretch="UniformToFill"
                              IsVisible="{Binding HasTelegramPhoto}"/>
                     </Grid>
                   </Border>
@@ -1155,7 +1153,7 @@
                               Background="#1E1830" BorderBrush="#3D3157" BorderThickness="1" Tapped="DownloadedRowTapped">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                           <Border Grid.Column="0" Width="56" Height="72" CornerRadius="8" ClipToBounds="True" Background="#2B2340">
-                            <Image Source="{Binding CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
+                            <ctl:AsyncCoverImage CoverPath="{Binding CoverImagePath}" Stretch="UniformToFill"/>
                           </Border>
                           <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                             <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2"/>
@@ -1260,7 +1258,7 @@
 
       <Border Grid.Row="1" Margin="28,12" CornerRadius="18" ClipToBounds="True" Background="#171321"
               HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360" MaxHeight="360">
-        <Image Source="{Binding NowPlayingBook.CoverImagePath, Converter={StaticResource CoverImageConverter}, ConverterParameter=480}"
+        <ctl:AsyncCoverImage CoverPath="{Binding NowPlayingBook.CoverImagePath}" DecodeWidth="480"
                Stretch="Uniform"/>
       </Border>
 
@@ -1350,7 +1348,7 @@
             Padding="10,8" IsVisible="{Binding HasMiniPlayer}">
       <Grid ColumnDefinitions="52,*,Auto,Auto" ColumnSpacing="9">
         <Button Grid.Column="0" Padding="0" Background="Transparent" BorderThickness="0" Click="OpenFullPlayerClicked">
-          <Image Width="48" Height="48" Source="{Binding NowPlayingBook.CoverImagePath, Converter={StaticResource CoverImageConverter}}" Stretch="UniformToFill"/>
+          <ctl:AsyncCoverImage Width="48" Height="48" CoverPath="{Binding NowPlayingBook.CoverImagePath}" Stretch="UniformToFill"/>
         </Button>
         <Button Grid.Column="1" HorizontalContentAlignment="Left" Background="Transparent" BorderThickness="0" Padding="2" Click="OpenFullPlayerClicked">
           <StackPanel Spacing="2">
@@ -1400,7 +1398,7 @@
               <ScrollViewer>
                 <StackPanel Spacing="12">
                   <TextBlock Text="Audiobook information" FontSize="22" FontWeight="Bold"/>
-                  <Image Width="180" Height="220" Source="{Binding MenuBook.CoverImagePath, Converter={StaticResource CoverImageConverter}, ConverterParameter=360}" Stretch="UniformToFill" HorizontalAlignment="Center"/>
+                  <ctl:AsyncCoverImage Width="180" Height="220" CoverPath="{Binding MenuBook.CoverImagePath}" DecodeWidth="360" Stretch="UniformToFill" HorizontalAlignment="Center"/>
                   <TextBlock Text="{Binding MenuBook.Title}" FontSize="19" FontWeight="Bold" TextWrapping="Wrap"/>
                   <TextBlock Text="{Binding MenuBookMetadataLabel}" TextWrapping="Wrap"/>
                   <TextBlock Text="DESCRIPTION" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>

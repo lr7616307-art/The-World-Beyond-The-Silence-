@@ -445,13 +445,11 @@ public sealed partial class MainViewModel
             _audiblePage++;
             var have = _allBooks.Select(b => b.Id).ToHashSet();
             var known = AudibleSearchResults.Select(x => x.Result.Asin).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var added = new List<AudibleSearchItem>();
             foreach (var r in page.Results)
             {
                 if (!known.Add(r.Asin)) continue;
                 var item = new AudibleSearchItem(r, have.Contains(AudiobookIds.ForAudible(r.Asin)));
                 AudibleSearchResults.Add(item); // each card appears as soon as it is parsed…
-                added.Add(item);
                 _ = LoadAudibleSearchCoverAsync(item, token); // …and its cover loads on its own, not after the whole batch
                 if (string.IsNullOrWhiteSpace(r.Description)) _ = EnrichSearchItemAsync(item, token);
             }
@@ -570,7 +568,6 @@ public sealed partial class MainViewModel
     private Audiobook? _uploadBook;
     private bool _isUploading;
     private string _telegramUploadStatus = string.Empty;
-    private CancellationTokenSource? _uploadCts;
 
     public bool MenuCanUploadToTelegram => TelegramUploader is not null && IsTelegramSignedIn && _menuBook is { HasPlayableAudio: true };
     public string TelegramUploadTitle => _uploadBook is null ? string.Empty : $"Send “{_uploadBook.Title}” to…";

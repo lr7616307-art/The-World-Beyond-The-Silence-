@@ -633,6 +633,52 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public async Task HomeLocalAudiobookList_LoadsInSmallBatchesAndResetsAfterFiltering()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        var books = Enumerable.Range(1, 70)
+            .Select(index => new Audiobook(
+                $"local-{index:D3}",
+                $"Book {index:D3}",
+                "Author",
+                "",
+                "",
+                "Manually added")
+            {
+                AudioFilePath = $"book-{index:D3}.mp3",
+                ListeningStatus = index % 2 == 0 ? "Finished" : "Not started"
+            })
+            .ToArray();
+        await repository.ReplaceAllAsync(books);
+        var vm = new MainViewModel(repository, new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")));
+
+        await vm.InitializeAsync();
+
+        Assert.Equal(70, vm.FilteredLocalAudioBooks.Count);
+        Assert.Equal(32, vm.VisibleLocalAudioBooks.Count);
+        Assert.True(vm.HasMoreHomeLocalAudiobooks);
+
+        vm.LoadMoreHomeLocalAudiobooks();
+        Assert.Equal(56, vm.VisibleLocalAudioBooks.Count);
+        vm.LoadMoreHomeLocalAudiobooks();
+        Assert.Equal(70, vm.VisibleLocalAudioBooks.Count);
+        Assert.False(vm.HasMoreHomeLocalAudiobooks);
+
+        vm.LoadMoreHomeLocalAudiobooks();
+        Assert.Equal(70, vm.VisibleLocalAudioBooks.Count);
+
+        vm.SetListeningStatusFilter("Finished");
+        Assert.Equal(35, vm.FilteredLocalAudioBooks.Count);
+        Assert.Equal(32, vm.VisibleLocalAudioBooks.Count);
+        vm.LoadMoreHomeLocalAudiobooks();
+        Assert.Equal(35, vm.VisibleLocalAudioBooks.Count);
+        Assert.Equal(
+            vm.FilteredLocalAudioBooks.Select(book => book.Id),
+            vm.VisibleLocalAudioBooks.Select(book => book.Id));
+    }
+
+    [Fact]
     public async Task MarkPlaybackStartedAsync_ChangesNotStartedBookToInProgressAndPersistsCounts()
     {
         using var directory = new TemporaryDirectory();

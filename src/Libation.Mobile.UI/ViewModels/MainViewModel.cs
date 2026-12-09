@@ -82,6 +82,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<Audiobook> Books { get; } = new RangeObservableCollection<Audiobook>();
     public ObservableCollection<Audiobook> LocalAudioBooks { get; } = new RangeObservableCollection<Audiobook>();
     public ObservableCollection<Audiobook> FilteredLocalAudioBooks { get; } = new RangeObservableCollection<Audiobook>();
+    // Only a small batch is attached to the Home visual tree; more rows are added as the user scrolls.
+    public ObservableCollection<Audiobook> VisibleLocalAudioBooks { get; } = new RangeObservableCollection<Audiobook>();
     public ObservableCollection<Audiobook> AudibleBooks { get; } = new RangeObservableCollection<Audiobook>();
     public ObservableCollection<Audiobook> RecentlyPlayedBooks { get; } = new RangeObservableCollection<Audiobook>();
     public bool HasAudibleBooks => AudibleBooks.Count > 0;
@@ -1793,6 +1795,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         ReplaceSelectionFlag(LocalAudioBooks, id, selected);
         ReplaceSelectionFlag(FilteredLocalAudioBooks, id, selected);
+        ReplaceSelectionFlag(VisibleLocalAudioBooks, id, selected);
     }
 
     private static void ReplaceSelectionFlag(System.Collections.ObjectModel.ObservableCollection<Audiobook> list, string id, bool selected)
@@ -2270,6 +2273,28 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string EditorTitle => IsEditing ? "Edit audiobook" : "Add an audiobook";
     public string SaveButtonLabel => IsEditing ? "Save changes" : "Save to local catalogue";
     public string CatalogueSummaryLabel => $"{FilteredLocalAudioBooks.Count} of {LocalAudioBooks.Count} audiobooks";
+
+    private const int HomeLocalPageSize = 32;
+    private const int HomeLocalPageIncrement = 24;
+
+    public bool HasMoreHomeLocalAudiobooks => VisibleLocalAudioBooks.Count < FilteredLocalAudioBooks.Count;
+
+    /// <summary>Append the next Home batch; called from the main scroll viewer near the end of the list.</summary>
+    public void LoadMoreHomeLocalAudiobooks()
+    {
+        var start = VisibleLocalAudioBooks.Count;
+        if (start >= FilteredLocalAudioBooks.Count) return;
+
+        var next = FilteredLocalAudioBooks.Skip(start).Take(HomeLocalPageIncrement).ToArray();
+        foreach (var book in next) VisibleLocalAudioBooks.Add(book);
+        OnPropertyChanged(nameof(HasMoreHomeLocalAudiobooks));
+    }
+
+    private void RefreshVisibleLocalAudioBooks()
+    {
+        ReplaceCollection(VisibleLocalAudioBooks, FilteredLocalAudioBooks.Take(HomeLocalPageSize).ToArray());
+        OnPropertyChanged(nameof(HasMoreHomeLocalAudiobooks));
+    }
 
     private IReadOnlyList<Audiobook> _allBooks = [];
     private int _filterGeneration;
@@ -3582,7 +3607,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ReplaceCollection(LocalAudioBooks, projection.All);
         ReplaceCollection(RecentlyPlayedBooks, projection.RecentlyPlayed);
         if (string.Equals(projection.Filter, _listeningStatusFilter, StringComparison.Ordinal))
+        {
             ReplaceCollection(FilteredLocalAudioBooks, projection.Filtered);
+            RefreshVisibleLocalAudioBooks();
+        }
         else
             RefreshFilteredLocalAudioBooks();
 
@@ -3616,6 +3644,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                         if (generation != Volatile.Read(ref _localFilterGeneration)
                             || !string.Equals(filter, _listeningStatusFilter, StringComparison.Ordinal)) return;
                         ReplaceCollection(FilteredLocalAudioBooks, task.Result);
+                        RefreshVisibleLocalAudioBooks();
                         OnPropertyChanged(nameof(CatalogueSummaryLabel));
                     });
                 }, TaskScheduler.Default);
@@ -3624,6 +3653,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
         ReplaceCollection(FilteredLocalAudioBooks,
             snapshot.Where(book => filter == "All" || book.ListeningStatus == filter).ToArray());
+        RefreshVisibleLocalAudioBooks();
         OnPropertyChanged(nameof(CatalogueSummaryLabel));
     }
 

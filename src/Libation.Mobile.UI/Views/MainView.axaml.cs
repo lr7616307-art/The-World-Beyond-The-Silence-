@@ -40,7 +40,6 @@ public partial class MainView : UserControl
     private TaskCompletionSource? _downloadRunCompletion;
     private readonly System.Threading.SemaphoreSlim _downloadRunGate = new(1, 1);
     private bool _downloadQueueRestartRequested;
-    private CancellationTokenSource? _protectedAudibleOperationCts;
     private string? _playingAudiobookId;
     private long _playbackSessionGeneration;
     private readonly DispatcherTimer _playbackProgressTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(250) };
@@ -1197,10 +1196,6 @@ public partial class MainView : UserControl
     }
 
     // ---- Swipe the book details page down to close it (only when scrolled to the top) ----
-    private Avalonia.Point? _detailSwipeStart;
-    private DateTimeOffset _detailSwipeStartedAt;
-    private bool _detailSwipeActive;
-    private bool _detailSwipeAnimating;
 
     /// <summary>Drag a handle bar down: the page follows the finger live, then closes or springs back.</summary>
     private void AttachHandleDrag(string handleName, string targetName, Action close)
@@ -1607,6 +1602,11 @@ public partial class MainView : UserControl
                 _ = _viewModel.LoadMoreAudibleResultsAsync();
             if (_viewModel.IsTelegramChannelPage && scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height) < 1200)
                 _ = _viewModel.LoadMoreTelegramFilesAsync();
+            // Keep the Home visual tree bounded. Add the next small batch before the user
+            // reaches the end rather than creating every cover card during initial layout.
+            if (_viewModel.IsHomeTab &&
+                scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height) < Math.Max(720, scroller.Viewport.Height * 1.25))
+                _viewModel.LoadMoreHomeLocalAudiobooks();
         };
     }
 

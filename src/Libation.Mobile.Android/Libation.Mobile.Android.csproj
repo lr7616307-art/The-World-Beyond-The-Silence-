@@ -18,7 +18,7 @@
   </PropertyGroup>
   <!-- Pre-compile the app's code in release builds so start-up does not wait for the JIT. -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <AotAssemblies>true</AotAssemblies>
+    <RunAOTCompilation>true</RunAOTCompilation>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Android" Version="12.1.2" />
