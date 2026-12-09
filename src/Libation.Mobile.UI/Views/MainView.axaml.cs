@@ -82,8 +82,9 @@ public partial class MainView : UserControl
         var coverDirectory = Path.Combine(dataDirectory, "covers");
         var audioImport = new LocalAudioImportService(audioDirectory);
         var telegramStore = new JsonTelegramCatalogueStore(Path.Combine(dataDirectory, "telegram-catalogue.json"));
+        MainViewModel? constructedViewModel = null;
         var torrentServices = PlatformTorrentFactory?.Invoke(
-            repository, dataDirectory, () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport);
+            repository, dataDirectory, () => constructedViewModel?.CurrentDownloadSettings.DeleteArchivesAfterImport ?? false);
         var telegramMessageSource = PlatformTelegramMessageSourceFactory?.Invoke();
         var audiobookBayAccountService = PlatformAudiobookBayAccountServiceFactory?.Invoke();
         _viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
@@ -95,6 +96,7 @@ public partial class MainView : UserControl
                 : null,
             torrentServices?.Library,
             audiobookBayAccountService);
+        constructedViewModel = _viewModel;
         _viewModel.TelegramUploader = telegramMessageSource as ITelegramUploader;
         _viewModel.AudibleLibraryAddPage = PlatformAudibleLibraryAddPageFactory?.Invoke();
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
@@ -215,6 +217,7 @@ public partial class MainView : UserControl
 
     public MainView(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null)
     {
+        _stallWatchdog = new UiStallWatchdog();
         _viewModel = new MainViewModel(repository, downloadQueue, syncService);
         _downloadQueue = downloadQueue;
         InitializeComponent();
