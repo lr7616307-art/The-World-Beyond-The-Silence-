@@ -1248,8 +1248,10 @@ public partial class MainView : UserControl
 
     private double _homeScrollOffset;
     private double _lastFabScrollOffset;
+    private bool _forceScrollTopOnNextPageChange;
+    private bool _audiobookBayAutoLoadInFlight;
 
-    /// <summary>Returning to Home (from details, the player or search) puts the list back where it was.</summary>
+    /// <summary>Returning to a page restores its remembered position unless navigation explicitly requests the top.</summary>
     private readonly Dictionary<string, double> _scrollOffsets = [];
     private string? _scrollKey;
     private double _currentScrollOffset;
@@ -1263,9 +1265,13 @@ public partial class MainView : UserControl
         if (vm.IsEditVisible) return "edit";
         if (vm.IsBookDetailsVisible) return "details";
         var tab = vm.IsHomeTab ? "home" : vm.IsHomeSearchVisible ? "home-search"
-            : vm.IsLibraryRootVisible ? "library-" + (vm.IsAudibleSourceSelected ? "audible" : vm.IsTelegramSourceSelected ? "telegram" : "torrent")
-            : vm.IsAudibleSearchPage ? "audible-search" : vm.IsTelegramManagePage ? "tg-manage"
-            : vm.IsTelegramChannelPage ? "tg-channel" : vm.IsTorrentAddPage ? "torrent-add" : vm.IsPodcastEpisodesPage ? "podcast" : vm.IsTelegramUploadPage ? "tg-upload"
+            : vm.IsLibraryRootVisible ? "library-" + (vm.IsAudibleSourceSelected ? "audible" : vm.IsTelegramSourceSelected ? "telegram" : "audiobookbay")
+            : vm.IsAudibleSearchPage ? "audible-search"
+            : vm.IsAudiobookBaySearchPage ? "audiobookbay-search"
+            : vm.IsAudiobookBayLatestPage ? "audiobookbay-latest"
+            : vm.IsTelegramManagePage ? "tg-manage"
+            : vm.IsTelegramChannelPage ? "tg-channel" : vm.IsTorrentAddPage ? "torrent-add"
+            : vm.IsPodcastEpisodesPage ? "podcast" : vm.IsTelegramUploadPage ? "tg-upload"
             : vm.IsAudibleAccountTab ? "account" : vm.IsDownloadsPageVisible ? "downloads" : vm.IsSettingsTab ? "settings" : "other";
         return tab;
     }
@@ -1279,24 +1285,111 @@ public partial class MainView : UserControl
         scroller.ScrollChanged += (_, _) =>
         {
             if (!_scrollSettling) _currentScrollOffset = scroller.Offset.Y;
+            TryLoadMoreAudiobookBayFromScroll(scroller);
         };
-        _viewModel.PropertyChanged += (_, _) =>
+        _viewModel.PropertyChanged += (_, args) =>
         {
             var key = ScrollPageKey();
-            if (key is null || key == _scrollKey) return;
-            if (_scrollKey is not null) _scrollOffsets[_scrollKey] = _currentScrollOffset;
-            _scrollKey = key;
-            var remembered = key is "details" or "edit" or "tg-channel" ? 0d : _scrollOffsets.GetValueOrDefault(key, 0d);
-            _scrollSettling = true;
-            void Apply() => scroller.Offset = new Avalonia.Vector(0, remembered);
-            Avalonia.Threading.Dispatcher.UIThread.Post(Apply, Avalonia.Threading.DispatcherPriority.Loaded);
-            Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+            if (key is not null && key != _scrollKey)
             {
-                Apply();
-                _currentScrollOffset = scroller.Offset.Y;
-                _scrollSettling = false;
-            }, TimeSpan.FromMilliseconds(160));
+                if (_scrollKey is not null) _scrollOffsets[_scrollKey] = _currentScrollOffset;
+                _scrollKey = key;
+                var remembered = _forceScrollTopOnNextPageChange
+                    || key is "details" or "edit" or "tg-channel"
+                    ? 0d
+                    : _scrollOffsets.GetValueOrDefault(key, 0d);
+                _scrollSettling = true;
+                void Apply() => scroller.Offset = new Avalonia.Vector(0, remembered);
+                Avalonia.Threading.Dispatcher.UIThread.Post(Apply, Avalonia.Threading.DispatcherPriority.Loaded);
+                Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+                {
+                    Apply();
+                    _currentScrollOffset = scroller.Offset.Y;
+                    _scrollSettling = false;
+                    TryLoadMoreAudiobookBayFromScroll(scroller);
+                }, TimeSpan.FromMilliseconds(160));
+            }
+
+            // A short first page may not create enough content to scroll. Check again
+            // after paging finishes so the next page loads until the viewport is filled.
+            if (args.PropertyName == nameof(MainViewModel.IsAudiobookBayBusy) && !_viewModel.IsAudiobookBayBusy)
+                Avalonia.Threading.DispatcherTimer.RunOnce(
+                    () => TryLoadMoreAudiobookBayFromScroll(scroller), TimeSpan.FromMilliseconds(100));
         };
+    }
+
+    private void TryLoadMoreAudiobookBayFromScroll(ScrollViewer scroller)
+    {
+        if (_audiobookBayAutoLoadInFlight
+            || (!_viewModel.IsAudiobookBaySearchPage && !_viewModel.IsAudiobookBayLatestPage)
+            || !_viewModel.CanLoadMoreAudiobookBay)
+            return;
+
+        var remaining = scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height);
+        if (remaining > 480) return;
+
+        _audiobookBayAutoLoadInFlight = true;
+        _ = LoadNextAudiobookBayPageFromScrollAsync(scroller);
+    }
+
+    private async Task LoadNextAudiobookBayPageFromScrollAsync(ScrollViewer scroller)
+    {
+        try
+        {
+            await _viewModel.LoadMoreAudiobookBayAsync();
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("Audiobook Bay automatic paging failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            _audiobookBayAutoLoadInFlight = false;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => TryLoadMoreAudiobookBayFromScroll(scroller));
+        }
+    }
+
+    private void ResetVisibleScrollToTop()
+    {
+        var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
+        if (scroller is null) return;
+        if (_scrollKey is not null) _scrollOffsets[_scrollKey] = 0;
+        var key = ScrollPageKey();
+        if (key is not null) _scrollOffsets[key] = 0;
+        _currentScrollOffset = 0;
+        _scrollSettling = true;
+        void Apply() => scroller.Offset = new Avalonia.Vector(0, 0);
+        Avalonia.Threading.Dispatcher.UIThread.Post(Apply, Avalonia.Threading.DispatcherPriority.Loaded);
+        Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+        {
+            Apply();
+            _currentScrollOffset = 0;
+            _scrollSettling = false;
+        }, TimeSpan.FromMilliseconds(240));
+    }
+
+    private void NavigateToTabAtTop(int tabIndex)
+    {
+        _forceScrollTopOnNextPageChange = true;
+        try { _viewModel.SelectTab(tabIndex); }
+        finally { _forceScrollTopOnNextPageChange = false; }
+        ResetVisibleScrollToTop();
+    }
+
+    private void SelectLibrarySourceAtTop(int sourceIndex)
+    {
+        _forceScrollTopOnNextPageChange = true;
+        try { _viewModel.SelectLibrarySource(sourceIndex); }
+        finally { _forceScrollTopOnNextPageChange = false; }
+        ResetVisibleScrollToTop();
+    }
+
+    private void OpenDownloadsPageAtTop()
+    {
+        _forceScrollTopOnNextPageChange = true;
+        try { _viewModel.OpenDownloadsPage(); }
+        finally { _forceScrollTopOnNextPageChange = false; }
+        ResetVisibleScrollToTop();
     }
 
     private void AttachImportFabScroll()
@@ -1725,6 +1818,7 @@ public partial class MainView : UserControl
             if (_viewModel.IsAudiobookBaySearchPage
                 && this.FindControl<TextBox>("AudiobookBaySearchBox") is { } audiobookBaySearch)
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => audiobookBaySearch.Focus());
+            ResetVisibleScrollToTop();
             return;
         }
 
@@ -1733,9 +1827,9 @@ public partial class MainView : UserControl
             Avalonia.Threading.Dispatcher.UIThread.Post(() => box.Focus());
     }
 
-    private void LibrarySourceAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(0);
-    private void LibrarySourceTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(1);
-    private void LibrarySourceTorrentClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectLibrarySource(2);
+    private void LibrarySourceAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SelectLibrarySourceAtTop(0);
+    private void LibrarySourceTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SelectLibrarySourceAtTop(1);
+    private void LibrarySourceTorrentClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SelectLibrarySourceAtTop(2);
     private async void AudiobookBayConnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConnectAudiobookBayAsync();
     private async void AudiobookBayDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.DisconnectAudiobookBayAsync();
     private async void AudiobookBaySearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SearchAudiobookBayAsync();
@@ -2654,7 +2748,7 @@ public partial class MainView : UserControl
     }
 
     private void OpenDownloadsPageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => _viewModel.OpenDownloadsPage();
+        => OpenDownloadsPageAtTop();
 
     private void CloseDownloadsPageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.CloseDownloadsPage();
@@ -3068,8 +3162,8 @@ public partial class MainView : UserControl
     private void ShowMoreAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.ShowMoreAudibleBooks();
 
-    private void HomeTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectTab(0);
-    private void AudibleLibraryTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectTab(1);
+    private void HomeTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => NavigateToTabAtTop(0);
+    private void AudibleLibraryTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => NavigateToTabAtTop(1);
     private void AudibleAccountTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectTab(2);
     private void SettingsTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectTab(3);
 
