@@ -388,6 +388,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private string _audiobookBayActiveQuery = string.Empty;
     private int? _audiobookBayNextPageNumber;
     private AudiobookBayBook? _selectedAudiobookBayBook;
+    private readonly HashSet<string> _audiobookBayAddsInProgress = new(StringComparer.OrdinalIgnoreCase);
     private bool _isAudiobookBayEditMode;
     private string _audiobookBayEditedTitle = string.Empty;
     private string _audiobookBayEditedAuthor = string.Empty;
@@ -583,6 +584,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 throw new InvalidOperationException("Audiobook Bay search is unavailable on this platform.");
 
             var page = await _audiobookBayCatalogue.SearchPageAsync(_audiobookBayActiveQuery, pageNumber, cancellationToken);
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            RefreshTorrentBooks(_allBooks);
             var existing = new HashSet<string>(AudiobookBaySearchResults.Select(book => book.DetailsUrl),
                 StringComparer.OrdinalIgnoreCase);
             var added = 0;
@@ -590,7 +593,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             {
                 if (!existing.Add(result.DetailsUrl)) continue;
                 var withCover = await CacheAudiobookBayCoverAsync(result, cancellationToken);
-                AudiobookBaySearchResults.Add(withCover);
+                AudiobookBaySearchResults.Add(withCover with { IsAdded = FindAudiobookBayEntry(_allBooks, withCover) is not null });
                 added++;
             }
 
@@ -683,7 +686,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
             _audiobookBayReturnPage = _libraryPage is LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest
                 ? _libraryPage : LibraryPage.TorrentAdd;
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            RefreshTorrentBooks(_allBooks);
+            details = details with { IsAdded = FindAudiobookBayEntry(_allBooks, details) is not null };
             SelectedAudiobookBayBook = details;
+            UpdateAudiobookBayResultState(details, false, details.IsAdded);
             AudiobookBayEditedTitle = details.Title;
             AudiobookBayEditedAuthor = details.Author;
             AudiobookBayEditedDescription = details.Description;
@@ -731,8 +738,29 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         ArgumentNullException.ThrowIfNull(result);
         if (_torrentLibrary is null || _audiobookBayCatalogue is null) return null;
+
+        var listingKey = AudiobookBayListingKey(result);
+        if (!_audiobookBayAddsInProgress.Add(listingKey))
+            return FindAudiobookBayEntry(_allBooks, result);
+
+        UpdateAudiobookBayResultState(result, true, false);
         try
         {
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            var existing = FindAudiobookBayEntry(_allBooks, result);
+            if (existing is not null)
+            {
+                if (!string.Equals(existing.SourceReferenceId, listingKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    existing = existing with { SourceReferenceId = listingKey };
+                    await _repository.UpsertAsync(existing, cancellationToken);
+                }
+                await RefreshAudiobookBayLibraryStateAsync(cancellationToken);
+                UpdateAudiobookBayResultState(result, false, true);
+                TorrentStatus = $"“{existing.Title}” is already in your Audiobook Bay library. Tap Download to fetch it.";
+                return existing;
+            }
+
             var details = string.IsNullOrWhiteSpace(result.InfoHash)
                 ? await _audiobookBayCatalogue.GetDetailsAsync(result, cancellationToken)
                 : result;
@@ -740,15 +768,30 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 details = await CacheAudiobookBayCoverAsync(details, cancellationToken);
             if (details.InfoHash.Length != 40 || !details.InfoHash.All(Uri.IsHexDigit))
                 throw new InvalidDataException("Audiobook Bay did not provide a valid torrent information hash for this title.");
+
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            existing = FindAudiobookBayEntry(_allBooks, details);
+            if (existing is not null)
+            {
+                existing = existing with { SourceReferenceId = listingKey };
+                await _repository.UpsertAsync(existing, cancellationToken);
+                await RefreshAudiobookBayLibraryStateAsync(cancellationToken);
+                UpdateAudiobookBayResultState(result, false, true);
+                TorrentStatus = $"“{existing.Title}” is already in your Audiobook Bay library. Tap Download to fetch it.";
+                return existing;
+            }
+
             var magnet = string.IsNullOrWhiteSpace(details.MagnetLink)
                 ? "magnet:?xt=urn:btih:" + details.InfoHash + "&dn=" + Uri.EscapeDataString(details.Title)
                 : details.MagnetLink;
             var added = await _torrentLibrary.AddMagnetAsync(magnet, cancellationToken);
             if (!added.Success || string.IsNullOrWhiteSpace(added.AudiobookId))
                 throw new InvalidOperationException(added.Message);
-            var existing = (await _repository.GetBooksAsync(cancellationToken)).FirstOrDefault(b => b.Id == added.AudiobookId);
+
+            existing = (await _repository.GetBooksAsync(cancellationToken)).FirstOrDefault(b => b.Id == added.AudiobookId);
             var book = new Audiobook(added.AudiobookId, details.Title, details.Author, details.Narrator, string.Empty, "Audiobook Bay")
             {
+                SourceReferenceId = listingKey,
                 FileSizeBytes = details.FileSizeBytes,
                 Description = BuildAudiobookBayDescription(details),
                 CoverImageUrl = details.CoverImageUrl,
@@ -757,6 +800,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (existing is not null)
                 book = existing with
                 {
+                    SourceReferenceId = listingKey,
                     Title = details.Title,
                     Author = details.Author,
                     Narrator = string.IsNullOrWhiteSpace(details.Narrator) ? existing.Narrator : details.Narrator,
@@ -765,18 +809,81 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                     CoverImagePath = details.CoverPath ?? existing.CoverImagePath,
                     FileSizeBytes = Math.Max(existing.FileSizeBytes, details.FileSizeBytes)
                 };
+
             await _repository.UpsertAsync(book, cancellationToken);
-            _allBooks = await _repository.GetBooksAsync(cancellationToken);
-            ApplyFilter(_allBooks);
-            RefreshTorrentBooks(_allBooks);
-            TorrentStatus = "Added to your Audiobook Bay library. Tap Download to fetch it.";
+            await RefreshAudiobookBayLibraryStateAsync(cancellationToken);
+            UpdateAudiobookBayResultState(details, false, true);
+            TorrentStatus = $"Added “{book.Title}” to your Audiobook Bay library. Tap Download to fetch it.";
             return book;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            UpdateAudiobookBayResultState(result, false, IsAudiobookBayResultAdded(result));
+            throw;
+        }
         catch (Exception ex)
         {
+            UpdateAudiobookBayResultState(result, false, IsAudiobookBayResultAdded(result));
             TorrentStatus = "Could not add this audiobook: " + ex.Message;
             return null;
+        }
+        finally
+        {
+            _audiobookBayAddsInProgress.Remove(listingKey);
+        }
+    }
+
+    public async Task<Audiobook?> GetAudiobookBayAddedBookAsync(AudiobookBayBook result, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        await RefreshAudiobookBayLibraryStateAsync(cancellationToken);
+        var book = FindAudiobookBayEntry(_allBooks, result);
+        UpdateAudiobookBayResultState(result, false, book is not null);
+        return book;
+    }
+
+    private async Task RefreshAudiobookBayLibraryStateAsync(CancellationToken cancellationToken)
+    {
+        _allBooks = await _repository.GetBooksAsync(cancellationToken);
+        ApplyFilter(_allBooks);
+        RefreshTorrentBooks(_allBooks);
+    }
+
+    private static string AudiobookBayListingKey(AudiobookBayBook result)
+        => !string.IsNullOrWhiteSpace(result.Id) ? result.Id.Trim() : result.DetailsUrl.Trim();
+
+    private static Audiobook? FindAudiobookBayEntry(IEnumerable<Audiobook> books, AudiobookBayBook result)
+    {
+        var key = AudiobookBayListingKey(result);
+        var linked = books.FirstOrDefault(book => book.Source == AudiobookSource.Torrent
+            && !string.IsNullOrWhiteSpace(book.SourceReferenceId)
+            && string.Equals(book.SourceReferenceId, key, StringComparison.OrdinalIgnoreCase));
+        if (linked is not null) return linked;
+        if (result.InfoHash.Length == 40 && result.InfoHash.All(Uri.IsHexDigit))
+        {
+            var id = AudiobookIds.ForTorrent(result.InfoHash);
+            return books.FirstOrDefault(book => book.Id == id);
+        }
+        return null;
+    }
+
+    private bool IsAudiobookBayResultAdded(AudiobookBayBook result)
+        => FindAudiobookBayEntry(_allBooks, result) is not null;
+
+    private void UpdateAudiobookBayResultState(AudiobookBayBook result, bool isAdding, bool isAdded)
+    {
+        for (var i = 0; i < AudiobookBaySearchResults.Count; i++)
+        {
+            var item = AudiobookBaySearchResults[i];
+            if (!string.Equals(item.Id, result.Id, StringComparison.OrdinalIgnoreCase)) continue;
+            var updated = item with { IsAdding = isAdding, IsAdded = isAdded };
+            if (item != updated) AudiobookBaySearchResults[i] = updated;
+        }
+
+        if (SelectedAudiobookBayBook is { } selected
+            && string.Equals(selected.Id, result.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            SelectedAudiobookBayBook = selected with { IsAdding = isAdding, IsAdded = isAdded };
         }
     }
 
@@ -1275,6 +1382,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool IsChaptersVisible => _isChaptersVisible;
     public bool IsBookDetailsVisible => _isBookDetailsVisible;
     public Audiobook? DetailBook => _detailBook;
+    public string DetailBookSourceStateLabel => _detailBook?.SourceStateLabel ?? string.Empty;
+    public bool HasDetailBookSourceStateLabel => _detailBook?.HasSourceStateLabel == true;
     /// <summary>Imported books can be edited or removed; downloaded Audible books only play and show info.</summary>
     public bool IsMenuBookOwned => _menuBook is not null && !_menuBook.IsProviderCatalogueEntry;
     public bool DetailCanPlay => _detailBook?.HasPlayableAudio == true;
@@ -1386,6 +1495,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsBookMenuVisible));
         OnPropertyChanged(nameof(IsInfoVisible));
         OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
+        OnPropertyChanged(nameof(DetailBookSourceStateLabel)); OnPropertyChanged(nameof(HasDetailBookSourceStateLabel));
         OnPropertyChanged(nameof(DetailMetadataStatus));
         OnPropertyChanged(nameof(DetailChapterEmptyMessage));
         OnPropertyChanged(nameof(IsBookDetailsVisible));
@@ -1411,6 +1521,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void RaiseDetailBookChanged()
     {
         OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
+        OnPropertyChanged(nameof(DetailBookSourceStateLabel)); OnPropertyChanged(nameof(HasDetailBookSourceStateLabel));
         OnPropertyChanged(nameof(DetailCanPlay)); OnPropertyChanged(nameof(CanEditDetailBook));
         OnPropertyChanged(nameof(HasPlayableDetailAudio));
         OnPropertyChanged(nameof(DetailBookDescription)); OnPropertyChanged(nameof(DetailFileSizeLabel));

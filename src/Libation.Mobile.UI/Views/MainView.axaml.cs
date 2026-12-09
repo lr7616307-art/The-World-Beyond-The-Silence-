@@ -1748,10 +1748,20 @@ public partial class MainView : UserControl
 
     private async void AudiobookBayResultAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: AudiobookBayBook result }) return;
-        var added = await _viewModel.AddAudiobookBayResultAsync(result);
-        if (added is not null)
-            _viewModel.ReportTorrentStatus($"Added “{added.Title}” to your Audiobook Bay library. Tap its download icon when ready.");
+        if (sender is not Button { DataContext: AudiobookBayBook result } || result.IsAdding) return;
+        if (!result.IsAdded)
+        {
+            await _viewModel.AddAudiobookBayResultAsync(result);
+            return;
+        }
+
+        var book = await _viewModel.GetAudiobookBayAddedBookAsync(result);
+        if (book is null)
+        {
+            book = await _viewModel.AddAudiobookBayResultAsync(result);
+            if (book is null) return;
+        }
+        await DownloadAudiobookBayBookAsync(book);
     }
 
     private void AudiobookBayDetailEditClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1763,24 +1773,37 @@ public partial class MainView : UserControl
     private void AudiobookBayDetailCancelEditClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.CancelAudiobookBayDetailsEdit();
 
-    private async void AudiobookBayDetailAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async void AudiobookBayDetailActionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_viewModel.SelectedAudiobookBayBook is not { } result) return;
-        var added = await _viewModel.AddAudiobookBayResultAsync(result);
-        if (added is not null)
-            _viewModel.ReportTorrentStatus($"Added “{added.Title}” to your Audiobook Bay library.");
+        if (_viewModel.SelectedAudiobookBayBook is not { } result || result.IsAdding) return;
+        if (!result.IsAdded)
+        {
+            await _viewModel.AddAudiobookBayResultAsync(result);
+            return;
+        }
+
+        var book = await _viewModel.GetAudiobookBayAddedBookAsync(result);
+        if (book is null)
+        {
+            book = await _viewModel.AddAudiobookBayResultAsync(result);
+            if (book is null) return;
+        }
+        await DownloadAudiobookBayBookAsync(book);
     }
 
-    private async void AudiobookBayDetailDownloadClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async Task DownloadAudiobookBayBookAsync(Audiobook book)
     {
-        if (_viewModel.SelectedAudiobookBayBook is not { } result) return;
-        var book = await _viewModel.AddAudiobookBayResultAsync(result);
-        if (book is null) return;
         if (_downloadQueue is null)
         {
             _viewModel.ReportAudioStatus("The download queue is not available in this build.");
             return;
         }
+        if (!string.IsNullOrWhiteSpace(book.AudioFilePath))
+        {
+            _viewModel.ReportAudioStatus("This audiobook is already downloaded. Open it from the library to play.");
+            return;
+        }
+
         await _viewModel.EnqueueSourceDownloadAsync(book);
         await _viewModel.RefreshDownloadQueueAsync();
         await StartPendingDownloadsAsync(book.Id);
@@ -1791,7 +1814,8 @@ public partial class MainView : UserControl
             DownloadStatus.Completed when !string.IsNullOrWhiteSpace(refreshed.AudioFilePath) => "Download finished. Tap Play to listen.",
             DownloadStatus.Failed => item.ErrorMessage ?? "The Audiobook Bay torrent download failed. Try again.",
             DownloadStatus.Downloading => "The download is running. See Settings → Downloads for progress.",
-            _ => "Audiobook Bay download queued."
+            DownloadStatus.Queued => "Audiobook Bay download queued.",
+            _ => "Audiobook Bay download request submitted."
         });
     }
 

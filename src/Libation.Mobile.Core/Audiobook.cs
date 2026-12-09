@@ -18,6 +18,9 @@ public sealed record Audiobook(
     /// <summary>HTTPS cover-art URL supplied by the catalogue provider; local imported artwork remains separate.</summary>
     public string CoverImageUrl { get; init; } = string.Empty;
 
+    /// <summary>Stable source-listing identifier, used to restore source search state after app restart.</summary>
+    public string SourceReferenceId { get; init; } = string.Empty;
+
     /// <summary>Provider-reported playability/download state. Null means the provider did not report it.</summary>
     public bool? IsPlayableOnAudible { get; init; }
     public bool? IsDownloadedOnAudible { get; init; }
@@ -51,6 +54,12 @@ public sealed record Audiobook(
 
     [JsonIgnore]
     public bool HasNoCoverArt => string.IsNullOrWhiteSpace(CoverImagePath);
+
+    [JsonIgnore]
+    public string SourceStateLabel => Source == AudiobookSource.Torrent ? "Added" : string.Empty;
+
+    [JsonIgnore]
+    public bool HasSourceStateLabel => !string.IsNullOrWhiteSpace(SourceStateLabel);
 
     [JsonIgnore]
     public string DownloadActionIcon => Source is AudiobookSource.Telegram or AudiobookSource.Torrent

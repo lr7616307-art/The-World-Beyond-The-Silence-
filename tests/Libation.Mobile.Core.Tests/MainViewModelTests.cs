@@ -1186,9 +1186,105 @@ public sealed class MainViewModelTests
         Assert.Empty(await repository.GetBooksAsync());
     }
 
+    [Fact]
+    public async Task AudiobookBayAddState_IsImmediateSharedAndRestoredAfterRestart()
+    {
+        using var directory = new TemporaryDirectory();
+        var libraryPath = Path.Combine(directory.Path, "library.json");
+        const string hash = "0123456789abcdef0123456789abcdef01234567";
+        var listing = new AudiobookBayBook("/abss/12345", "Moby Dick", "Herman Melville",
+            "https://audiobookbay.lu/abss/12345");
+        var details = listing with
+        {
+            InfoHash = hash,
+            MagnetLink = "magnet:?xt=urn:btih:" + hash,
+            Narrator = "Narrator",
+            FileSizeBytes = 12_345
+        };
+        var catalogue = new FakeAudiobookBayAccountService(listing, details);
+        var torrentLibrary = new FakeAudiobookBayTorrentLibrary(hash);
+        var queuePath = Path.Combine(directory.Path, "queue.json");
+
+        var vm = new MainViewModel(new JsonLibraryRepository(libraryPath), new JsonDownloadQueue(queuePath),
+            torrentLibrary: torrentLibrary, audiobookBayAccountService: catalogue);
+        await vm.InitializeAsync();
+        await vm.InitializeAudiobookBayAccountAsync();
+        vm.AudiobookBaySearchText = "Moby";
+        await vm.SearchAudiobookBayAsync();
+
+        var result = Assert.Single(vm.AudiobookBaySearchResults);
+        Assert.False(result.IsAdded);
+        Assert.Equal("Add", result.ActionLabel);
+
+        var addedBook = await vm.AddAudiobookBayResultAsync(result);
+        Assert.NotNull(addedBook);
+        Assert.Equal(1, torrentLibrary.AddCount);
+        Assert.True(vm.AudiobookBaySearchResults[0].IsAdded);
+        Assert.Equal("Download", vm.AudiobookBaySearchResults[0].ActionLabel);
+        Assert.Equal("/abss/12345", Assert.Single(await new JsonLibraryRepository(libraryPath).GetBooksAsync()).SourceReferenceId);
+        Assert.Equal("Added", Assert.Single(vm.TorrentBooks).SourceStateLabel);
+
+        await vm.OpenAudiobookBayDetailsAsync(vm.AudiobookBaySearchResults[0]);
+        Assert.True(vm.SelectedAudiobookBayBook?.IsAdded);
+        Assert.Equal("Download", vm.SelectedAudiobookBayBook?.ActionLabel);
+
+        var duplicate = await vm.AddAudiobookBayResultAsync(vm.AudiobookBaySearchResults[0]);
+        Assert.Equal(addedBook?.Id, duplicate?.Id);
+        Assert.Equal(1, torrentLibrary.AddCount);
+
+        var restarted = new MainViewModel(new JsonLibraryRepository(libraryPath), new JsonDownloadQueue(queuePath),
+            torrentLibrary: torrentLibrary, audiobookBayAccountService: catalogue);
+        await restarted.InitializeAsync();
+        await restarted.InitializeAudiobookBayAccountAsync();
+        restarted.AudiobookBaySearchText = "Moby";
+        await restarted.SearchAudiobookBayAsync();
+
+        var restored = Assert.Single(restarted.AudiobookBaySearchResults);
+        Assert.True(restored.IsAdded);
+        Assert.Equal("Download", restored.ActionLabel);
+        await restarted.OpenAudiobookBayDetailsAsync(restored);
+        Assert.True(restarted.SelectedAudiobookBayBook?.IsAdded);
+        Assert.Equal("Download", restarted.SelectedAudiobookBayBook?.ActionLabel);
+    }
+
     private static MainViewModel CreateViewModel(string directory)
         => new(new JsonLibraryRepository(Path.Combine(directory, "library.json")),
             new JsonDownloadQueue(Path.Combine(directory, "queue.json")));
+
+    private sealed class FakeAudiobookBayAccountService(
+        AudiobookBayBook listing,
+        AudiobookBayBook details) : IAudiobookBayAccountService
+    {
+        public Task<AudiobookBayAccountState> GetStateAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new AudiobookBayAccountState(true, "test-user", "Connected"));
+        public Task<AudiobookBayAccountState> SignInAsync(string username, string password, CancellationToken cancellationToken = default)
+            => Task.FromResult(new AudiobookBayAccountState(true, username, "Connected"));
+        public Task<AudiobookBayAccountState> SignOutAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(new AudiobookBayAccountState(false, Message: "Not connected"));
+        public Task<IReadOnlyList<AudiobookBayBook>> SearchAsync(string query, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<AudiobookBayBook>>([listing]);
+        public Task<AudiobookBaySearchPage> SearchPageAsync(string query, int pageNumber, CancellationToken cancellationToken = default)
+            => Task.FromResult(new AudiobookBaySearchPage([listing], pageNumber, null));
+        public Task<AudiobookBayBook> GetDetailsAsync(AudiobookBayBook book, CancellationToken cancellationToken = default)
+            => Task.FromResult(details);
+    }
+
+    private sealed class FakeAudiobookBayTorrentLibrary(string hash) : ITorrentLibrary
+    {
+        public int AddCount { get; private set; }
+        public Task<TorrentAddResult> AddMagnetAsync(string magnetLink, CancellationToken cancellationToken = default)
+        {
+            AddCount++;
+            return Task.FromResult(new TorrentAddResult(true, "Added", AudiobookIds.ForTorrent(hash)));
+        }
+        public Task<TorrentAddResult> AddTorrentFileAsync(string localTorrentFilePath, CancellationToken cancellationToken = default)
+            => Task.FromResult(new TorrentAddResult(false, "Not used in this test."));
+        public Task ForgetAsync(string audiobookId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyDictionary<string, SourceFileSet>> GetFileSetsAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyDictionary<string, SourceFileSet>>(new Dictionary<string, SourceFileSet>());
+        public Task<IReadOnlyList<TorrentFileInfo>> GetFilesAsync(string audiobookId, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<TorrentFileInfo>>([]);
+    }
 
     private sealed class FakeCatalogProvider(IReadOnlyList<RemoteAudiobook>? books = null, Exception? error = null) : ILibraryCatalogProvider
     {

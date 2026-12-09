@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Libation.Mobile.Core;
 
 /// <summary>Catalogue metadata returned by AudioBook Bay. It contains no downloaded audio.</summary>
@@ -21,6 +23,14 @@ public sealed record AudiobookBayBook(
     /// <summary>Read-by narrator text extracted from the listing's details page.</summary>
     public string Narrator { get; init; } = string.Empty;
     public string? CoverPath { get; init; }
+
+    [JsonIgnore] public bool IsAdded { get; init; }
+    [JsonIgnore] public bool IsAdding { get; init; }
+    [JsonIgnore] public bool IsActionEnabled => !IsAdding;
+    [JsonIgnore] public string ActionLabel => IsAdding ? "Adding…" : IsAdded ? "Download" : "Add";
+    [JsonIgnore] public bool HasAdded => IsAdded;
+    [JsonIgnore] public string StateLabel => IsAdded ? "Added" : string.Empty;
+
     public bool HasCover => !string.IsNullOrWhiteSpace(CoverPath) || !string.IsNullOrWhiteSpace(CoverImageUrl);
     public bool HasLocalCover => !string.IsNullOrWhiteSpace(CoverPath);
     public bool HasNoLocalCover => !HasLocalCover;

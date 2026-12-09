@@ -37,6 +37,26 @@ public sealed class JsonLibraryRepositoryTests
     }
 
     [Fact]
+    public async Task ReplaceAllAndReload_PreservesSourceListingIdentity()
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "library.json");
+        var repository = new JsonLibraryRepository(path);
+        var expected = new Audiobook("torrent:0123456789abcdef0123456789abcdef01234567",
+            "Moby Dick", "Herman Melville", "Narrator", string.Empty, "Audiobook Bay")
+        {
+            SourceReferenceId = "/abss/12345"
+        };
+
+        await repository.UpsertAsync(expected);
+        var actual = Assert.Single(await new JsonLibraryRepository(path).GetBooksAsync());
+
+        Assert.Equal(expected.SourceReferenceId, actual.SourceReferenceId);
+        Assert.Equal("Added", actual.SourceStateLabel);
+        Assert.True(actual.HasSourceStateLabel);
+    }
+
+    [Fact]
     public async Task ReplaceAllAndReload_PreservesChapterMarkers()
     {
         using var directory = new TemporaryDirectory();

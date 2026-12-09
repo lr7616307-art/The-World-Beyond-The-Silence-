@@ -52,6 +52,8 @@
                             <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.68" TextAlignment="Left" HorizontalAlignment="Left"/>
                             <TextBlock Text="{Binding Length}" FontSize="11" Opacity="0.6" TextAlignment="Left" HorizontalAlignment="Left"/>
                             <TextBlock Text="{Binding FileSizeLabel}" FontSize="11" Foreground="#C4B5FD" TextAlignment="Left" HorizontalAlignment="Left"/>
+                            <TextBlock Text="{Binding SourceStateLabel}" FontSize="10" Foreground="#D8C7FF"
+                                       IsVisible="{Binding HasSourceStateLabel}" TextAlignment="Left" HorizontalAlignment="Left"/>
                           </StackPanel>
                         </Grid>
                       </Button>
@@ -333,6 +335,11 @@
                         Background="{Binding DetailBook.ListeningStatus, Converter={x:Static local:ListeningStatusBackgroundConverter.Instance}}"
                         IsVisible="{Binding DetailCanPlay}">
                   <TextBlock Text="{Binding DetailBook.ListeningStatus}" FontWeight="SemiBold" FontSize="12"/>
+                </Border>
+                <Border CornerRadius="8" Padding="8,5" HorizontalAlignment="Center"
+                        Background="#2A2140" BorderBrush="#69568D" BorderThickness="1"
+                        IsVisible="{Binding HasDetailBookSourceStateLabel}">
+                  <TextBlock Text="{Binding DetailBookSourceStateLabel}" FontWeight="SemiBold" FontSize="12" Foreground="#D8C7FF"/>
                 </Border>
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                   <Button Grid.Column="0" FontSize="16" Padding="14,12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -698,11 +705,14 @@
                             <TextBlock Text="{Binding Format}" FontSize="11" Opacity="0.7"/>
                             <TextBlock Text="{Binding FileSizeLabel}" FontSize="11" Foreground="#C4B5FD"/>
                             <TextBlock Text="{Binding Uploader}" FontSize="10" Opacity="0.6"/>
+                            <TextBlock Text="{Binding StateLabel}" FontSize="10" Foreground="#D8C7FF"
+                                       IsVisible="{Binding HasAdded}"/>
                           </StackPanel>
                         </Grid>
                       </Button>
-                      <Button Grid.Column="1" Content="Add" Padding="14,9" MinWidth="76" VerticalAlignment="Center"
-                              HorizontalAlignment="Center" Click="AudiobookBayResultAddClicked"/>
+                      <Button Grid.Column="1" Content="{Binding ActionLabel}" Padding="14,9" MinWidth="88" VerticalAlignment="Center"
+                              HorizontalAlignment="Center" IsEnabled="{Binding IsActionEnabled}"
+                              Click="AudiobookBayResultAddClicked"/>
                     </Grid>
                   </Border>
                 </DataTemplate>
@@ -762,11 +772,14 @@
                             <TextBlock Text="{Binding Format}" FontSize="11" Opacity="0.7"/>
                             <TextBlock Text="{Binding FileSizeLabel}" FontSize="11" Foreground="#C4B5FD"/>
                             <TextBlock Text="{Binding Uploader}" FontSize="10" Opacity="0.6"/>
+                            <TextBlock Text="{Binding StateLabel}" FontSize="10" Foreground="#D8C7FF"
+                                       IsVisible="{Binding HasAdded}"/>
                           </StackPanel>
                         </Grid>
                       </Button>
-                      <Button Grid.Column="1" Content="Add" Padding="14,9" MinWidth="76" VerticalAlignment="Center"
-                              HorizontalAlignment="Center" Click="AudiobookBayResultAddClicked"/>
+                      <Button Grid.Column="1" Content="{Binding ActionLabel}" Padding="14,9" MinWidth="88" VerticalAlignment="Center"
+                              HorizontalAlignment="Center" IsEnabled="{Binding IsActionEnabled}"
+                              Click="AudiobookBayResultAddClicked"/>
                     </Grid>
                   </Border>
                 </DataTemplate>
@@ -819,10 +832,11 @@
                   <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding SelectedAudiobookBayBook.Uploader}" FontSize="13" TextWrapping="Wrap"/>
                 </Grid>
 
-                <Button Content="Add to Audiobook Bay library" Padding="14,12" HorizontalAlignment="Stretch"
-                        IsEnabled="{Binding HasSelectedAudiobookBayBook}" Click="AudiobookBayDetailAddClicked"/>
-                <Button Content="Add &amp; Download" Padding="14,12" HorizontalAlignment="Stretch"
-                        IsEnabled="{Binding HasSelectedAudiobookBayBook}" Click="AudiobookBayDetailDownloadClicked"/>
+                <TextBlock Text="Added to library" FontSize="12" FontWeight="SemiBold" Foreground="#D8C7FF"
+                           IsVisible="{Binding SelectedAudiobookBayBook.HasAdded}"/>
+                <Button Content="{Binding SelectedAudiobookBayBook.ActionLabel}" Padding="14,12" HorizontalAlignment="Stretch"
+                        IsEnabled="{Binding SelectedAudiobookBayBook.IsActionEnabled}"
+                        Click="AudiobookBayDetailActionClicked"/>
                 <TextBlock Text="{Binding TorrentStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap" IsVisible="{Binding HasTorrentStatus}"/>
               </StackPanel>
             </Border>
