@@ -72,18 +72,108 @@ public sealed class TelegramAccountTests
     }
 
     [Fact]
-    public async Task SessionStream_MirrorsEveryFlushIntoTheSecretStore()
+    public async Task SessionStorage_WritesVersionedSnapshotsAndMigratesLegacySession()
     {
         var secrets = new MemorySecrets();
-        using (var stream = new SecretBackedSessionStream(secrets, "k", existing: null))
-        {
-            stream.Write([1, 2, 3], 0, 3);
-            stream.Flush();
-        }
-        Assert.Equal([1, 2, 3], Convert.FromBase64String((await secrets.GetAsync("k"))!));
-        using var reopened = new SecretBackedSessionStream(secrets, "k", [1, 2, 3]);
-        Assert.Equal(3, reopened.Length);
-        Assert.Equal(0, reopened.Position);
+        var bytes = CreateSessionSnapshot(ApiHash, includeAuthKey: true);
+        await secrets.SetAsync(TelegramAccountService.SessionKey, Convert.ToBase64String(bytes));
+
+        var storage = new TelegramSessionStorage(secrets, new TelegramAppKeys(1, ApiHash));
+        var loaded = await storage.LoadCandidatesAsync();
+        var legacy = Assert.Single(loaded.Candidates);
+        Assert.True(legacy.IsLegacy);
+        Assert.Equal(bytes, legacy.Bytes);
+
+        storage.BeginClient(legacy.Bytes);
+        await storage.PersistAuthenticatedSessionAsync();
+
+        var primary = await secrets.GetAsync(TelegramSessionStorage.CurrentSessionKey);
+        var backup = await secrets.GetAsync(TelegramSessionStorage.CurrentBackupKey);
+        Assert.False(string.IsNullOrWhiteSpace(primary));
+        Assert.Equal(primary, backup);
+        Assert.Null(await secrets.GetAsync(TelegramAccountService.SessionKey));
+        Assert.Null(await secrets.GetAsync(TelegramAccountService.SessionBackupKey));
+
+        var restored = await storage.LoadCandidatesAsync();
+        Assert.Equal(bytes, Assert.Single(restored.Candidates).Bytes);
+    }
+
+    [Fact]
+    public async Task SessionStorage_DoesNotOverwriteGoodSessionWithMissingDataCenterKey()
+    {
+        var secrets = new MemorySecrets();
+        var storage = new TelegramSessionStorage(secrets, new TelegramAppKeys(1, ApiHash));
+        var valid = CreateSessionSnapshot(ApiHash, includeAuthKey: true);
+        var incomplete = CreateSessionSnapshot(ApiHash, includeAuthKey: false);
+
+        storage.BeginClient(null);
+        storage.SaveSnapshot(valid);
+        storage.SaveSnapshot(incomplete);
+
+        var restored = await storage.LoadCandidatesAsync();
+        Assert.Equal(valid, Assert.Single(restored.Candidates).Bytes);
+    }
+
+    [Fact]
+    public async Task SessionStorage_FallsBackToConfirmedBackupWhenPrimaryEnvelopeIsUnreadable()
+    {
+        var secrets = new MemorySecrets();
+        var storage = new TelegramSessionStorage(secrets, new TelegramAppKeys(1, ApiHash));
+        var knownGood = CreateSessionSnapshot(ApiHash, includeAuthKey: true);
+
+        storage.BeginClient(knownGood);
+        await storage.PersistAuthenticatedSessionAsync();
+        await secrets.SetAsync(TelegramSessionStorage.CurrentSessionKey, "{unreadable");
+
+        var restored = await storage.LoadCandidatesAsync();
+        var backup = Assert.Single(restored.Candidates);
+        Assert.Equal("v2 backup", backup.Source);
+        Assert.Equal(knownGood, backup.Bytes);
+    }
+
+    [Fact]
+    public async Task SessionStorage_RejectsSnapshotsEncryptedWithDifferentApiHash()
+    {
+        var secrets = new MemorySecrets();
+        var storage = new TelegramSessionStorage(secrets, new TelegramAppKeys(1, ApiHash));
+        storage.BeginClient(null);
+        storage.SaveSnapshot(CreateSessionSnapshot(ApiHash, includeAuthKey: true));
+
+        var changedKeys = new TelegramSessionStorage(secrets,
+            new TelegramAppKeys(1, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+        var result = await changedKeys.LoadCandidatesAsync();
+
+        Assert.Empty(result.Candidates);
+        Assert.Contains("different application API hash", result.Problem);
+    }
+
+    [Fact]
+    public void SessionValidator_RejectsNullOrMissingDataCenterAuthKey()
+    {
+        var nullKey = CreateSessionSnapshot(ApiHash, includeAuthKey: false);
+        Assert.False(TelegramSessionStorage.TryValidateSnapshot(nullKey, ApiHash, out var reason));
+        Assert.Contains("authorization key is missing", reason);
+    }
+
+    private const string ApiHash = "0123456789abcdef0123456789abcdef";
+
+    private static byte[] CreateSessionSnapshot(string apiHash, bool includeAuthKey)
+    {
+        var json = includeAuthKey
+            ? "{\"DCSessions\":{\"2\":{\"AuthKey\":\"" + Convert.ToBase64String(Enumerable.Range(0, 256).Select(i => (byte)i).ToArray()) + "\"}}}"
+            : "{\"DCSessions\":{\"2\":{}}}";
+        var jsonBytes = System.Text.Encoding.UTF8.GetBytes(json);
+        var digest = System.Security.Cryptography.SHA256.HashData(jsonBytes);
+        var plaintext = digest.Concat(jsonBytes).ToArray();
+
+        using var aes = System.Security.Cryptography.Aes.Create();
+        aes.Mode = System.Security.Cryptography.CipherMode.CBC;
+        aes.Padding = System.Security.Cryptography.PaddingMode.PKCS7;
+        aes.Key = Convert.FromHexString(apiHash);
+        aes.GenerateIV();
+        using var encryptor = aes.CreateEncryptor();
+        var ciphertext = encryptor.TransformFinalBlock(plaintext, 0, plaintext.Length);
+        return aes.IV.Concat(ciphertext).ToArray();
     }
 
     [Fact]
