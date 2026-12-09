@@ -1832,12 +1832,23 @@ public partial class MainView : UserControl
     private void LibrarySourceTorrentClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SelectLibrarySourceAtTop(2);
     private async void AudiobookBayConnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConnectAudiobookBayAsync();
     private async void AudiobookBayDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.DisconnectAudiobookBayAsync();
-    private async void AudiobookBaySearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SearchAudiobookBayAsync();
-    private async void AudiobookBayLoadMoreClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.LoadMoreAudiobookBayAsync();
+    private async void AudiobookBaySearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        await _viewModel.SearchAudiobookBayAsync();
+        ResetVisibleScrollToTop();
+    }
+    private async void AudiobookBayLoadMoreClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await _viewModel.LoadMoreAudiobookBayAsync();
     private void AudiobookBayOpenSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => _viewModel.OpenAudiobookBaySearchPage();
+    {
+        _viewModel.OpenAudiobookBaySearchPage();
+        ResetVisibleScrollToTop();
+    }
     private async void AudiobookBayOpenLatestClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => await _viewModel.OpenAudiobookBayLatestPageAsync();
+    {
+        await _viewModel.OpenAudiobookBayLatestPageAsync();
+        ResetVisibleScrollToTop();
+    }
     private async void AudiobookBayResultDetailsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: AudiobookBayBook result })
