@@ -639,7 +639,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         catch (Exception ex)
         {
             _audiobookBaySearchStatus = "Could not load Audiobook Bay results: " + ex.Message;
-            // Keep the page cursor so a transient network failure can be retried.
+            // Stop automatic paging after an error. Otherwise a short viewport would
+            // immediately retry the same failing page in an endless request loop.
+            _audiobookBayNextPageNumber = null;
         }
         finally
         {
