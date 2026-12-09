@@ -73,17 +73,24 @@ public sealed class TorrentDownloadTransport(
                     Report(p.BytesDownloaded, p.TotalBytes, DownloadStages.Downloading,
                         p.TotalBytes > 0 ? Math.Min(100, p.BytesDownloaded * 100.0 / p.TotalBytes) : null);
             }
-        }), cancellationToken);
-
-        // Remember what metadata told us (name and files) so the list can show it and retries skip the lookup.
-        if (entry.Files.Count == 0 || string.IsNullOrWhiteSpace(entry.Name))
+        }), cancellationToken, async (metadata, selectedIndexes, token) =>
         {
-            entry.Files = result.Metadata.Files.ToList();
-            if (string.IsNullOrWhiteSpace(entry.Name)) entry.Name = result.Metadata.Name;
-            await store.SaveAsync(data, cancellationToken);
-        }
-        if (onNameResolved is not null && !string.IsNullOrWhiteSpace(result.Metadata.Name))
-            await onNameResolved(item.AudiobookId, result.Metadata.Name);
+            // This must complete before MonoTorrent enters its peer-transfer loop. For a magnet,
+            // the metadata itself can be cached/available while no peer can yet send the audio.
+            entry.Files = metadata.Files.ToList();
+            entry.Name = metadata.Name;
+            await store.SaveAsync(data, token);
+            if (onNameResolved is not null && !string.IsNullOrWhiteSpace(metadata.Name))
+                await onNameResolved(item.AudiobookId, metadata.Name);
+            if (onSizeResolved is not null)
+            {
+                var selectedBytes = selectedIndexes.Sum(index => metadata.Files[index].Size);
+                if (selectedBytes > 0) await onSizeResolved(item.AudiobookId, selectedBytes);
+            }
+        });
+
+        // Metadata is already durably stored by onMetadataReady, so even a no-peer timeout
+        // leaves the detail page able to explain the selected files and download readiness.
 
         var downloaded = result.RelativePaths.Select(p => Path.Combine(downloadDirectory, p)).ToList();
         if (downloaded.Count == 0 || downloaded.Any(p => !File.Exists(p)))

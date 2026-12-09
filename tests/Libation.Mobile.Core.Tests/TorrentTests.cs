@@ -73,22 +73,26 @@ public sealed class TorrentTests : IDisposable
         public Task SaveAsync(TorrentData d, CancellationToken c = default) { Data = d; return Task.CompletedTask; }
     }
 
-    private sealed class FakeEngine(IReadOnlyList<TorrentFileInfo> files, bool waitForPeers = false, int availablePeers = 0) : ITorrentEngine
+    private sealed class FakeEngine(IReadOnlyList<TorrentFileInfo> files, bool waitForPeers = false, int availablePeers = 0, bool failAfterMetadata = false) : ITorrentEngine
     {
         public int Calls;
         public IReadOnlyList<int> Chosen = [];
         public Task<TorrentMetadata> ReadTorrentFileAsync(string path, CancellationToken c = default)
             => Task.FromResult(new TorrentMetadata(Hash, "Moby Dick", files));
         public async Task<TorrentDownloadResult> DownloadAsync(TorrentEntry entry, string saveDirectory,
-            Func<IReadOnlyList<TorrentFileInfo>, IReadOnlyList<int>> select, IProgress<TorrentProgress> progress, CancellationToken c = default)
+            Func<IReadOnlyList<TorrentFileInfo>, IReadOnlyList<int>> select, IProgress<TorrentProgress> progress,
+            CancellationToken c = default, Func<TorrentMetadata, IReadOnlyList<int>, CancellationToken, Task>? onMetadataReady = null)
         {
             Calls++;
             progress.Report(new TorrentProgress(0, 0, true));
             Chosen = select(files);
             var selectedBytes = Chosen.Sum(i => files[i].Size);
+            var metadata = new TorrentMetadata(Hash, "Moby Dick", files);
+            if (onMetadataReady is not null) await onMetadataReady(metadata, Chosen, c);
             if (waitForPeers)
                 progress.Report(new TorrentProgress(0, selectedBytes, false, Peers: 0,
                     WaitingForPeers: true, AvailablePeers: availablePeers));
+            if (failAfterMetadata) throw new TorrentException("simulated no-peer timeout after metadata");
             var paths = new List<string>();
             foreach (var i in Chosen)
             {
@@ -98,7 +102,7 @@ public sealed class TorrentTests : IDisposable
                 paths.Add(files[i].Path);
             }
             progress.Report(new TorrentProgress(100, 100, false));
-            return new TorrentDownloadResult(new TorrentMetadata(Hash, "Moby Dick", files), paths);
+            return new TorrentDownloadResult(metadata, paths);
         }
     }
 
@@ -188,6 +192,34 @@ public sealed class TorrentTests : IDisposable
         Assert.Contains("Moby/cover.jpg", readiness.SelectedPaths);
         Assert.DoesNotContain("Moby/sample.mp3", readiness.SelectedPaths);
         Assert.DoesNotContain("Moby/book.zip", readiness.SelectedPaths);
+        Assert.Equal(1020, readiness.SelectedBytes);
+    }
+
+    [Fact]
+    public async Task Transport_PersistsMagnetMetadataAndSelectionBeforePeerTransferCompletes()
+    {
+        var files = new List<TorrentFileInfo>
+        {
+            new("Moby/01.mp3", 1000), new("Moby/sample.mp3", 500), new("Moby/cover.jpg", 20)
+        };
+        var store = StoreWithEntry();
+        var engine = new FakeEngine(files, waitForPeers: true, failAfterMetadata: true);
+        var transport = Transport(store, engine);
+
+        var exception = await Assert.ThrowsAsync<TorrentException>(
+            () => transport.FetchAsync(QueueItem(), new Capture()));
+
+        Assert.Contains("no-peer timeout", exception.Message);
+        Assert.Equal(files, store.Data.Entries[0].Files);
+        Assert.Equal("Moby Dick", store.Data.Entries[0].Name);
+
+        var service = new TorrentLibraryService(store, new Library(), engine,
+            Path.Combine(_root, "torrent-files"), Path.Combine(_root, "staging"));
+        var readiness = await service.GetDownloadReadinessAsync($"torrent:{Hash}");
+        Assert.NotNull(readiness);
+        Assert.True(readiness.IsReady);
+        Assert.Equal(3, readiness.TotalFiles);
+        Assert.Equal(2, readiness.SelectedPaths.Count);
         Assert.Equal(1020, readiness.SelectedBytes);
     }
 

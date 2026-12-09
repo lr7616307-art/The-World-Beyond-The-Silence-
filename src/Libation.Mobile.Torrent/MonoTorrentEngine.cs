@@ -33,7 +33,8 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter
         string saveDirectory,
         Func<IReadOnlyList<TorrentFileInfo>, IReadOnlyList<int>> select,
         IProgress<TorrentProgress> progress,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<TorrentMetadata, IReadOnlyList<int>, CancellationToken, Task>? onMetadataReady = null)
     {
         var tag = entry.InfoHash.Length >= 8 ? entry.InfoHash[..8] : entry.InfoHash;
         Directory.CreateDirectory(cacheDirectory);
@@ -139,6 +140,13 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter
             DiagnosticLog.Write($"torrent {tag} details ok: metadata_files={files.Count} selected_files={chosen.Count} selected_bytes={chosenBytes}");
             for (var i = 0; i < files.Count; i++)
                 if (!chosen.Contains(i)) await manager.SetFilePriorityAsync(files[i], Priority.DoNotDownload);
+
+            // Publish metadata and the selected-file set before attempting the actual transfer.
+            // A magnet can load cached/remote metadata while the swarm has no connected peers.
+            var metadata = new TorrentMetadata(manager.InfoHashes.V1OrV2.ToHex().ToLowerInvariant(), manager.Name, infos);
+            if (onMetadataReady is not null)
+                await onMetadataReady(metadata, selectedIndexes, cancellationToken);
+
             // ---- download (may take hours; only a dead swarm ends it) ----
             long lastBytes = -1;
             var lastMoved = DateTime.UtcNow;

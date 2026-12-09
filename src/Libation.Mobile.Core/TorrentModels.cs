@@ -101,7 +101,8 @@ public interface ITorrentEngine
         string saveDirectory,
         Func<IReadOnlyList<TorrentFileInfo>, IReadOnlyList<int>> select,
         IProgress<TorrentProgress> progress,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        Func<TorrentMetadata, IReadOnlyList<int>, CancellationToken, Task>? onMetadataReady = null);
 }
 
 public sealed record TorrentDownloadResult(TorrentMetadata Metadata, IReadOnlyList<string> RelativePaths);
