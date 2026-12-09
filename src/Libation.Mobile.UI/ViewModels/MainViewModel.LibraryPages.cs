@@ -445,14 +445,17 @@ public sealed partial class MainViewModel
             _audiblePage++;
             var have = _allBooks.Select(b => b.Id).ToHashSet();
             var known = AudibleSearchResults.Select(x => x.Result.Asin).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var addedNew = 0;
             foreach (var r in page.Results)
             {
                 if (!known.Add(r.Asin)) continue;
+                addedNew++;
                 var item = new AudibleSearchItem(r, have.Contains(AudiobookIds.ForAudible(r.Asin)));
                 AudibleSearchResults.Add(item); // each card appears as soon as it is parsed…
                 _ = LoadAudibleSearchCoverAsync(item, token); // …and its cover loads on its own, not after the whole batch
                 if (string.IsNullOrWhiteSpace(r.Description)) _ = EnrichSearchItemAsync(item, token);
             }
+            if (addedNew == 0) _audibleHasMore = false; // a page of nothing new means the catalogue has no more for this search
             AudibleSearchStatus = AudibleSearchResults.Count == 0 ? "No audiobooks found. Try a different title or author." : string.Empty;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -517,7 +520,7 @@ public sealed partial class MainViewModel
         try
         {
             AudibleSearchStatus = $"Opening Audible's page for “{result.Title}”…";
-            var returned = await addPage.OpenAsync(result.Asin);
+            var returned = await addPage.OpenAsync(result.Asin, result.Title);
             if (!returned)
             {
                 AudibleSearchStatus = $"Audible's page was closed. “{result.Title}” has not been marked Added.";
@@ -624,15 +627,37 @@ public sealed partial class MainViewModel
         {
             try
             {
-                var status = new Progress<string>(text => notify?.Invoke(id, title, text, true));
-                await uploader.UploadAsync(chat.Id, request, status, CancellationToken.None);
-                notify?.Invoke(id, title, $"Uploaded to {destination}.", false);
+                // Progress<T> posts asynchronously, so a late "100%" could overwrite the final "Uploaded"
+                // notification and leave it spinning. Report synchronously and stop once finished.
+                var finished = false;
+                var gate = new object();
+                void Report(string text, bool ongoing)
+                {
+                    lock (gate)
+                    {
+                        if (finished) return;
+                        if (!ongoing) finished = true;
+                        notify?.Invoke(id, title, text, ongoing);
+                    }
+                }
+                try
+                {
+                    await uploader.UploadAsync(chat.Id, request, new DirectProgress(text => Report(text, true)), CancellationToken.None);
+                    Report($"Uploaded to {destination}.", false);
+                }
+                catch (Exception ex)
+                {
+                    Report("Upload failed: " + TelegramErrorMessages.Describe(ex.Message), false);
+                }
             }
-            catch (Exception ex)
-            {
-                notify?.Invoke(id, title, "Upload failed: " + TelegramErrorMessages.Describe(ex.Message), false);
-            }
+            catch (Exception) { }
         });
         return Task.CompletedTask;
     }
+}
+
+/// <summary>Reports on the calling thread, so progress can never arrive after the operation has completed.</summary>
+internal sealed class DirectProgress(Action<string> report) : IProgress<string>
+{
+    public void Report(string value) => report(value);
 }

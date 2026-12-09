@@ -8,4 +8,7 @@ namespace Libation.Mobile.Core;
 public interface IAudibleLibraryAddPage
 {
     Task<bool> OpenAsync(string asin, CancellationToken cancellationToken = default);
+
+    /// <summary>Same, but knows the title so the page can fall back to a store search when the direct page is unavailable.</summary>
+    Task<bool> OpenAsync(string asin, string title, CancellationToken cancellationToken = default) => OpenAsync(asin, cancellationToken);
 }

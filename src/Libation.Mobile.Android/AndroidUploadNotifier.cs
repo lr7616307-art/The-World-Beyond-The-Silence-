@@ -31,7 +31,12 @@ internal static class AndroidUploadNotifier
                 .SetOnlyAlertOnce(true)
                 .SetOngoing(ongoing)
                 .SetAutoCancel(!ongoing);
-            if (ongoing) builder.SetProgress(0, 0, true);
+            if (ongoing)
+            {
+                var match = System.Text.RegularExpressions.Regex.Match(text, @"(\d{1,3})%");
+                if (match.Success) builder.SetProgress(100, Math.Min(100, int.Parse(match.Groups[1].Value)), false);
+                else builder.SetProgress(0, 0, true);
+            }
             if (open is not null) builder.SetContentIntent(open);
             manager.Notify(id, builder.Build());
         }

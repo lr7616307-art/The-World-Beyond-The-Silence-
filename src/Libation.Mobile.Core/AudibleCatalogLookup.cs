@@ -116,7 +116,7 @@ public sealed class AudibleCatalogLookup(HttpClient http)
                 using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
                 if (!doc.RootElement.TryGetProperty("products", out var products) || products.ValueKind != JsonValueKind.Array) continue;
                 var results = ParseProducts(products);
-                if (results.Count > 0 || page > 0) return new AudibleSearchPage(results, index, products.GetArrayLength() >= SearchPageSize);
+                if (results.Count > 0 || page > 0) return new AudibleSearchPage(results, index, products.GetArrayLength() > 0); // Audible may return fewer than asked per page; keep going until a page is empty
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception) { /* try the next marketplace */ }

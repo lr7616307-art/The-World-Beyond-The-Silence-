@@ -31,6 +31,14 @@ public static class AudibleMarketplacePageAddress
         return new Uri($"https://www.{selected.AudibleDomain}/pd/{normalizedAsin}", UriKind.Absolute);
     }
 
+    /// <summary>The marketplace's own search page, used when a title's direct page is not available in that store.</summary>
+    public static Uri CreateSearchPageUri(string title, string marketplace)
+    {
+        if (!Marketplaces.TryGetValue((marketplace ?? string.Empty).Trim(), out var selected))
+            throw new ArgumentException("The selected Audible marketplace is not supported.", nameof(marketplace));
+        return new Uri($"https://www.{selected.AudibleDomain}/search?keywords={Uri.EscapeDataString((title ?? string.Empty).Trim())}", UriKind.Absolute);
+    }
+
     public static IReadOnlyList<string> GetCookieDomains(string marketplace)
     {
         if (!Marketplaces.TryGetValue((marketplace ?? string.Empty).Trim(), out var selected))

@@ -7,6 +7,7 @@ public sealed class AndroidAudibleLibraryAddPage(Context context, Func<string> m
 {
     internal const string AsinExtra = "audible.library_add.asin";
     internal const string MarketplaceExtra = "audible.library_add.marketplace";
+    internal const string TitleExtra = "audible.library_add.title";
     internal const string RequestIdExtra = "audible.library_add.request_id";
 
     private static readonly SemaphoreSlim OpenGate = new(1, 1);
@@ -16,7 +17,9 @@ public sealed class AndroidAudibleLibraryAddPage(Context context, Func<string> m
     private readonly Context _context = context ?? throw new ArgumentNullException(nameof(context));
     private readonly Func<string> _marketplaceProvider = marketplaceProvider ?? throw new ArgumentNullException(nameof(marketplaceProvider));
 
-    public async Task<bool> OpenAsync(string asin, CancellationToken cancellationToken = default)
+    public Task<bool> OpenAsync(string asin, CancellationToken cancellationToken = default) => OpenAsync(asin, string.Empty, cancellationToken);
+
+    public async Task<bool> OpenAsync(string asin, string title, CancellationToken cancellationToken = default)
     {
         var marketplace = _marketplaceProvider();
         _ = AudibleMarketplacePageAddress.CreateTitlePageUri(asin, marketplace);
@@ -31,6 +34,7 @@ public sealed class AndroidAudibleLibraryAddPage(Context context, Func<string> m
             var intent = new Intent(_context, typeof(AudibleLibraryActivity));
             intent.PutExtra(AsinExtra, asin.Trim().ToUpperInvariant());
             intent.PutExtra(MarketplaceExtra, marketplace.Trim().ToLowerInvariant());
+            intent.PutExtra(TitleExtra, title ?? string.Empty);
             intent.PutExtra(RequestIdExtra, requestId);
             intent.AddFlags(ActivityFlags.NewTask);
             _context.StartActivity(intent);

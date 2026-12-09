@@ -24,6 +24,8 @@ public sealed class AudibleLibraryActivity : Activity
     private string _requestId = string.Empty;
     private string _marketplace = "in";
     private Uri? _productUri;
+    private string _titleText = string.Empty;
+    private bool _triedSearch;
     private AndroidAudibleWebSessionStore? _sessionStore;
     private bool _finished;
 
@@ -35,6 +37,7 @@ public sealed class AudibleLibraryActivity : Activity
 
         var asin = Intent?.GetStringExtra(AndroidAudibleLibraryAddPage.AsinExtra);
         _marketplace = Intent?.GetStringExtra(AndroidAudibleLibraryAddPage.MarketplaceExtra) ?? "in";
+        _titleText = Intent?.GetStringExtra(AndroidAudibleLibraryAddPage.TitleExtra) ?? string.Empty;
         _requestId = Intent?.GetStringExtra(AndroidAudibleLibraryAddPage.RequestIdExtra) ?? string.Empty;
         try { _productUri = AudibleMarketplacePageAddress.CreateTitlePageUri(asin ?? string.Empty, _marketplace); }
         catch (ArgumentException) { FinishPage(false); return; }
@@ -91,6 +94,8 @@ public sealed class AudibleLibraryActivity : Activity
         _webView.Settings.AllowContentAccess = false;
         _webView.Settings.MixedContentMode = MixedContentHandling.NeverAllow;
         _webView.Settings.SetSupportMultipleWindows(false);
+        // A plain mobile-browser identity: the "wv" marker makes some store pages render blank or "unavailable".
+        _webView.Settings.UserAgentString = (_webView.Settings.UserAgentString ?? string.Empty).Replace("; wv", string.Empty);
         _webView.Settings.JavaScriptCanOpenWindowsAutomatically = false;
         if (Build.VERSION.SdkInt >= BuildVersionCodes.O) _webView.Settings.SafeBrowsingEnabled = true;
 
@@ -101,7 +106,7 @@ public sealed class AudibleLibraryActivity : Activity
         _webView.SetWebViewClient(new AudibleLibraryWebViewClient(_marketplace, () =>
         {
             if (_status is not null) _status.Text = "Blocked navigation outside the official Audible/Amazon marketplace.";
-        }, PersistCookies));
+        }, PersistCookies, ShowSearchInstead));
         root.AddView(_webView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1));
         SetContentView(root);
         _ = RestoreSessionAndLoadAsync();
@@ -121,6 +126,15 @@ public sealed class AudibleLibraryActivity : Activity
             CookieManager.Instance.Flush();
             _webView.LoadUrl(_productUri.AbsoluteUri);
         }
+    }
+
+    /// <summary>The direct title page is not sold in this store: show the store's own search for the title instead.</summary>
+    private void ShowSearchInstead()
+    {
+        if (_finished || _triedSearch || _webView is null || string.IsNullOrWhiteSpace(_titleText)) return;
+        _triedSearch = true;
+        if (_status is not null) _status.Text = "That page is not available in your Audible store, so here is a search for the title. Add it from the result, then tap Done.";
+        _webView.LoadUrl(AudibleMarketplacePageAddress.CreateSearchPageUri(_titleText, _marketplace).AbsoluteUri);
     }
 
     private void PersistCookies()
@@ -193,7 +207,8 @@ public sealed class AudibleLibraryActivity : Activity
     private sealed class AudibleLibraryWebViewClient(
         string marketplace,
         Action blocked,
-        Action pageLoaded) : WebViewClient
+        Action pageLoaded,
+        Action unavailable) : WebViewClient
     {
         public override bool ShouldOverrideUrlLoading(WebView? view, IWebResourceRequest? request)
         {
@@ -219,9 +234,25 @@ public sealed class AudibleLibraryActivity : Activity
         {
             base.OnPageFinished(view, url);
             pageLoaded();
+            if (view is not null && url?.Contains("/pd/", StringComparison.Ordinal) == true)
+                view.EvaluateJavascript("(document.body&&document.body.innerText||'').toLowerCase().indexOf(\"product isn't available\")>=0", new UnavailableCallback(unavailable));
+        }
+
+        public override void OnReceivedHttpError(WebView? view, IWebResourceRequest? request, WebResourceResponse? errorResponse)
+        {
+            base.OnReceivedHttpError(view, request, errorResponse);
+            if (request?.IsForMainFrame == true && errorResponse?.StatusCode is 404 or 410) unavailable();
         }
 
         public override void OnReceivedSslError(WebView? view, SslErrorHandler? handler, global::Android.Net.Http.SslError? error)
             => handler?.Cancel();
+    }
+
+    private sealed class UnavailableCallback(Action unavailable) : Java.Lang.Object, IValueCallback
+    {
+        public void OnReceiveValue(Java.Lang.Object? value)
+        {
+            if (string.Equals(value?.ToString(), "true", StringComparison.OrdinalIgnoreCase)) unavailable();
+        }
     }
 }

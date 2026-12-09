@@ -129,7 +129,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             var length = input.CanSeek ? input.Length : 0;
             var label = total == 1 ? "Uploading" : $"Uploading {i + 1} of {total}";
             var file = await client.UploadFileAsync(input, name,
-                (transmitted, size) => status.Report(size > 0 ? $"{label}: {transmitted * 100 / size}%" : label)).WaitAsync(cancellationToken);
+                (transmitted, size) => status.Report(size > 0 ? (transmitted >= size ? $"{label}: finishing…" : $"{label}: {transmitted * 100 / size}%") : label)).WaitAsync(cancellationToken);
             var mime = MimeFor(name);
             await client.SendMediaAsync(peer, string.Empty, file, mime);
         }
