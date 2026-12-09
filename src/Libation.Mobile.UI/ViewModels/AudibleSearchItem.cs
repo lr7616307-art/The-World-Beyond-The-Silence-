@@ -44,7 +44,7 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
     public bool CanAdd => !_isAdded && !_isAdding;
 
     public string AddLabel => _isAdded ? "Added" : _isAdding ? "Opening…" : "Add";
-    public string AvailabilityNote => IsAvailable ? "Available" : "Unavailable";
+    public string AvailabilityNote => IsAvailable ? "Included in membership" : "Buy";
     private bool _isExpanded;
     public bool IsExpanded { get => _isExpanded; set { if (_isExpanded == value) return; _isExpanded = value; Raise(); } }
     public string Description => string.IsNullOrWhiteSpace(Result.Description) ? "Loading description from Audible…" : Result.Description;
