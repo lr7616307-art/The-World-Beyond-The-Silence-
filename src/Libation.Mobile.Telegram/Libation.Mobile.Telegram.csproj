@@ -5,10 +5,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Pinned. Check ARMv7 start-up and APK size on a device before relying on it. -->
-    <PackageReference Include="WTelegramClient" Version="4.4.12" />
-  </ItemGroup>
-  <ItemGroup>
     <InternalsVisibleTo Include="Libation.Mobile.Core.Tests" />
   </ItemGroup>
   <ItemGroup>

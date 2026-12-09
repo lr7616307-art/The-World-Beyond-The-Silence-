@@ -45,6 +45,11 @@
   <ItemGroup>
     <AndroidNativeLibrary Include="native-libs/arm64-v8a/librust_core.so" Abi="arm64-v8a"
                           Condition="Exists('native-libs/arm64-v8a/librust_core.so')" />
+    <!-- TDLib (the library Telegram X is built on), fetched by CI into native-libs/<abi>/. -->
+    <AndroidNativeLibrary Include="native-libs/arm64-v8a/libtdjson.so" Abi="arm64-v8a"
+                          Condition="Exists('native-libs/arm64-v8a/libtdjson.so')" />
+    <AndroidNativeLibrary Include="native-libs/armeabi-v7a/libtdjson.so" Abi="armeabi-v7a"
+                          Condition="Exists('native-libs/armeabi-v7a/libtdjson.so')" />
     <AndroidNativeLibrary Include="native-libs/armeabi-v7a/librust_core.so" Abi="armeabi-v7a"
                           Condition="Exists('native-libs/armeabi-v7a/librust_core.so')" />
   </ItemGroup>

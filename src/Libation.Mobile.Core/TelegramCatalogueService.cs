@@ -53,6 +53,10 @@ public interface ITelegramMessageSource
     Task<TelegramMessagePage> ReadMessagesForwardAsync(long chatId, long afterId, int limit, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
+    /// <summary>Messages older than <paramref name="beforeId"/> (0 = the newest), returned oldest first.</summary>
+    Task<TelegramMessagePage> ReadMessagesBackwardAsync(long chatId, long beforeId, int limit, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
     /// <summary>Sends a plain text message. Nothing else can be sent from the chat view.</summary>
     Task SendTextAsync(long chatId, string text, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();

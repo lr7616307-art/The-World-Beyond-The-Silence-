@@ -41,6 +41,21 @@ jobs:
         with:
           name: rust-core-${{ matrix.abi }}
           path: src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}
+      - name: Fetch TDLib (libtdjson.so) for this ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          td="$RUNNER_TEMP/tdlib"; mkdir -p "$td"
+          curl -fL --retry 4 --retry-delay 5 -o "$td/libs.tar.gz" \
+            https://github.com/up9cloud/android-libtdjson/releases/download/v1.8.65/libs.tar.gz
+          tar -xzf "$td/libs.tar.gz" -C "$td"
+          src=$(find "$td" -path "*/${{ matrix.abi }}/libtdjson.so" | head -n1)
+          if [ -z "$src" ]; then echo "libtdjson.so for ${{ matrix.abi }} not found; archive holds:"; find "$td" -type f | head -60; exit 1; fi
+          mkdir -p src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}
+          cp "$src" src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}/libtdjson.so
+          ls -l src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}/libtdjson.so
+          readelf -d src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}/libtdjson.so | grep NEEDED || true
+          nm -D --defined-only src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}/libtdjson.so | grep -E "td_(create_client_id|send|receive|execute)" || { echo "td_* json exports missing"; exit 1; }
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -89,6 +104,7 @@ jobs:
           echo "APK: $apk"; stat -c '%s bytes' "$apk"
           unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u
           unzip -l "$apk" | grep -q "lib/${{ matrix.abi }}/librust_core.so"
+          unzip -l "$apk" | grep -q "lib/${{ matrix.abi }}/libtdjson.so"
           [ "$(unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u | wc -l)" = 1 ]
       - uses: actions/upload-artifact@v7
         with:

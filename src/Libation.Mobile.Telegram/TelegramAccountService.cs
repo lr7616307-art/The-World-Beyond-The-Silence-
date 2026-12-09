@@ -1,5 +1,6 @@
-using TL;
+using System.Text.Json;
 using Libation.Mobile.Core;
+using Libation.Mobile.Telegram.Tdlib;
 
 namespace Libation.Mobile.Telegram;
 
@@ -12,472 +13,418 @@ public sealed record TelegramAppKeys(int ApiId, string ApiHash)
             : null;
 }
 
+/// <summary>
+/// The user's Telegram account, on TDLib (the library Telegram X is built on). TDLib stores the login and
+/// its own database in <c>dataDirectory</c> and reconnects by itself, so there is no session to save or lose here.
+/// </summary>
 public sealed class TelegramAccountService : ITelegramAccountService, IDisposable
 {
-    // Legacy v1 keys remain readable for one-time migration into TelegramSessionStorage's v2 envelope.
-    internal const string SessionKey = TelegramSessionStorage.LegacySessionKey;
     internal const string NameKey = "telegram.display_name.v1";
-    internal const string SessionBackupKey = TelegramSessionStorage.LegacyBackupKey;
     internal const string UsernameKey = "telegram.username.v1";
     /// <summary>Kept across sign-out so a different account signing in later can be recognised.</summary>
     internal const string LastUserIdKey = "telegram.last_user_id.v1";
 
-    private int _generation;
-    private DateTime _retryAfterUtc = DateTime.MinValue;
-    private volatile string? _lostMessage;
-    /// <summary>Changes whenever the connection or the account is replaced, so cached chat data can be dropped.</summary>
-    public int Generation => Volatile.Read(ref _generation);
-
     private readonly ISecretStore _secrets;
     private readonly TelegramAppKeys? _keys;
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private WTelegram.Client? _client;
-    private readonly TelegramSessionStorage _sessionStore;
-    private readonly string? _dataDirectory;
-    private TelegramLoginStep _pending = TelegramLoginStep.SignedOut;
-    private string? _phone;
-    private volatile string? _codeVia;
-    private volatile int _waitSeconds;
+    private readonly string _dataDirectory;
+    private readonly object _gate = new();
+    private readonly SemaphoreSlim _call = new(1, 1);
+    private readonly List<(Func<string, bool> Test, TaskCompletionSource<string> Done)> _waiters = [];
+
+    private TdClient? _client;
+    private string _auth = string.Empty;
+    private JsonElement _authState;
+    private volatile bool _connected;
+    private volatile string? _lostMessage;
+    private bool _wasSignedIn;
+    private int _generation;
+    private long _myId;
 
     public TelegramAccountService(ISecretStore secrets, TelegramAppKeys? keys, string? dataDirectory = null)
     {
-        _dataDirectory = dataDirectory;
         _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
         _keys = keys;
-        _sessionStore = new TelegramSessionStorage(_secrets, _keys);
-        // WTelegram's own progress and error lines go to the diagnostics log (never the phone number or code).
-        WTelegram.Helpers.Log = (level, text) =>
-        {
-            if (text is not null)
-            {
-                var via = System.Text.RegularExpressions.Regex.Match(text, @"verification code has been sent via (\w+)");
-                if (via.Success) _codeVia = via.Groups[1].Value;
-                var wait = System.Text.RegularExpressions.Regex.Match(text, @"must wait (\d+) more seconds");
-                if (wait.Success && int.TryParse(wait.Groups[1].Value, out var seconds)) _waitSeconds = seconds;
-            }
-            if (level >= 2) DiagnosticLog.Write($"wtelegram[{level}] " + System.Text.RegularExpressions.Regex.Replace(text ?? string.Empty, @"\d{7,}", "#"));
-        };
+        _dataDirectory = dataDirectory ?? Path.Combine(Path.GetTempPath(), "telegram");
     }
 
     public bool IsConfigured => _keys is not null;
 
+    /// <summary>Changes whenever the account is replaced, so cached chat data can be dropped.</summary>
+    public int Generation => Volatile.Read(ref _generation);
+
+    /// <summary>The signed-in user's id once known (0 before).</summary>
+    internal long MyUserId => Interlocked.Read(ref _myId);
+
+    private string DatabaseDirectory => Path.Combine(_dataDirectory, "tdlib");
+    private string FilesDirectory => Path.Combine(_dataDirectory, "tdlib-files");
+    private string? PhotoPath => Path.Combine(_dataDirectory, "telegram-profile.jpg");
+
+    // ---- engine ----------------------------------------------------------------------------------------------
+
+    private TdClient EnsureClient()
+    {
+        lock (_gate)
+        {
+            if (_client is not null) return _client;
+            Directory.CreateDirectory(DatabaseDirectory);
+            Directory.CreateDirectory(FilesDirectory);
+            _auth = string.Empty;
+            _connected = false;
+            _client = TdClient.Create(OnUpdate);
+            return _client;
+        }
+    }
+
+    /// <summary>Hands a connected client to callers that read chats and files.</summary>
+    internal TdClient? PeekClient() => _client;
+
+    internal event Action<JsonElement>? RawUpdate;
+
+    private void OnUpdate(JsonElement update)
+    {
+        var type = Td.Type(update);
+        if (type == "updateAuthorizationState")
+        {
+            HandleAuthState(Td.Get(update, "authorization_state"));
+            return;
+        }
+        if (type == "updateConnectionState")
+            _connected = Td.Type(Td.Get(update, "state")) == "connectionStateReady";
+        try { RawUpdate?.Invoke(update); } catch (Exception) { }
+    }
+
+    private void HandleAuthState(JsonElement state)
+    {
+        var type = Td.Type(state);
+        List<(Func<string, bool> Test, TaskCompletionSource<string> Done)> ready;
+        lock (_gate)
+        {
+            _auth = type;
+            _authState = state;
+            ready = _waiters.Where(w => w.Test(type)).ToList();
+            foreach (var w in ready) _waiters.Remove(w);
+        }
+        DiagnosticLog.Write("telegram auth state: " + type);
+        if (type == "authorizationStateWaitTdlibParameters") _ = SendParametersAsync();
+        if (type == "authorizationStateReady") { _wasSignedIn = true; _lostMessage = null; }
+        if (type == "authorizationStateWaitPhoneNumber" && _wasSignedIn)
+        {
+            _wasSignedIn = false;
+            _lostMessage = "Telegram ended this login. Connect Telegram again in Account.";
+            Interlocked.Increment(ref _generation);
+        }
+        foreach (var w in ready) w.Done.TrySetResult(type);
+    }
+
+    private async Task SendParametersAsync()
+    {
+        if (_keys is null || _client is null) return;
+        try
+        {
+            await _client.SendAsync(Td.Request("setTdlibParameters",
+                ("use_test_dc", false),
+                ("database_directory", DatabaseDirectory),
+                ("files_directory", FilesDirectory),
+                ("database_encryption_key", string.Empty),
+                ("use_file_database", true),
+                ("use_chat_info_database", true),
+                ("use_message_database", true),
+                ("use_secret_chats", false),
+                ("api_id", _keys.ApiId),
+                ("api_hash", _keys.ApiHash),
+                ("system_language_code", "en"),
+                ("device_model", "Android"),
+                ("system_version", string.Empty),
+                ("application_version", "1.0"),
+                ("enable_storage_optimizer", true)));
+        }
+        catch (Exception ex) { DiagnosticLog.Write("telegram parameters failed: " + ex.Message); }
+    }
+
+    /// <summary>Waits until the login state satisfies the test (or the time runs out) and returns the state.</summary>
+    private async Task<string> WaitForAsync(Func<string, bool> test, TimeSpan timeout, CancellationToken token)
+    {
+        TaskCompletionSource<string> tcs;
+        lock (_gate)
+        {
+            if (test(_auth)) return _auth;
+            tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _waiters.Add((test, tcs));
+        }
+        try { return await tcs.Task.WaitAsync(timeout, token); }
+        catch (TimeoutException) { lock (_gate) return _auth; }
+    }
+
+    private static bool IsSettled(string state) => state is not ("" or "authorizationStateWaitTdlibParameters");
+
+    // ---- state -----------------------------------------------------------------------------------------------
+
     public async Task<TelegramAccountState> GetStateAsync(CancellationToken cancellationToken = default)
     {
         if (_keys is null) return new TelegramAccountState(TelegramLoginStep.NotConfigured);
-        if (_pending is TelegramLoginStep.AwaitingCode or TelegramLoginStep.AwaitingPassword)
-            return new TelegramAccountState(_pending);
-        // The name is only saved once login completed, so a half-finished login never counts as signed in.
-        var hasSession = await _sessionStore.HasAnySessionAsync(cancellationToken);
-        var name = await _secrets.GetAsync(NameKey, cancellationToken);
-        if (!hasSession || string.IsNullOrWhiteSpace(name))
-            return new TelegramAccountState(TelegramLoginStep.SignedOut);
-        var username = await _secrets.GetAsync(UsernameKey, cancellationToken);
-        return new TelegramAccountState(TelegramLoginStep.SignedIn, name,
-            Username: string.IsNullOrWhiteSpace(username) ? null : username, PhotoPath: ExistingPhotoPath(),
-            Message: _lostMessage);
+        EnsureClient();
+        var state = await WaitForAsync(IsSettled, TimeSpan.FromSeconds(10), cancellationToken);
+        return await ToAccountStateAsync(state, cancellationToken);
     }
 
-    private string? PhotoPath => _dataDirectory is null ? null : Path.Combine(_dataDirectory, "telegram-profile.jpg");
-    private string? ExistingPhotoPath() => PhotoPath is { } p && File.Exists(p) ? p : null;
-
-    public async Task<string?> GetProfilePhotoPathAsync(CancellationToken cancellationToken = default)
+    private async Task<TelegramAccountState> ToAccountStateAsync(string state, CancellationToken token, string? message = null)
     {
-        if (ExistingPhotoPath() is { } existing) return existing;
-        if (PhotoPath is not { } path) return null;
-        try
+        switch (state)
         {
-            var client = await GetConnectedClientAsync(cancellationToken);
-            if (client?.User is not { } user) return null;
-            Directory.CreateDirectory(_dataDirectory!);
-            using var stream = new MemoryStream();
-            await client.DownloadProfilePhotoAsync(user, stream, big: false).WaitAsync(cancellationToken);
-            if (stream.Length == 0) return null;
-            await File.WriteAllBytesAsync(path, stream.ToArray(), cancellationToken);
-            return path;
-        }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
-        {
-            DiagnosticLog.Write("telegram profile photo failed: " + ex.GetType().Name + ": " + ex.Message);
-            return null;
-        }
-    }
-
-    // WTelegram does its connection and key exchange synchronously before its first await. On a phone that
-    // takes seconds, so the whole login step runs on the thread pool and never freezes the screen.
-    public Task<TelegramAccountState> StartLoginAsync(string phoneNumber, CancellationToken cancellationToken = default)
-        => Task.Run(() => StartLoginCoreAsync(phoneNumber, cancellationToken), cancellationToken);
-
-    private async Task<TelegramAccountState> StartLoginCoreAsync(string phoneNumber, CancellationToken cancellationToken)
-    {
-        if (_keys is null) return new TelegramAccountState(TelegramLoginStep.NotConfigured);
-        var phone = NormalizePhone(phoneNumber);
-        if (phone is null)
-            return new TelegramAccountState(TelegramLoginStep.SignedOut,
-                Message: TelegramErrorMessages.Describe("PHONE_NUMBER_INVALID"));
-
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            DisposeClient();
-            await _sessionStore.ClearAsync(cancellationToken);
-            await _secrets.RemoveAsync(NameKey, cancellationToken);
-            await _secrets.RemoveAsync(UsernameKey, cancellationToken);
-            DeletePhoto();
-            _client = await CreateClientAsync(existingSession: null, cancellationToken);
-            _phone = phone;
-            return await ContinueAsync(phone, TelegramLoginStep.SignedOut, cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            DiagnosticLog.Write("telegram login failed: " + ex);
-            DisposeClient();
-            return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: TelegramErrorMessages.Describe(ex));
-        }
-        finally { _gate.Release(); }
-    }
-
-    public Task<TelegramAccountState> SubmitCodeAsync(string code, CancellationToken cancellationToken = default)
-        // Telegram codes are digits; people paste "12 345" or "1-2345".
-        => Task.Run(() => SubmitAsync(new string((code ?? string.Empty).Where(char.IsDigit).ToArray()), TelegramLoginStep.AwaitingCode, cancellationToken), cancellationToken);
-
-    public Task<TelegramAccountState> SubmitPasswordAsync(string password, CancellationToken cancellationToken = default)
-        => Task.Run(() => SubmitAsync(password, TelegramLoginStep.AwaitingPassword, cancellationToken), cancellationToken);
-
-    public Task<TelegramAccountState> ResendCodeAsync(CancellationToken cancellationToken = default)
-        => Task.Run(async () =>
-        {
-            if (_keys is null) return new TelegramAccountState(TelegramLoginStep.NotConfigured);
-            await _gate.WaitAsync(cancellationToken);
-            try
-            {
-                if (_client is null || _pending != TelegramLoginStep.AwaitingCode)
-                    return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: "Start again with your phone number.");
-                _waitSeconds = 0;
-                // An empty code tells WTelegram to ask Telegram for the next delivery method (SMS, then call).
-                var state = await ContinueAsync(string.Empty, TelegramLoginStep.AwaitingCode, cancellationToken);
-                if (_waitSeconds > 0)
-                    return state with { Message = $"Telegram makes you wait {_waitSeconds} seconds before sending the code another way. Try again after that." };
-                return state;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                DiagnosticLog.Write("telegram resend failed: " + ex.GetType().Name + ": " + ex.Message);
-                return new TelegramAccountState(TelegramLoginStep.AwaitingCode, Message: TelegramErrorMessages.Describe(ex));
-            }
-            finally { _gate.Release(); }
-        }, cancellationToken);
-
-    private async Task<TelegramAccountState> SubmitAsync(string? value, TelegramLoginStep expected, CancellationToken cancellationToken)
-    {
-        if (_keys is null) return new TelegramAccountState(TelegramLoginStep.NotConfigured);
-        if (string.IsNullOrEmpty(value))
-            return new TelegramAccountState(expected, Message: expected == TelegramLoginStep.AwaitingCode
-                ? "Enter the code Telegram sent you." : "Enter your Telegram password.");
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            if (_client is null || _pending != expected)
-                return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: "Start again with your phone number.");
-            return await ContinueAsync(value, expected, cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // A wrong code or password is retryable; other failures restart the login.
-            DiagnosticLog.Write("telegram code/password step failed: " + ex.GetType().Name + ": " + ex.Message);
-            var message = TelegramErrorMessages.Describe(ex);
-            var retryable = ex.Message.Contains("CODE_INVALID", StringComparison.OrdinalIgnoreCase)
-                || ex.Message.Contains("PASSWORD_HASH_INVALID", StringComparison.OrdinalIgnoreCase);
-            if (retryable) return new TelegramAccountState(expected, Message: message);
-            DisposeClient();
-            return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: message);
-        }
-        finally { _gate.Release(); }
-    }
-
-    private async Task<TelegramAccountState> ContinueAsync(string input, TelegramLoginStep current, CancellationToken cancellationToken)
-    {
-        var next = await _client!.Login(input).WaitAsync(cancellationToken);
-        switch (next)
-        {
-            case null:
-            case "":
-                var user = _client.User;
-                var name = string.Join(' ', new[] { user?.first_name, user?.last_name }.Where(x => !string.IsNullOrWhiteSpace(x)));
-                if (string.IsNullOrWhiteSpace(name)) name = user?.username ?? "Telegram account";
-                // Commit a validated, versioned session only after Telegram has confirmed the account.
-                await _sessionStore.PersistAuthenticatedSessionAsync(cancellationToken);
-                var userId = (user?.id ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                var lastId = await _secrets.GetAsync(LastUserIdKey, cancellationToken);
-                var changed = userId != "0" && lastId != userId; // no remembered account counts as different: stale data is dropped once
-                if (userId != "0") await _secrets.SetAsync(LastUserIdKey, userId, cancellationToken);
-                Interlocked.Increment(ref _generation);
-                await _secrets.SetAsync(NameKey, name, cancellationToken);
-                if (!string.IsNullOrWhiteSpace(user?.username)) await _secrets.SetAsync(UsernameKey, user!.username, cancellationToken);
-                else await _secrets.RemoveAsync(UsernameKey, cancellationToken);
-                _pending = TelegramLoginStep.SignedOut;
-                return new TelegramAccountState(TelegramLoginStep.SignedIn, name, Username: user?.username, AccountChanged: changed);
-            case "verification_code":
-                _pending = TelegramLoginStep.AwaitingCode;
-                return new TelegramAccountState(TelegramLoginStep.AwaitingCode, Message: DescribeDelivery(_codeVia));
-            case "password":
-                _pending = TelegramLoginStep.AwaitingPassword;
+            case "authorizationStateReady":
+                var name = await _secrets.GetAsync(NameKey, token);
+                var username = await _secrets.GetAsync(UsernameKey, token);
+                if (string.IsNullOrWhiteSpace(name)) { await RefreshProfileAsync(token); name = await _secrets.GetAsync(NameKey, token); username = await _secrets.GetAsync(UsernameKey, token); }
+                return new TelegramAccountState(TelegramLoginStep.SignedIn, string.IsNullOrWhiteSpace(name) ? "Telegram account" : name,
+                    Message: message, Username: string.IsNullOrWhiteSpace(username) ? null : username,
+                    PhotoPath: File.Exists(PhotoPath) ? PhotoPath : null);
+            case "authorizationStateWaitCode":
+                return new TelegramAccountState(TelegramLoginStep.AwaitingCode, Message: message ?? DescribeDelivery(CodeType()));
+            case "authorizationStateWaitPassword":
                 return new TelegramAccountState(TelegramLoginStep.AwaitingPassword,
-                    Message: "This account has two-step verification. Enter your Telegram password.");
-            default:
-                // "name" means the number has no Telegram account; we never create accounts.
-                DisposeClient();
+                    Message: message ?? "This account has two-step verification. Enter your Telegram password.");
+            case "authorizationStateWaitPhoneNumber":
+            case "authorizationStateClosed":
+            case "authorizationStateLoggingOut":
+            case "authorizationStateClosing":
+                return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: message ?? _lostMessage);
+            case "authorizationStateWaitRegistration":
                 return new TelegramAccountState(TelegramLoginStep.SignedOut,
                     Message: "This number has no Telegram account. Create one in the Telegram app first.");
+            case "":
+            case "authorizationStateWaitTdlibParameters":
+                return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: message ?? "Telegram is still starting. Try again in a moment.");
+            default:
+                return new TelegramAccountState(TelegramLoginStep.SignedOut,
+                    Message: message ?? "This account needs a sign-in step the app does not support.");
         }
+    }
+
+    private string CodeType()
+    {
+        lock (_gate) return Td.Type(Td.Get(Td.Get(_authState, "code_info"), "type"));
     }
 
     internal static string DescribeDelivery(string? via) => via switch
     {
         null or "" => "Telegram sent you a code. Check your Telegram app, or tap \"Send code by SMS\".",
-        var v when v.Contains("App", StringComparison.OrdinalIgnoreCase) =>
+        var v when v.Contains("TelegramMessage", StringComparison.OrdinalIgnoreCase) || v.Contains("App", StringComparison.OrdinalIgnoreCase) =>
             "Telegram sent the code to your Telegram app, not by SMS. Open Telegram on a device where you are signed in and look in the chat named \"Telegram\". No Telegram app? Tap \"Send code by SMS\".",
         var v when v.Contains("Sms", StringComparison.OrdinalIgnoreCase) => "Telegram sent the code by SMS to your phone.",
         var v when v.Contains("Call", StringComparison.OrdinalIgnoreCase) => "Telegram will call you and read out the code.",
         var v => $"Telegram sent the code ({v}). Enter it below, or tap \"Send code by SMS\"."
     };
 
-    public async Task<TelegramAccountState> SignOutAsync(CancellationToken cancellationToken = default)
+    private async Task RefreshProfileAsync(CancellationToken token)
     {
-        await _gate.WaitAsync(cancellationToken);
         try
         {
-            try
-            {
-                if (_client is null && _keys is not null)
-                {
-                    var saved = await _sessionStore.LoadCandidatesAsync(cancellationToken);
-                    if (saved.Candidates.FirstOrDefault() is { } candidate)
-                        _client = await CreateClientAsync(candidate.Bytes, cancellationToken);
-                }
-                if (_client is not null)
-                    await _client.Auth_LogOut().WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // Offline or already revoked: still forget the session on this device.
-            }
-            DisposeClient();
-            await _sessionStore.ClearAsync(cancellationToken);
-            await _secrets.RemoveAsync(NameKey, cancellationToken);
-            await _secrets.RemoveAsync(UsernameKey, cancellationToken);
-            DeletePhoto();
-            _pending = TelegramLoginStep.SignedOut;
-            return new TelegramAccountState(_keys is null ? TelegramLoginStep.NotConfigured : TelegramLoginStep.SignedOut);
+            var me = await EnsureClient().SendAsync(Td.Request("getMe"), token);
+            Interlocked.Exchange(ref _myId, Td.Long(me, "id"));
+            var name = string.Join(' ', new[] { Td.Str(me, "first_name"), Td.Str(me, "last_name") }.Where(x => x.Length > 0));
+            var username = Td.Items(Td.Get(me, "usernames"), "active_usernames").Select(u => u.GetString()).FirstOrDefault(u => !string.IsNullOrEmpty(u));
+            if (string.IsNullOrWhiteSpace(name)) name = username ?? "Telegram account";
+            await _secrets.SetAsync(NameKey, name, token);
+            if (!string.IsNullOrWhiteSpace(username)) await _secrets.SetAsync(UsernameKey, username, token);
+            else await _secrets.RemoveAsync(UsernameKey, token);
         }
-        finally { _gate.Release(); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { DiagnosticLog.Write("telegram profile failed: " + ex.Message); }
     }
 
-    /// <summary>Restores the saved session if necessary and confirms that Telegram authenticated this client.</summary>
-    public async Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default)
+    public async Task<string?> GetProfilePhotoPathAsync(CancellationToken cancellationToken = default)
     {
+        if (File.Exists(PhotoPath)) return PhotoPath;
         try
         {
-            _retryAfterUtc = DateTime.MinValue; // an explicit check (Sync / keep-alive) may always try again
-            // Client.User stays populated after a transport drop, so ask Telegram something small.
-            // Only a failed ping rebuilds the connection from the saved session.
-            var live = await GetConnectedClientAsync(cancellationToken);
-            if (live is not null)
-            {
-                try
-                {
-                    await live.Users_GetUsers(TL.InputUser.Self).WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
-                    // Refresh the known-good v2 backup only after Telegram accepts the live session.
-                    await _sessionStore.PersistAuthenticatedSessionAsync(cancellationToken);
-                    _lostMessage = null;
-                    return true;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    DiagnosticLog.Write("telegram ping failed, reconnecting: " + ex.GetType().Name);
-                }
-            }
-            await ResetConnectionAsync(cancellationToken);
-            var client = await GetConnectedClientAsync(cancellationToken);
-            return client?.User is not null;
+            var client = await GetReadyClientAsync(cancellationToken);
+            var me = await client.SendAsync(Td.Request("getMe"), cancellationToken);
+            var fileId = Td.Int(Td.Get(Td.Get(me, "profile_photo"), "small"), "id");
+            if (fileId == 0) return null;
+            var local = await TelegramFiles.DownloadAsync(this, client, fileId, null, cancellationToken);
+            if (local is null) return null;
+            Directory.CreateDirectory(_dataDirectory);
+            File.Copy(local, PhotoPath!, overwrite: true);
+            return PhotoPath;
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
-        {
-            DiagnosticLog.Write("telegram connection check failed: " + ex.GetType().Name);
-            return false;
-        }
+        catch (Exception ex) { DiagnosticLog.Write("telegram profile photo failed: " + ex.Message); return null; }
     }
 
-    /// <summary>Drops the live connection but keeps the saved session, so the next call reconnects from scratch.</summary>
-    public async Task ResetConnectionAsync(CancellationToken cancellationToken = default)
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try { DisposeClient(); }
-        finally { _gate.Release(); }
-    }
+    // ---- login -----------------------------------------------------------------------------------------------
 
-    /// <summary>The connected client, restored from the saved session (retrying once). Null when signed out or unreachable.</summary>
-    /// <summary>
-    /// Restores the latest validated session, then falls back to the last confirmed backup if the
-    /// primary snapshot is incomplete, unreadable or revoked. Transient network errors are retried once.
-    /// </summary>
-    public async Task<WTelegram.Client?> GetConnectedClientAsync(CancellationToken cancellationToken = default)
+    public async Task<TelegramAccountState> StartLoginAsync(string phoneNumber, CancellationToken cancellationToken = default)
     {
-        if (_keys is null) return null;
-        await _gate.WaitAsync(cancellationToken);
+        if (_keys is null) return new TelegramAccountState(TelegramLoginStep.NotConfigured);
+        var phone = NormalizePhone(phoneNumber);
+        if (phone is null)
+            return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: TelegramErrorMessages.Describe("PHONE_NUMBER_INVALID"));
+        await _call.WaitAsync(cancellationToken);
         try
         {
-            if (_client?.User is not null) return _client;
-            if (DateTime.UtcNow < _retryAfterUtc) return null;
-
-            var saved = await _sessionStore.LoadCandidatesAsync(cancellationToken);
-            if (saved.Candidates.Count == 0)
-            {
-                _lostMessage = saved.Problem;
-                _retryAfterUtc = DateTime.UtcNow.AddSeconds(30);
-                return null;
-            }
-
-            var revoked = false;
-            foreach (var candidate in saved.Candidates)
-            {
-                for (var attempt = 0; ; attempt++)
-                {
-                    try
-                    {
-                        DisposeClient();
-                        _client = await CreateClientAsync(candidate.Bytes, cancellationToken);
-                        await _client.LoginUserIfNeeded().WaitAsync(cancellationToken);
-                        if (_client.User is null)
-                            throw new InvalidOperationException("SESSION_LOST: Telegram did not restore an authenticated user.");
-
-                        await _sessionStore.PersistAuthenticatedSessionAsync(cancellationToken);
-                        _lostMessage = null;
-                        return _client;
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        DiagnosticLog.Write("telegram connect failed: " + ex.GetType().Name + ": " + ex.Message);
-                        DisposeClient();
-
-                        // A bad local snapshot is not a network error. Move straight to the next
-                        // independently saved copy instead of retrying the same unreadable bytes.
-                        if (IsSessionUnreadable(ex))
-                            break;
-
-                        if (IsSessionLost(ex))
-                        {
-                            revoked = true;
-                            break;
-                        }
-
-                        if (attempt >= 1)
-                        {
-                            _lostMessage = "Could not reach Telegram or save its latest session. Check your connection and app storage, then tap Sync again.";
-                            _retryAfterUtc = DateTime.UtcNow.AddSeconds(30);
-                            return null;
-                        }
-
-                        await Task.Delay(TimeSpan.FromMilliseconds(600), cancellationToken);
-                    }
-                }
-            }
-
-            if (revoked)
-            {
-                // Telegram explicitly rejected every saved authorization. Forget those credentials,
-                // but preserve LastUserIdKey so a fresh login can still detect an account switch.
-                await _sessionStore.ClearAsync(cancellationToken);
-                await _secrets.RemoveAsync(NameKey, cancellationToken);
-                await _secrets.RemoveAsync(UsernameKey, cancellationToken);
-                _lostMessage = "Telegram ended this device's saved login. Connect Telegram again in Account.";
-            }
-            else
-            {
-                _lostMessage = saved.Problem
-                    ?? "The saved Telegram session could not be restored. Connect Telegram again in Account.";
-            }
-
-            _retryAfterUtc = DateTime.UtcNow.AddSeconds(30);
-            return null;
+            var client = EnsureClient();
+            var state = await WaitForAsync(IsSettled, TimeSpan.FromSeconds(15), cancellationToken);
+            if (state == "authorizationStateReady") return await ToAccountStateAsync(state, cancellationToken);
+            if (state != "authorizationStateWaitPhoneNumber")
+                return await ToAccountStateAsync(state, cancellationToken);
+            await client.SendAsync(Td.Request("setAuthenticationPhoneNumber", ("phone_number", phone)), cancellationToken);
+            state = await WaitForAsync(s => s is not "authorizationStateWaitPhoneNumber", TimeSpan.FromSeconds(30), cancellationToken);
+            return await FinishStepAsync(state, cancellationToken);
         }
-        finally { _gate.Release(); }
-    }
-
-    /// <summary>Recognises local WTelegram session-deserialization failures, including missing data-centre keys.</summary>
-    private static bool IsSessionUnreadable(Exception exception)
-    {
-        for (var current = exception; current is not null; current = current.InnerException!)
+        catch (TdException ex) { return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: TelegramErrorMessages.Describe(ex.Message)); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            var message = current.Message;
-            if (message.Contains("Exception while reading session file", StringComparison.OrdinalIgnoreCase)
-                || message.Contains("Integrity check failed in session loading", StringComparison.OrdinalIgnoreCase)
-                || message.Contains("Padding is invalid", StringComparison.OrdinalIgnoreCase)
-                || message.Contains("Arg_ParamName_Name, buffer", StringComparison.OrdinalIgnoreCase))
-                return true;
+            DiagnosticLog.Write("telegram login failed: " + ex);
+            return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: TelegramErrorMessages.Describe(ex));
         }
-        return false;
+        finally { _call.Release(); }
     }
 
-    /// <summary>Telegram refused the saved login (revoked, expired, or asking for a phone number again).</summary>
-    private static bool IsSessionLost(Exception ex)
-        => IsRevoked(ex)
-        || ex.Message.Contains("phone_number", StringComparison.OrdinalIgnoreCase)
-        || ex.Message.Contains("SESSION_LOST", StringComparison.OrdinalIgnoreCase);
+    public async Task<TelegramAccountState> SubmitCodeAsync(string code, CancellationToken cancellationToken = default)
+        => await SubmitAsync(code, "authorizationStateWaitCode", TelegramLoginStep.AwaitingCode,
+            Td.Request("checkAuthenticationCode", ("code", (code ?? string.Empty).Trim())), cancellationToken);
 
-    private static bool IsRevoked(Exception ex)
-        => ex.Message.Contains("AUTH_KEY_UNREGISTERED", StringComparison.OrdinalIgnoreCase)
-        || ex.Message.Contains("SESSION_REVOKED", StringComparison.OrdinalIgnoreCase)
-        || ex.Message.Contains("SESSION_EXPIRED", StringComparison.OrdinalIgnoreCase)
-        || ex.Message.Contains("USER_DEACTIVATED", StringComparison.OrdinalIgnoreCase);
+    public async Task<TelegramAccountState> SubmitPasswordAsync(string password, CancellationToken cancellationToken = default)
+        => await SubmitAsync(password, "authorizationStateWaitPassword", TelegramLoginStep.AwaitingPassword,
+            Td.Request("checkAuthenticationPassword", ("password", password ?? string.Empty)), cancellationToken);
 
-    private Task<WTelegram.Client> CreateClientAsync(byte[]? existingSession, CancellationToken cancellationToken)
+    private async Task<TelegramAccountState> SubmitAsync(string? value, string expected, TelegramLoginStep step,
+        Dictionary<string, object?> request, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        var keys = _keys ?? throw new InvalidOperationException("Telegram is not configured.");
-        _sessionStore.BeginClient(existingSession);
-
-        string? Config(string what) => what switch
+        if (_keys is null) return new TelegramAccountState(TelegramLoginStep.NotConfigured);
+        if (string.IsNullOrEmpty(value))
+            return new TelegramAccountState(step, Message: step == TelegramLoginStep.AwaitingCode
+                ? "Enter the code Telegram sent you." : "Enter your Telegram password.");
+        await _call.WaitAsync(cancellationToken);
+        try
         {
-            "api_id" => keys.ApiId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            "api_hash" => keys.ApiHash,
-            "phone_number" => _phone,
-            _ => null
-        };
-
-        // This is WTelegramClient's documented persistent-session overload. Unlike a timer
-        // observing MemoryStream during Write/SetLength, the callback receives one complete,
-        // immutable encrypted snapshot from Session.Save().
-        return Task.FromResult(new WTelegram.Client(
-            Config,
-            existingSession ?? Array.Empty<byte>(),
-            snapshot => _sessionStore.SaveSnapshot(snapshot)));
+            string current; lock (_gate) current = _auth;
+            if (current != expected)
+                return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: "Start again with your phone number.");
+            await EnsureClient().SendAsync(request, cancellationToken);
+            var state = await WaitForAsync(s => s != expected, TimeSpan.FromSeconds(30), cancellationToken);
+            return await FinishStepAsync(state, cancellationToken);
+        }
+        catch (TdException ex)
+        {
+            // A wrong code or password can be retried; the state stays where it is.
+            return new TelegramAccountState(step, Message: TelegramErrorMessages.Describe(ex.Message));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            DiagnosticLog.Write("telegram code/password step failed: " + ex.Message);
+            return new TelegramAccountState(step, Message: TelegramErrorMessages.Describe(ex));
+        }
+        finally { _call.Release(); }
     }
 
-    private void DeletePhoto()
+    private async Task<TelegramAccountState> FinishStepAsync(string state, CancellationToken token)
     {
-        try { if (PhotoPath is { } p && File.Exists(p)) File.Delete(p); } catch (IOException) { }
+        if (state != "authorizationStateReady") return await ToAccountStateAsync(state, token);
+        var changed = false;
+        await RefreshProfileAsync(token);
+        var userId = MyUserId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var lastId = await _secrets.GetAsync(LastUserIdKey, token);
+        changed = userId != "0" && lastId != userId; // no remembered account counts as different: stale data is dropped once
+        if (userId != "0") await _secrets.SetAsync(LastUserIdKey, userId, token);
+        Interlocked.Increment(ref _generation);
+        var result = await ToAccountStateAsync(state, token);
+        return result with { AccountChanged = changed };
+    }
+
+    public async Task<TelegramAccountState> ResendCodeAsync(CancellationToken cancellationToken = default)
+    {
+        if (_keys is null) return new TelegramAccountState(TelegramLoginStep.NotConfigured);
+        string current; lock (_gate) current = _auth;
+        if (current != "authorizationStateWaitCode")
+            return new TelegramAccountState(TelegramLoginStep.SignedOut, Message: "Start again with your phone number.");
+        try
+        {
+            await EnsureClient().SendAsync(Td.Request("resendAuthenticationCode"), cancellationToken);
+            await Task.Delay(800, cancellationToken);
+            return await ToAccountStateAsync("authorizationStateWaitCode", cancellationToken);
+        }
+        catch (TdException ex)
+        {
+            return new TelegramAccountState(TelegramLoginStep.AwaitingCode, Message: TelegramErrorMessages.Describe(ex.Message));
+        }
     }
 
     private static string? NormalizePhone(string? input)
     {
-        if (string.IsNullOrWhiteSpace(input)) return null;
-        var digits = new string(input.Where(char.IsDigit).ToArray());
-        return digits.Length is >= 7 and <= 15 ? "+" + digits : null;
+        var digits = new string((input ?? string.Empty).Where(char.IsDigit).ToArray());
+        return digits.Length is >= 6 and <= 15 ? digits : null;
     }
 
-    private void DisposeClient()
+    // ---- sign out, reconnect -----------------------------------------------------------------------------------
+
+    public async Task<TelegramAccountState> SignOutAsync(CancellationToken cancellationToken = default)
     {
-        try { _client?.Dispose(); } catch (Exception) { }
-        _client = null;
-        _pending = TelegramLoginStep.SignedOut;
-        Interlocked.Increment(ref _generation);
+        await _call.WaitAsync(cancellationToken);
+        try
+        {
+            try
+            {
+                if (_client is not null)
+                {
+                    _wasSignedIn = false;
+                    await _client.SendAsync(Td.Request("logOut"), cancellationToken).WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+                    await WaitForAsync(s => s == "authorizationStateClosed", TimeSpan.FromSeconds(10), cancellationToken);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { /* offline or already ended */ }
+            DropClient();
+            try { if (Directory.Exists(DatabaseDirectory)) Directory.Delete(DatabaseDirectory, true); } catch (IOException) { }
+            try { if (Directory.Exists(FilesDirectory)) Directory.Delete(FilesDirectory, true); } catch (IOException) { }
+            await _secrets.RemoveAsync(NameKey, cancellationToken);
+            await _secrets.RemoveAsync(UsernameKey, cancellationToken);
+            try { if (File.Exists(PhotoPath)) File.Delete(PhotoPath!); } catch (IOException) { }
+            _lostMessage = null;
+            Interlocked.Increment(ref _generation);
+            return new TelegramAccountState(TelegramLoginStep.SignedOut);
+        }
+        finally { _call.Release(); }
     }
 
-    public void Dispose()
+    private void DropClient()
     {
-        DisposeClient();
-        _gate.Dispose();
+        lock (_gate) { _client?.Detach(); _client = null; _auth = string.Empty; _connected = false; }
     }
+
+    /// <summary>Confirms that the account is signed in and TDLib has a working connection.</summary>
+    public async Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default)
+    {
+        if (_keys is null) return false;
+        try
+        {
+            EnsureClient();
+            var state = await WaitForAsync(IsSettled, TimeSpan.FromSeconds(10), cancellationToken);
+            if (state != "authorizationStateReady") return false;
+            for (var i = 0; i < 30 && !_connected; i++) await Task.Delay(500, cancellationToken);
+            return _connected;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { DiagnosticLog.Write("telegram connection check failed: " + ex.GetType().Name); return false; }
+    }
+
+    /// <summary>TDLib reconnects by itself; this only makes sure the engine is running.</summary>
+    public Task ResetConnectionAsync(CancellationToken cancellationToken = default)
+    {
+        if (_keys is not null) EnsureClient();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The signed-in client, started if necessary. Throws when signed out.</summary>
+    internal async Task<TdClient> GetReadyClientAsync(CancellationToken cancellationToken)
+    {
+        if (_keys is null) throw new InvalidOperationException("Telegram is not set up in this build.");
+        var client = EnsureClient();
+        var state = await WaitForAsync(s => s is "authorizationStateReady" or "authorizationStateWaitPhoneNumber" or "authorizationStateClosed",
+            TimeSpan.FromSeconds(20), cancellationToken);
+        if (state != "authorizationStateReady")
+            throw new InvalidOperationException(_lostMessage ?? "Connect Telegram in Account first.");
+        if (MyUserId == 0) await RefreshProfileAsync(cancellationToken);
+        return client;
+    }
+
+    public void Dispose() { DropClient(); _call.Dispose(); }
 }

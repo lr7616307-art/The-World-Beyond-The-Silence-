@@ -1,169 +1,620 @@
+using System.Text.Json;
 using Libation.Mobile.Core;
-using TL;
+using Libation.Mobile.Telegram.Tdlib;
 
 namespace Libation.Mobile.Telegram;
 
 /// <summary>
-/// Reads the user's chats and their audio/archive files through WTelegramClient.
-/// Reads metadata only. Voice notes and files Telegram protects from saving are never listed.
+/// Reads the user's chats and their audio/archive files through TDLib, sends plain text, uploads books and
+/// downloads files. Voice notes and files Telegram protects from saving are never listed.
+/// Ids at this boundary are the ones the catalogue has always stored (chat numbers without the -100 prefix,
+/// and Telegram's own message numbers), so books added earlier keep working.
 /// </summary>
 public sealed class TelegramMessageSource(TelegramAccountService account) : ITelegramMessageSource, ITelegramFileSource, ITelegramUploader
 {
-    private readonly Dictionary<long, InputPeer> _peers = [];
-    private readonly Dictionary<long, bool> _chatProtected = [];
-    private readonly Dictionary<long, ChatBase> _chatObjects = [];
+    private sealed record ChatEntry(long TdId, string Title, string Kind, bool CanPost, bool Protected, int PhotoFileId, long UnreadCount);
 
+    private readonly Dictionary<long, ChatEntry> _chats = [];
+    private readonly Dictionary<long, string> _userNames = [];
     private int _generation = -1;
-    private readonly Dictionary<long, bool> _hasAudio = [];
 
-    /// <summary>Chat data belongs to one account and one connection: drop it when either changes.</summary>
     private void SyncGeneration()
     {
         if (_generation == account.Generation) return;
         _generation = account.Generation;
-        _peers.Clear(); _chatProtected.Clear(); _chatObjects.Clear(); _hasAudio.Clear();
+        lock (_chats) { _chats.Clear(); _userNames.Clear(); }
     }
 
-    private static bool IsConnectionFailure(Exception ex)
-        => ex is not TL.RpcException
-        || ex.Message.Contains("AUTH_KEY", StringComparison.OrdinalIgnoreCase)
-        || ex.Message.Contains("CONNECTION", StringComparison.OrdinalIgnoreCase);
+    private async Task<TdClient> ClientAsync(CancellationToken token)
+    {
+        var client = await account.GetReadyClientAsync(token);
+        SyncGeneration();
+        return client;
+    }
+
+    /// <summary>Runs one request; a FLOOD_WAIT answer becomes the exception the scan understands.</summary>
+    private static async Task<JsonElement> CallAsync(TdClient client, Dictionary<string, object?> request, CancellationToken token)
+    {
+        try { return await client.SendAsync(request, token); }
+        catch (TdException ex) when (ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase) || ex.Code == 429)
+        {
+            var digits = new string(ex.Message.Where(char.IsDigit).ToArray());
+            throw new TelegramFloodWaitException(int.TryParse(digits, out var s) ? s : 30);
+        }
+    }
+
+    // ---- chats -------------------------------------------------------------------------------------------------
 
     public async Task<IReadOnlyList<TelegramChatInfo>> ListChatsAsync(CancellationToken cancellationToken = default)
+        => await ListChatListAsync("chatListMain", cancellationToken);
+
+    /// <summary>Chats you archived in Telegram.</summary>
+    public async Task<IReadOnlyList<TelegramChatInfo>> ListArchivedChatsAsync(CancellationToken cancellationToken = default)
+        => await ListChatListAsync("chatListArchive", cancellationToken);
+
+    private async Task<IReadOnlyList<TelegramChatInfo>> ListChatListAsync(string listType, CancellationToken token)
     {
-        var dialogs = await CallAsync(c => c.Messages_GetAllDialogs(), cancellationToken);
-        var client = await RequireClientAsync(cancellationToken);
+        var client = await ClientAsync(token);
+        var list = () => Td.Obj(listType);
+        // TDLib loads chats in pieces; keep asking until it says the list is complete.
+        for (var i = 0; i < 25; i++)
+        {
+            try { await client.SendAsync(Td.Request("loadChats", ("chat_list", list()), ("limit", 100)), token); }
+            catch (TdException ex) when (ex.Code == 404) { break; }
+        }
+        var ids = await client.SendAsync(Td.Request("getChats", ("chat_list", list()), ("limit", 2000)), token);
+        var chatIds = Td.Items(ids, "chat_ids").Select(e => e.ValueKind == JsonValueKind.String ? long.Parse(e.GetString()!) : e.GetInt64()).ToList();
+
+        var entries = new (long Legacy, ChatEntry Entry, bool Saved)?[chatIds.Count];
+        using var limiter = new SemaphoreSlim(8);
+        await Task.WhenAll(chatIds.Select(async (id, index) =>
+        {
+            await limiter.WaitAsync(token);
+            try { entries[index] = await BuildEntryAsync(client, id, token); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { DiagnosticLog.Write("telegram chat skipped: " + ex.Message); }
+            finally { limiter.Release(); }
+        }));
+
         var result = new List<TelegramChatInfo>();
-        var seen = new HashSet<long>();
-        // Same order as Telegram itself (most recent first), every chat on one list: groups, channels, people and bots.
-        foreach (var dialog in dialogs.dialogs)
+        TelegramChatInfo? saved = null;
+        foreach (var item in entries)
         {
-            var id = dialog.Peer.ID;
-            if (!seen.Add(id)) continue;
-            if (dialogs.chats.TryGetValue(id, out var chat))
-            {
-                if (!chat.IsActive) continue;
-                var kind = chat is Channel ch0 && ch0.flags.HasFlag(Channel.Flags.broadcast) ? "Channel" : "Group";
-                var canPost = chat switch
-                {
-                    Channel c => c.flags.HasFlag(Channel.Flags.creator) || c.admin_rights != null,
-                    Chat g => g.flags.HasFlag(Chat.Flags.creator) || g.admin_rights != null,
-                    _ => false
-                };
-                _peers[id] = chat.ToInputPeer();
-                _chatObjects[id] = chat;
-                _chatProtected[id] = (chat is Channel ch1 && ch1.flags.HasFlag(Channel.Flags.noforwards))
-                    || (chat is Chat ch2 && ch2.flags.HasFlag(Chat.Flags.noforwards));
-                result.Add(new TelegramChatInfo(id, chat.Title ?? $"Chat {id}", kind, HasAudio: true, CanPost: canPost));
-            }
-            else if (dialogs.users.TryGetValue(id, out var user) && !user.flags.HasFlag(User.Flags.deleted) && user.id != client.User?.id)
-            {
-                _peers[id] = user.ToInputPeer();
-                _chatProtected[id] = false;
-                var name = string.Join(' ', new[] { user.first_name, user.last_name }.Where(x => !string.IsNullOrWhiteSpace(x)));
-                if (name.Length == 0) name = user.username ?? $"User {id}";
-                result.Add(new TelegramChatInfo(id, name, user.flags.HasFlag(User.Flags.bot) ? "Bot" : "Chat", HasAudio: true, CanPost: true));
-            }
+            if (item is not { } e) continue;
+            lock (_chats) _chats[e.Legacy] = e.Entry;
+            var info = new TelegramChatInfo(e.Legacy, e.Entry.Title, e.Entry.Kind, HasAudio: true, CanPost: e.Entry.CanPost);
+            if (e.Saved) saved = info; else result.Add(info);
         }
-        if (client.User is { } me)
-        {
-            _peers[me.id] = new InputPeerSelf();
-            _chatProtected[me.id] = false;
-            result.Insert(0, new TelegramChatInfo(me.id, "Saved Messages", "Saved Messages", HasAudio: true, CanPost: true));
-        }
+        if (saved is not null && listType == "chatListMain") result.Insert(0, saved);
         return result;
+    }
+
+    private async Task<(long Legacy, ChatEntry Entry, bool Saved)?> BuildEntryAsync(TdClient client, long tdId, CancellationToken token)
+    {
+        var chat = await client.SendAsync(Td.Request("getChat", ("chat_id", tdId)), token);
+        var type = Td.Get(chat, "type");
+        var title = Td.Str(chat, "title");
+        string kind;
+        bool canPost;
+        var saved = false;
+        switch (Td.Type(type))
+        {
+            case "chatTypePrivate":
+                saved = Td.Long(type, "user_id") == account.MyUserId;
+                kind = saved ? "Saved Messages" : "Chat";
+                if (saved) title = "Saved Messages";
+                canPost = true;
+                break;
+            case "chatTypeSupergroup":
+            {
+                var channel = Td.Bool(type, "is_channel");
+                kind = channel ? "Channel" : "Group";
+                var group = await client.SendAsync(Td.Request("getSupergroup", ("supergroup_id", Td.Long(type, "supergroup_id"))), token);
+                canPost = CanSend(Td.Get(group, "status"), Td.Get(chat, "permissions"), channel);
+                break;
+            }
+            case "chatTypeBasicGroup":
+            {
+                kind = "Group";
+                var group = await client.SendAsync(Td.Request("getBasicGroup", ("basic_group_id", Td.Long(type, "basic_group_id"))), token);
+                canPost = CanSend(Td.Get(group, "status"), Td.Get(chat, "permissions"), false);
+                break;
+            }
+            default: return null; // secret chats are not supported
+        }
+        var entry = new ChatEntry(tdId, string.IsNullOrWhiteSpace(title) ? $"Chat {tdId}" : title, kind, canPost,
+            Td.Bool(chat, "has_protected_content"), Td.Int(Td.Get(Td.Get(chat, "photo"), "small"), "id"), Td.Long(chat, "unread_count"));
+        return (Td.ToCatalogueChatId(tdId), entry, saved);
+    }
+
+    /// <summary>Whether you can write in the chat: owner or admin, a member of a group that allows messages, or an unrestricted member.</summary>
+    private static bool CanSend(JsonElement status, JsonElement defaultPermissions, bool isChannel)
+    {
+        switch (Td.Type(status))
+        {
+            case "chatMemberStatusCreator": return true;
+            case "chatMemberStatusAdministrator": return true;
+            case "chatMemberStatusMember": return !isChannel && Td.Bool(defaultPermissions, "can_send_basic_messages");
+            case "chatMemberStatusRestricted":
+                return !isChannel && Td.Bool(status, "is_member") && Td.Bool(Td.Get(status, "permissions"), "can_send_basic_messages");
+            default: return false;
+        }
+    }
+
+    private async Task<ChatEntry> EntryAsync(long catalogueId, CancellationToken token)
+    {
+        lock (_chats) { if (_chats.TryGetValue(catalogueId, out var known)) return known; }
+        await ListChatsAsync(token);
+        lock (_chats) { if (_chats.TryGetValue(catalogueId, out var found)) return found; }
+        await ListArchivedChatsAsync(token);
+        lock (_chats) { if (_chats.TryGetValue(catalogueId, out var found)) return found; }
+        throw new InvalidOperationException("This chat is no longer available.");
+    }
+
+    // ---- reading messages -------------------------------------------------------------------------------------
+
+    private static long Id(JsonElement message) => Td.Long(message, "id");
+
+    private static async Task<List<JsonElement>> HistoryAsync(TdClient client, long tdChat, long fromTdId, int offset, int limit, CancellationToken token)
+    {
+        var answer = await CallAsync(client, Td.Request("getChatHistory", ("chat_id", tdChat), ("from_message_id", fromTdId),
+            ("offset", offset), ("limit", Math.Clamp(limit, 1, 100)), ("only_local", false)), token);
+        return Td.Items(answer, "messages").ToList();
+    }
+
+    /// <summary>Up to <paramref name="limit"/> messages newer than <paramref name="afterId"/>, oldest first.</summary>
+    private async Task<List<JsonElement>> ReadAfterAsync(TdClient client, ChatEntry chat, long afterId, int limit, CancellationToken token)
+    {
+        var floor = Td.ToTdMessageId(afterId);
+        var cursor = afterId > 0 ? floor : 1;
+        var seen = new HashSet<long>();
+        var result = new List<JsonElement>();
+        while (result.Count < limit)
+        {
+            var n = Math.Min(99, limit - result.Count);
+            var batch = await HistoryAsync(client, chat.TdId, cursor, -n, n + 1, token);
+            var fresh = batch.Where(m => Id(m) > floor && seen.Add(Id(m))).ToList();
+            if (fresh.Count == 0) break;
+            result.AddRange(fresh);
+            cursor = fresh.Max(Id);
+        }
+        return result.OrderBy(Id).Take(limit).ToList();
+    }
+
+    /// <summary>Up to <paramref name="limit"/> messages older than <paramref name="beforeId"/> (0 = from the newest), newest first.</summary>
+    private async Task<List<JsonElement>> ReadBeforeAsync(TdClient client, ChatEntry chat, long beforeId, long minId, int limit, CancellationToken token)
+    {
+        var from = beforeId > 0 ? Td.ToTdMessageId(beforeId) : 0;
+        var floor = Td.ToTdMessageId(minId);
+        var seen = new HashSet<long>();
+        var result = new List<JsonElement>();
+        var cursor = from;
+        while (result.Count < limit)
+        {
+            var batch = await HistoryAsync(client, chat.TdId, cursor, 0, limit - result.Count, token);
+            var fresh = batch.Where(m => (from == 0 || Id(m) < from) && Id(m) > floor && seen.Add(Id(m))).ToList();
+            var reachedFloor = minId > 0 && batch.Any(m => Id(m) <= floor);
+            if (fresh.Count == 0) break;
+            result.AddRange(fresh);
+            cursor = batch.Min(Id);
+            if (reachedFloor) break;
+        }
+        return result.OrderByDescending(Id).Take(limit).ToList();
+    }
+
+    public async Task<TelegramHistoryPage> ReadPageAsync(long chatId, long offsetId, long minId, int limit, CancellationToken cancellationToken = default)
+    {
+        var client = await ClientAsync(cancellationToken);
+        var chat = await EntryAsync(chatId, cancellationToken);
+        var messages = await ReadBeforeAsync(client, chat, offsetId, minId, limit, cancellationToken);
+        return ToHistoryPage(chatId, chat, messages);
+    }
+
+    public async Task<TelegramHistoryPage> ReadForwardAsync(long chatId, long afterId, int limit, CancellationToken cancellationToken = default)
+    {
+        var client = await ClientAsync(cancellationToken);
+        var chat = await EntryAsync(chatId, cancellationToken);
+        var messages = await ReadAfterAsync(client, chat, afterId, limit, cancellationToken);
+        return ToHistoryPage(chatId, chat, messages);
+    }
+
+    private static TelegramHistoryPage ToHistoryPage(long chatId, ChatEntry chat, List<JsonElement> messages)
+    {
+        var items = new List<TelegramMediaItem>();
+        long oldest = 0, newest = 0;
+        foreach (var m in messages)
+        {
+            var server = Td.ToServerMessageId(Id(m));
+            if (oldest == 0 || server < oldest) oldest = server;
+            if (server > newest) newest = server;
+            if (ToMediaItem(chatId, m, chat.Protected) is { } item) items.Add(item);
+        }
+        return new TelegramHistoryPage(items, oldest, newest, messages.Count);
     }
 
     /// <summary>Messages newer than <paramref name="afterId"/>, oldest first, as text and files.</summary>
     public async Task<TelegramMessagePage> ReadMessagesForwardAsync(long chatId, long afterId, int limit, CancellationToken cancellationToken = default)
     {
-        await RequireClientAsync(cancellationToken);
-        if (!_peers.ContainsKey(chatId)) await ListChatsAsync(cancellationToken);
-        if (!_peers.TryGetValue(chatId, out var peer))
-            throw new InvalidOperationException("This chat is no longer available.");
-        var chatProtected = _chatProtected.GetValueOrDefault(chatId);
-        var history = await CallAsync(c => c.Messages_GetHistory(peer, offset_id: (int)Math.Max(afterId, 1), add_offset: -limit, limit: limit), cancellationToken);
-        var messages = new List<TelegramChatMessage>();
+        var client = await ClientAsync(cancellationToken);
+        var chat = await EntryAsync(chatId, cancellationToken);
+        var messages = await ReadAfterAsync(client, chat, afterId, limit, cancellationToken);
+        return await ToMessagePageAsync(client, chatId, chat, messages, cancellationToken);
+    }
+
+    /// <summary>Messages older than <paramref name="beforeId"/> (0 = the newest), returned oldest first.</summary>
+    public async Task<TelegramMessagePage> ReadMessagesBackwardAsync(long chatId, long beforeId, int limit, CancellationToken cancellationToken = default)
+    {
+        var client = await ClientAsync(cancellationToken);
+        var chat = await EntryAsync(chatId, cancellationToken);
+        var messages = await ReadBeforeAsync(client, chat, beforeId, 0, limit, cancellationToken);
+        messages.Reverse();
+        return await ToMessagePageAsync(client, chatId, chat, messages, cancellationToken);
+    }
+
+    private async Task<TelegramMessagePage> ToMessagePageAsync(TdClient client, long chatId, ChatEntry chat, List<JsonElement> messages, CancellationToken token)
+    {
+        var result = new List<TelegramChatMessage>();
         long newest = 0;
-        var read = 0;
-        foreach (var message in history.Messages.OfType<Message>().OrderBy(m => m.id))
+        foreach (var m in messages)
         {
-            read++;
-            if (message.id > newest) newest = message.id;
-            var file = ToMediaItem(chatId, message, chatProtected);
-            var text = message.message ?? string.Empty;
-            if (file is null && text.Length == 0)
-                text = message.media switch
-                {
-                    MessageMediaPhoto => "Photo",
-                    MessageMediaDocument => "Voice message or other file",
-                    null => string.Empty,
-                    _ => "Attachment"
-                };
+            var server = Td.ToServerMessageId(Id(m));
+            if (server > newest) newest = server;
+            var file = ToMediaItem(chatId, m, chat.Protected);
+            var text = MessageText(m, file is not null);
             if (file is null && text.Length == 0) continue;
-            var sender = message.from_id is { } from ? (history.UserOrChat(from) switch
-            {
-                User u => string.Join(' ', new[] { u.first_name, u.last_name }.Where(x => !string.IsNullOrWhiteSpace(x))),
-                ChatBase c => c.Title,
-                _ => string.Empty
-            }) : string.Empty;
-            messages.Add(new TelegramChatMessage(message.id, new DateTimeOffset(message.Date, TimeSpan.Zero),
-                message.flags.HasFlag(Message.Flags.out_), sender, text, file));
+            var sender = chat.Kind is "Chat" or "Saved Messages" ? string.Empty : await SenderNameAsync(client, Td.Get(m, "sender_id"), token);
+            result.Add(new TelegramChatMessage(server, DateTimeOffset.FromUnixTimeSeconds(Td.Long(m, "date")),
+                Td.Bool(m, "is_outgoing"), sender, text, file));
         }
-        return new TelegramMessagePage(messages, newest, read);
+        return new TelegramMessagePage(result, newest, messages.Count);
+    }
+
+    private async Task<string> SenderNameAsync(TdClient client, JsonElement sender, CancellationToken token)
+    {
+        if (Td.Type(sender) == "messageSenderChat") return string.Empty; // a channel post: the chat title is already the header
+        var userId = Td.Long(sender, "user_id");
+        if (userId == 0) return string.Empty;
+        lock (_chats) { if (_userNames.TryGetValue(userId, out var cached)) return cached; }
+        try
+        {
+            var user = await client.SendAsync(Td.Request("getUser", ("user_id", userId)), token);
+            var name = string.Join(' ', new[] { Td.Str(user, "first_name"), Td.Str(user, "last_name") }.Where(x => x.Length > 0));
+            lock (_chats) _userNames[userId] = name;
+            return name;
+        }
+        catch (TdException) { return string.Empty; }
+    }
+
+    private static string MessageText(JsonElement message, bool hasFile)
+    {
+        var content = Td.Get(message, "content");
+        var type = Td.Type(content);
+        if (type == "messageText") return Td.Str(Td.Get(content, "text"), "text");
+        var caption = Td.Str(Td.Get(content, "caption"), "text");
+        if (caption.Length > 0 || hasFile) return caption;
+        return type switch
+        {
+            "messagePhoto" => "Photo",
+            "messageVoiceNote" => "Voice message",
+            "messageVideo" => "Video",
+            "messageSticker" => "Sticker",
+            "messageAnimation" => "GIF",
+            "messageDocument" or "messageAudio" => string.Empty,
+            _ => string.Empty
+        };
+    }
+
+    /// <summary>An audio or archive file in a message, as the catalogue stores it. Null for anything else (voice notes included).</summary>
+    private static TelegramMediaItem? ToMediaItem(long chatId, JsonElement message, bool chatProtected)
+    {
+        var content = Td.Get(message, "content");
+        var type = Td.Type(content);
+        JsonElement file, thumb = default;
+        string name, mime, audioTitle = string.Empty, performer = string.Empty;
+        var duration = 0;
+        if (type == "messageDocument")
+        {
+            var doc = Td.Get(content, "document");
+            file = Td.Get(doc, "document");
+            name = Td.Str(doc, "file_name");
+            mime = Td.Str(doc, "mime_type");
+            thumb = Td.Get(doc, "thumbnail");
+        }
+        else if (type == "messageAudio")
+        {
+            var audio = Td.Get(content, "audio");
+            file = Td.Get(audio, "audio");
+            name = Td.Str(audio, "file_name");
+            mime = Td.Str(audio, "mime_type");
+            audioTitle = Td.Str(audio, "title");
+            performer = Td.Str(audio, "performer");
+            duration = Td.Int(audio, "duration");
+            thumb = Td.Get(audio, "album_cover_thumbnail");
+        }
+        else return null;
+        if (!Td.Has(file, "id")) return null;
+        var size = Td.Long(file, "size");
+        if (size == 0) size = Td.Long(file, "expected_size");
+        var isProtected = chatProtected || (Td.Has(message, "can_be_saved") && !Td.Bool(message, "can_be_saved"));
+        return new TelegramMediaItem(
+            chatId, Td.ToServerMessageId(Id(message)), Td.Long(message, "media_album_id"),
+            DateTimeOffset.FromUnixTimeSeconds(Td.Long(message, "date")),
+            name, mime, size, duration, audioTitle, performer,
+            Td.Str(Td.Get(content, "caption"), "text"), isProtected, Td.Has(thumb, "file"));
     }
 
     public async Task SendTextAsync(long chatId, string text, CancellationToken cancellationToken = default)
     {
-        var client = await RequireClientAsync(cancellationToken);
-        if (!_peers.ContainsKey(chatId)) await ListChatsAsync(cancellationToken);
-        if (!_peers.TryGetValue(chatId, out var peer))
-            throw new InvalidOperationException("This chat is no longer available.");
         if (string.IsNullOrWhiteSpace(text)) return;
-        await client.SendMessageAsync(peer, text.Trim());
+        var client = await ClientAsync(cancellationToken);
+        var chat = await EntryAsync(chatId, cancellationToken);
+        await CallAsync(client, Td.Request("sendMessage", ("chat_id", chat.TdId),
+            ("input_message_content", Td.Obj("inputMessageText", ("text", Td.Obj("formattedText", ("text", text.Trim())))))), cancellationToken);
     }
+
+    // ---- search ------------------------------------------------------------------------------------------------
+
+    private async Task<List<JsonElement>> SearchAsync(TdClient client, string query, string filterType, int limit, CancellationToken token)
+    {
+        var answer = await CallAsync(client, Td.Request("searchMessages", ("query", query.Trim()), ("offset", string.Empty),
+            ("limit", Math.Clamp(limit, 1, 100)), ("filter", Td.Obj(filterType))), token);
+        return Td.Items(answer, "messages").ToList();
+    }
+
+    public async Task<IReadOnlyList<TelegramFileHit>> SearchFilesAsync(string query, int limit, CancellationToken cancellationToken = default)
+    {
+        var messages = await SearchMessagesAsync(query, limit, cancellationToken);
+        return messages.Where(h => h.Kind == TelegramSearchHitKind.Audio)
+            .Select(h => new TelegramFileHit(new TelegramMediaItem(h.ChatId, h.MessageId, 0, h.Date, h.Title, string.Empty, 0, 0, h.Title, string.Empty, h.Caption, h.IsProtected), h.ChatTitle))
+            .ToList();
+    }
+
+    /// <summary>Searches your chats for audio, archives and photos by name or caption.</summary>
+    public async Task<IReadOnlyList<TelegramSearchHit>> SearchMessagesAsync(string query, int limit, CancellationToken cancellationToken = default)
+    {
+        var client = await ClientAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(query)) return [];
+        await ListChatsAsync(cancellationToken);
+        var hits = new List<TelegramSearchHit>();
+        var seen = new HashSet<(long, long)>();
+        foreach (var filter in new[] { "searchMessagesFilterAudio", "searchMessagesFilterDocument", "searchMessagesFilterPhoto" })
+        {
+            foreach (var message in await SearchAsync(client, query, filter, limit, cancellationToken))
+            {
+                var legacy = Td.ToCatalogueChatId(Td.Long(message, "chat_id"));
+                ChatEntry? chat;
+                lock (_chats) _chats.TryGetValue(legacy, out chat);
+                if (chat is null || !seen.Add((legacy, Td.ToServerMessageId(Id(message))))) continue;
+                var isProtected = chat.Protected || (Td.Has(message, "can_be_saved") && !Td.Bool(message, "can_be_saved"));
+                if (isProtected) continue;
+                var caption = Td.Str(Td.Get(Td.Get(message, "content"), "caption"), "text");
+                var server = Td.ToServerMessageId(Id(message));
+                var date = DateTimeOffset.FromUnixTimeSeconds(Td.Long(message, "date"));
+                if (Td.Type(Td.Get(message, "content")) == "messagePhoto")
+                {
+                    hits.Add(new TelegramSearchHit(legacy, chat.Title, chat.Kind, server, date,
+                        IsAudiobookCoverCaption(caption) ? TelegramSearchHitKind.AudiobookCover : TelegramSearchHitKind.Picture,
+                        FirstCaptionLine(caption, "Photo"), caption));
+                    continue;
+                }
+                if (ToMediaItem(legacy, message, false) is not { } item || !(item.IsAudio || item.IsArchive)) continue;
+                hits.Add(new TelegramSearchHit(legacy, chat.Title, chat.Kind, item.MessageId, item.Date, TelegramSearchHitKind.Audio,
+                    string.IsNullOrWhiteSpace(item.AudioTitle) ? item.FileName : item.AudioTitle, item.Caption));
+            }
+        }
+        return hits.OrderByDescending(h => h.Date).Take(Math.Clamp(limit, 1, 100) * 3).ToList();
+    }
+
+    private static string FirstCaptionLine(string caption, string fallback)
+        => caption.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? fallback;
+
+    /// <summary>Recognises the cover-caption format VØRATH sends before an audiobook's audio tracks.</summary>
+    private static bool IsAudiobookCoverCaption(string caption)
+    {
+        var text = caption.TrimStart();
+        return text.StartsWith("📖", StringComparison.Ordinal)
+            || (caption.Contains("Author:", StringComparison.OrdinalIgnoreCase) && caption.Contains("Narrator:", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // ---- files -------------------------------------------------------------------------------------------------
+
+    private async Task<(JsonElement Message, ChatEntry Chat)> FindMessageAsync(TdClient client, TelegramMediaItem item, CancellationToken token)
+    {
+        ChatEntry chat;
+        try { chat = await EntryAsync(item.ChatId, token); }
+        catch (InvalidOperationException) { throw new TelegramDownloadException("You no longer have access to this Telegram channel or group."); }
+        try
+        {
+            var message = await client.SendAsync(Td.Request("getMessage", ("chat_id", chat.TdId), ("message_id", Td.ToTdMessageId(item.MessageId))), token);
+            return (message, chat);
+        }
+        catch (TdException) { throw new TelegramDownloadException("This file was removed from the Telegram channel or group."); }
+    }
+
+    public async Task DownloadAsync(TelegramMediaItem item, Stream destination, long resumeFrom, IProgress<long> bytesWritten, CancellationToken cancellationToken = default)
+    {
+        var client = await ClientAsync(cancellationToken);
+        var (message, chat) = await FindMessageAsync(client, item, cancellationToken);
+        if (chat.Protected || (Td.Has(message, "can_be_saved") && !Td.Bool(message, "can_be_saved")))
+            throw new TelegramDownloadException("Telegram marks this file as protected, so it cannot be saved.");
+        var content = Td.Get(message, "content");
+        var file = Td.Type(content) switch
+        {
+            "messageDocument" => Td.Get(Td.Get(Td.Get(content, "document"), "document"), "id"),
+            "messageAudio" => Td.Get(Td.Get(Td.Get(content, "audio"), "audio"), "id"),
+            _ => default
+        };
+        if (file.ValueKind == JsonValueKind.Undefined)
+            throw new TelegramDownloadException("This file was removed from the Telegram channel or group.");
+        var fileId = file.GetInt32();
+
+        string? local;
+        try
+        {
+            var progress = new ImmediateProgress(done => bytesWritten.Report(Math.Max(resumeFrom, done)));
+            local = await TelegramFiles.DownloadAsync(account, client, fileId, progress, cancellationToken);
+        }
+        catch (TdException ex) when (ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase))
+        {
+            var digits = new string(ex.Message.Where(char.IsDigit).ToArray());
+            throw new TelegramFloodWaitException(int.TryParse(digits, out var s) ? s : 30);
+        }
+        if (local is null || !File.Exists(local)) throw new TelegramDownloadException("Telegram could not provide this file. Please retry.");
+
+        // TDLib keeps its own copy; hand the bytes on from where the caller stopped, then free the space.
+        await using (var input = new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 256 * 1024, useAsync: true))
+        {
+            input.Seek(resumeFrom, SeekOrigin.Begin);
+            var buffer = new byte[256 * 1024];
+            var written = resumeFrom;
+            int read;
+            while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
+            {
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                written += read;
+                bytesWritten.Report(written);
+            }
+        }
+        try { await client.SendAsync(Td.Request("deleteFile", ("file_id", fileId)), CancellationToken.None); } catch (Exception) { }
+    }
+
+    private sealed class ImmediateProgress(Action<long> action) : IProgress<long>
+    {
+        public void Report(long value) => action(value);
+    }
+
+    public async Task<byte[]?> DownloadThumbnailAsync(TelegramMediaItem item, CancellationToken cancellationToken = default)
+    {
+        var client = await ClientAsync(cancellationToken);
+        var (message, _) = await FindMessageAsync(client, item, cancellationToken);
+        var content = Td.Get(message, "content");
+        var thumb = Td.Type(content) switch
+        {
+            "messageAudio" => Td.Get(Td.Get(content, "audio"), "album_cover_thumbnail"),
+            "messageDocument" => Td.Get(Td.Get(content, "document"), "thumbnail"),
+            _ => default
+        };
+        var fileId = Td.Int(Td.Get(thumb, "file"), "id");
+        if (fileId == 0) return null;
+        var path = await TelegramFiles.DownloadAsync(account, client, fileId, null, cancellationToken);
+        return path is not null && File.Exists(path) ? await File.ReadAllBytesAsync(path, cancellationToken) : null;
+    }
+
+    public async Task<byte[]?> DownloadChatPhotoAsync(long chatId, CancellationToken cancellationToken = default)
+    {
+        var client = await ClientAsync(cancellationToken);
+        var chat = await EntryAsync(chatId, cancellationToken);
+        if (chat.PhotoFileId == 0) return null;
+        var path = await TelegramFiles.DownloadAsync(account, client, chat.PhotoFileId, null, cancellationToken);
+        return path is not null && File.Exists(path) ? await File.ReadAllBytesAsync(path, cancellationToken) : null;
+    }
+
+    // ---- upload ------------------------------------------------------------------------------------------------
 
     public async Task UploadAsync(long chatId, TelegramUploadRequest request, IProgress<string> status, CancellationToken cancellationToken = default)
     {
-        var client = await RequireClientAsync(cancellationToken);
-        if (!_peers.ContainsKey(chatId)) await ListChatsAsync(cancellationToken);
-        if (!_peers.TryGetValue(chatId, out var peer))
-            throw new TelegramDownloadException("You no longer have access to this Telegram channel or group.");
+        var client = await ClientAsync(cancellationToken);
+        ChatEntry chat;
+        try { chat = await EntryAsync(chatId, cancellationToken); }
+        catch (InvalidOperationException) { throw new TelegramDownloadException("You no longer have access to this Telegram channel or group."); }
 
-        // 1. Details (with the cover when there is one) and the "about" text as a quoted block.
-        status.Report("Sending details…");
-        var caption = TelegramUploadCaption.Build(request);
-        MessageEntity[]? entities = caption.QuoteLength > 0
-            ? [new MessageEntityBlockquote { offset = caption.QuoteOffset, length = caption.QuoteLength, flags = MessageEntityBlockquote.Flags.collapsed }]
-            : null;
-        if (!string.IsNullOrWhiteSpace(request.CoverPath) && AudioPath.Exists(request.CoverPath))
+        var temp = Path.Combine(Path.GetTempPath(), "vorath-upload-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
         {
-            await using var cover = AudioPath.OpenRead(request.CoverPath);
-            var coverFile = await client.UploadFileAsync(cover, "cover.jpg").WaitAsync(cancellationToken);
-            await client.SendMessageAsync(peer, caption.Text, new InputMediaUploadedPhoto { file = coverFile }, entities: entities);
-        }
-        else
-        {
-            await client.SendMessageAsync(peer, caption.Text, entities: entities);
-        }
+            // 1. Details (with the cover when there is one) and the "about" text as a quoted block.
+            status.Report("Sending details…");
+            var caption = TelegramUploadCaption.Build(request);
+            var entities = caption.QuoteLength > 0
+                ? new object[] { Td.Obj("textEntity", ("offset", caption.QuoteOffset), ("length", caption.QuoteLength), ("type", Td.Obj("textEntityTypeExpandableBlockQuote"))) }
+                : Array.Empty<object>();
+            var formatted = Td.Obj("formattedText", ("text", caption.Text), ("entities", entities));
+            if (!string.IsNullOrWhiteSpace(request.CoverPath) && AudioPath.Exists(request.CoverPath))
+            {
+                var coverPath = Path.Combine(temp, "cover.jpg");
+                await CopyOutAsync(request.CoverPath, coverPath, cancellationToken);
+                await SendAndWaitAsync(client, chat, Td.Obj("inputMessagePhoto", ("photo", Td.Obj("inputFileLocal", ("path", coverPath))),
+                    ("caption", formatted)), null, cancellationToken);
+            }
+            else
+            {
+                await SendAndWaitAsync(client, chat, Td.Obj("inputMessageText", ("text", formatted)), null, cancellationToken);
+            }
 
-        // 2. The audio, one message per file, in order.
-        var total = request.AudioPaths.Count;
-        for (var i = 0; i < total; i++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var path = request.AudioPaths[i];
-            var fallback = total == 1 ? SafeName(request.Title) + ".m4b" : $"{SafeName(request.Title)} {i + 1:000}.mp3";
-            var name = AudioPath.FileName(path, fallback);
-            await using var input = AudioPath.OpenRead(path);
-            var length = input.CanSeek ? input.Length : 0;
-            var label = total == 1 ? "Uploading" : $"Uploading {i + 1} of {total}";
-            var file = await client.UploadFileAsync(input, name,
-                (transmitted, size) => status.Report(size > 0 ? (transmitted >= size ? $"{label}: finishing…" : $"{label}: {transmitted * 100 / size}%") : label)).WaitAsync(cancellationToken);
-            var mime = MimeFor(name);
-            await client.SendMediaAsync(peer, string.Empty, file, mime);
+            // 2. The audio, one message per file, in order.
+            var total = request.AudioPaths.Count;
+            for (var i = 0; i < total; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var path = request.AudioPaths[i];
+                var fallback = total == 1 ? SafeName(request.Title) + ".m4b" : $"{SafeName(request.Title)} {i + 1:000}.mp3";
+                var name = AudioPath.FileName(path, fallback);
+                var local = Path.Combine(temp, $"{i + 1:000}-" + SafeFile(name));
+                var label = total == 1 ? "Uploading" : $"Uploading {i + 1} of {total}";
+                status.Report(label + "…");
+                await CopyOutAsync(path, local, cancellationToken);
+                var content = Td.Obj("inputMessageDocument", ("document", Td.Obj("inputFileLocal", ("path", local))));
+                await SendAndWaitAsync(client, chat, content,
+                    new ImmediateProgress(sent => status.Report(sent > 0 ? $"{label}: {sent / (1024 * 1024)} MB sent" : label)), cancellationToken);
+                try { File.Delete(local); } catch (IOException) { }
+            }
+            status.Report("Sent to Telegram.");
         }
-        status.Report("Sent to Telegram.");
+        finally { try { Directory.Delete(temp, true); } catch (Exception) { } }
+    }
+
+    private static async Task CopyOutAsync(string source, string target, CancellationToken token)
+    {
+        await using var input = AudioPath.OpenRead(source);
+        await using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, 256 * 1024, useAsync: true);
+        await input.CopyToAsync(output, 256 * 1024, token);
+    }
+
+    /// <summary>Sends one message and waits until Telegram has accepted it (TDLib reports that with an update).</summary>
+    private async Task SendAndWaitAsync(TdClient client, ChatEntry chat, Dictionary<string, object?> content, IProgress<long>? progress, CancellationToken token)
+    {
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // An answer can arrive before we know the pending message's id, so every outcome is remembered by id.
+        var outcomes = new System.Collections.Concurrent.ConcurrentDictionary<long, string?>();
+        long pendingId = 0;
+        var fileId = 0;
+        string? failure = null;
+        void Check()
+        {
+            var id = Interlocked.Read(ref pendingId);
+            if (id == 0 || !outcomes.TryGetValue(id, out var error)) return;
+            failure = error;
+            done.TrySetResult(error is null);
+        }
+        void OnUpdate(JsonElement update)
+        {
+            switch (Td.Type(update))
+            {
+                case "updateMessageSendSucceeded":
+                    outcomes[Td.Long(update, "old_message_id")] = null;
+                    Check();
+                    break;
+                case "updateMessageSendFailed":
+                    outcomes[Td.Long(update, "old_message_id")] = Td.Str(update, "error_message") is { Length: > 0 } text ? text : "UNKNOWN";
+                    Check();
+                    break;
+                case "updateFile":
+                    var file = Td.Get(update, "file");
+                    var watched = Volatile.Read(ref fileId);
+                    if (watched != 0 && Td.Int(file, "id") == watched) progress?.Report(Td.Long(Td.Get(file, "remote"), "uploaded_size"));
+                    break;
+            }
+        }
+        account.RawUpdate += OnUpdate;
+        try
+        {
+            var sent = await CallAsync(client, Td.Request("sendMessage", ("chat_id", chat.TdId), ("input_message_content", content)), token);
+            Volatile.Write(ref fileId, Td.Int(Td.Get(Td.Get(Td.Get(sent, "content"), "document"), "document"), "id"));
+            Interlocked.Exchange(ref pendingId, Id(sent));
+            Check();
+            using var registration = token.Register(() => done.TrySetCanceled(token));
+            if (!await done.Task) throw new TelegramDownloadException("Telegram did not accept the upload: " + TelegramErrorMessages.Describe(failure));
+        }
+        finally { account.RawUpdate -= OnUpdate; }
     }
 
     private static string SafeName(string title)
@@ -172,333 +623,9 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         return clean.Length == 0 ? "Audiobook" : clean;
     }
 
-    private static string MimeFor(string name) => Path.GetExtension(name).ToLowerInvariant() switch
+    private static string SafeFile(string name)
     {
-        ".m4b" or ".m4a" => "audio/mp4",
-        ".aac" => "audio/aac",
-        ".flac" => "audio/flac",
-        ".ogg" or ".opus" => "audio/ogg",
-        ".wav" => "audio/wav",
-        _ => "audio/mpeg"
-    };
-
-    public async Task<byte[]?> DownloadChatPhotoAsync(long chatId, CancellationToken cancellationToken = default)
-    {
-        if (!_chatObjects.TryGetValue(chatId, out var chat)) return null;
-        var client = await RequireClientAsync(cancellationToken);
-        using var stream = new MemoryStream();
-        await client.DownloadProfilePhotoAsync(chat, stream).WaitAsync(cancellationToken);
-        return stream.Length > 0 ? stream.ToArray() : null;
-    }
-
-    public Task<TelegramHistoryPage> ReadPageAsync(long chatId, long offsetId, long minId, int limit, CancellationToken cancellationToken = default)
-        => ReadHistoryAsync(chatId, offsetId, 0, minId, limit, cancellationToken);
-
-    /// <summary>One page of messages newer than <paramref name="afterId"/> (oldest page first), for reading a chat in upload order.</summary>
-    public Task<TelegramHistoryPage> ReadForwardAsync(long chatId, long afterId, int limit, CancellationToken cancellationToken = default)
-        => ReadHistoryAsync(chatId, Math.Max(afterId, 1), -limit, 0, limit, cancellationToken);
-
-    private async Task<TelegramHistoryPage> ReadHistoryAsync(long chatId, long offsetId, int addOffset, long minId, int limit, CancellationToken cancellationToken)
-    {
-        await RequireClientAsync(cancellationToken);
-        if (!_peers.ContainsKey(chatId)) await ListChatsAsync(cancellationToken);
-        if (!_peers.TryGetValue(chatId, out var peer))
-            throw new InvalidOperationException("This chat is no longer available.");
-        var chatProtected = _chatProtected.GetValueOrDefault(chatId);
-
-        var history = await CallAsync(c => c.Messages_GetHistory(peer, offset_id: (int)offsetId, add_offset: addOffset, limit: limit, min_id: (int)minId), cancellationToken);
-        var items = new List<TelegramMediaItem>();
-        long oldest = 0, newest = 0;
-        var read = 0;
-        foreach (var message in history.Messages.OfType<Message>())
-        {
-            read++;
-            if (oldest == 0 || message.id < oldest) oldest = message.id;
-            if (message.id > newest) newest = message.id;
-            if (ToMediaItem(chatId, message, chatProtected) is { } item) items.Add(item);
-        }
-        return new TelegramHistoryPage(items, oldest, newest, read);
-    }
-
-    private static TelegramMediaItem? ToMediaItem(long chatId, Message message, bool chatProtected)
-    {
-        if (message.media is not MessageMediaDocument { document: Document document }) return null;
-        var attributes = document.attributes ?? [];
-        var audio = attributes.OfType<DocumentAttributeAudio>().FirstOrDefault();
-        if (audio is { flags: var f } && f.HasFlag(DocumentAttributeAudio.Flags.voice)) return null; // voice notes
-        var name = attributes.OfType<DocumentAttributeFilename>().FirstOrDefault()?.file_name ?? string.Empty;
-        var isProtected = chatProtected || message.flags.HasFlag(Message.Flags.noforwards);
-        return new TelegramMediaItem(
-            chatId, message.id, message.grouped_id, new DateTimeOffset(message.Date, TimeSpan.Zero),
-            name, document.mime_type ?? string.Empty, document.size,
-            audio is null ? 0 : (int)audio.duration,
-            audio?.title ?? string.Empty, audio?.performer ?? string.Empty,
-            message.message ?? string.Empty, isProtected,
-            document.thumbs?.OfType<PhotoSize>().Any() == true);
-    }
-
-    /// <summary>Finds audio and archive files by name or caption across all chats.</summary>
-    public async Task<IReadOnlyList<TelegramFileHit>> SearchFilesAsync(string query, int limit, CancellationToken cancellationToken = default)
-    {
-        var messages = await SearchMessagesAsync(query, limit, cancellationToken);
-        var files = new List<TelegramFileHit>();
-        foreach (var hit in messages.Where(h => h.Kind == TelegramSearchHitKind.Audio))
-        {
-            // The legacy file search contract is retained for callers that need a TelegramMediaItem.
-            if (_peers.TryGetValue(hit.ChatId, out var peer))
-            {
-                var result = await CallAsync(c => c.GetMessages(peer, new InputMessageID { id = (int)hit.MessageId }), cancellationToken);
-                var message = result.Messages.OfType<Message>().FirstOrDefault();
-                if (message is not null && ToMediaItem(hit.ChatId, message, false) is { } item)
-                    files.Add(new TelegramFileHit(item, hit.ChatTitle));
-            }
-        }
-        return files;
-    }
-
-    /// <summary>Searches accessible chats for audio/document metadata and photo captions.</summary>
-    public async Task<IReadOnlyList<TelegramSearchHit>> SearchMessagesAsync(string query, int limit, CancellationToken cancellationToken = default)
-    {
-        await RequireClientAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(query)) return [];
-
-        // Refresh peer/protection data for the current account. Search is deliberately not limited
-        // to chats selected for audiobook import.
-        var chats = await ListChatsAsync(cancellationToken);
-        var chatKinds = chats.ToDictionary(c => c.Id, c => c.Kind);
-        var filters = new MessagesFilter[]
-        {
-            new InputMessagesFilterMusic(),
-            new InputMessagesFilterDocument(),
-            new InputMessagesFilterPhotos()
-        };
-        var hits = new List<TelegramSearchHit>();
-        var seen = new HashSet<(long ChatId, long MessageId)>();
-
-        foreach (var filter in filters)
-        {
-            var result = await CallAsync(c => c.Messages_SearchGlobal(query.Trim(), filter, limit: Math.Clamp(limit, 1, 100)), cancellationToken);
-            foreach (var message in result.Messages.OfType<Message>())
-            {
-                var chatId = message.peer_id?.ID ?? 0;
-                // Global search can return public results that are not part of this account's
-                // dialog list. This feature intentionally covers the account's accessible chats only.
-                if (chatId == 0 || !chatKinds.ContainsKey(chatId)
-                    || result.UserOrChat(message.peer_id) is not ChatBase chat) continue;
-                if (!seen.Add((chatId, message.id))) continue;
-
-                var isProtected = _chatProtected.GetValueOrDefault(chatId)
-                    || message.flags.HasFlag(Message.Flags.noforwards);
-                if (isProtected) continue;
-
-                var chatTitle = chat.Title ?? $"Chat {chatId}";
-                var chatKind = chatKinds.GetValueOrDefault(chatId, chat is Channel channel
-                    ? (channel.flags.HasFlag(Channel.Flags.broadcast) ? "Channel" : "Group")
-                    : "Group");
-                var caption = message.message ?? string.Empty;
-
-                if (message.media is MessageMediaPhoto)
-                {
-                    hits.Add(new TelegramSearchHit(chatId, chatTitle, chatKind, message.id,
-                        new DateTimeOffset(message.Date, TimeSpan.Zero),
-                        IsAudiobookCoverCaption(caption) ? TelegramSearchHitKind.AudiobookCover : TelegramSearchHitKind.Picture,
-                        FirstCaptionLine(caption, "Photo"), caption));
-                    continue;
-                }
-
-                if (ToMediaItem(chatId, message, isProtected) is not { } item) continue;
-                if (item.IsAudio || item.IsArchive)
-                {
-                    hits.Add(new TelegramSearchHit(chatId, chatTitle, chatKind, item.MessageId, item.Date,
-                        TelegramSearchHitKind.Audio,
-                        string.IsNullOrWhiteSpace(item.AudioTitle) ? item.FileName : item.AudioTitle,
-                        item.Caption));
-                }
-                else if (IsImageDocument(item))
-                {
-                    hits.Add(new TelegramSearchHit(chatId, chatTitle, chatKind, item.MessageId, item.Date,
-                        IsAudiobookCoverCaption(caption) ? TelegramSearchHitKind.AudiobookCover : TelegramSearchHitKind.Picture,
-                        FirstCaptionLine(caption, string.IsNullOrWhiteSpace(item.FileName) ? "Picture" : item.FileName),
-                        caption));
-                }
-            }
-        }
-
-        return hits.OrderByDescending(hit => hit.Date).Take(Math.Clamp(limit, 1, 100) * 3).ToList();
-    }
-
-    private static bool IsImageDocument(TelegramMediaItem item)
-        => item.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
-           || new[] { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp" }
-               .Contains(Path.GetExtension(item.FileName), StringComparer.OrdinalIgnoreCase);
-
-    private static string FirstCaptionLine(string caption, string fallback)
-        => caption.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0) ?? fallback;
-
-    /// <summary>Recognises the cover-caption format VØRATH sends before an audiobook's audio tracks.</summary>
-    private static bool IsAudiobookCoverCaption(string caption)
-    {
-        var text = caption.TrimStart();
-        return text.StartsWith("📖", StringComparison.Ordinal)
-            || (caption.Contains("Author:", StringComparison.OrdinalIgnoreCase)
-                && caption.Contains("Narrator:", StringComparison.OrdinalIgnoreCase));
-    }
-
-    public async Task DownloadAsync(TelegramMediaItem item, Stream destination, long resumeFrom, IProgress<long> bytesWritten, CancellationToken cancellationToken = default)
-    {
-        var document = await FindDocumentAsync(item, cancellationToken);
-        var client = await RequireClientAsync(cancellationToken);
-        try
-        {
-            if (!await TryChunkedAsync(client, document, destination, resumeFrom, bytesWritten, cancellationToken))
-            {
-                // The file lives on a CDN or the fast path failed: use the library's own downloader from the start.
-                destination.SetLength(0);
-                destination.Seek(0, SeekOrigin.Begin);
-                await client.DownloadFileAsync(document, destination, progress: (transmitted, total) => bytesWritten.Report(transmitted))
-                    .WaitAsync(cancellationToken);
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException && ex is not TelegramDownloadException
-            && ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase))
-        {
-            var digits = new string(ex.Message.Where(char.IsDigit).ToArray());
-            throw new TelegramFloodWaitException(int.TryParse(digits, out var s) ? s : 60);
-        }
-    }
-
-    private const int Parallel = 4;
-
-    /// <summary>
-    /// Fetches the file in 512 KB pieces, several requests in flight at once (WTelegram's own downloader asks
-    /// for one piece at a time, which is slow), writing them in order. Returns false to fall back.
-    /// </summary>
-    private async Task<bool> TryChunkedAsync(WTelegram.Client client, Document document, Stream destination, long resumeFrom,
-        IProgress<long> bytesWritten, CancellationToken token)
-    {
-        const int chunk = ITelegramFileSource.ChunkSize;
-        var size = document.size;
-        if (size <= 0) return false;
-        WTelegram.Client media;
-        try { media = await client.GetClientForDC(document.dc_id, true); }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            DiagnosticLog.Write("telegram fast path: no media connection: " + ex.GetType().Name);
-            return false;
-        }
-        var location = document.ToFileLocation();
-        var pending = new Queue<(long Offset, Task<byte[]?> Task)>();
-        long nextRequest = resumeFrom, written = resumeFrom;
-        try
-        {
-            while (written < size)
-            {
-                token.ThrowIfCancellationRequested();
-                while (pending.Count < Parallel && nextRequest < size)
-                {
-                    var offset = nextRequest;
-                    pending.Enqueue((offset, FetchChunkAsync(media, location, offset, chunk, token)));
-                    nextRequest += chunk;
-                }
-                var (at, task) = pending.Dequeue();
-                var data = await task.WaitAsync(token);
-                if (data is null) return false; // CDN redirect
-                var expected = (int)Math.Min(chunk, size - at);
-                if (data.Length < expected) throw new TelegramDownloadException("The download ended early. Please retry.");
-                await destination.WriteAsync(data.AsMemory(0, expected), token);
-                written += expected;
-                bytesWritten.Report(written);
-            }
-            return true;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException && ex is not TelegramDownloadException
-            && !ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase) && written == resumeFrom)
-        {
-            // Nothing arrived through the fast path: let the library try.
-            DiagnosticLog.Write("telegram fast path failed: " + ex.GetType().Name + ": " + ex.Message);
-            return false;
-        }
-        finally
-        {
-            // Pieces still in flight after a pause: let them end quietly.
-            foreach (var entry in pending) _ = entry.Task.ContinueWith(t => { _ = t.Exception; }, TaskScheduler.Default);
-        }
-    }
-
-    private static async Task<byte[]?> FetchChunkAsync(WTelegram.Client media, InputFileLocationBase location, long offset, int limit, CancellationToken token)
-    {
-        for (var attempt = 0; ; attempt++)
-        {
-            token.ThrowIfCancellationRequested();
-            try
-            {
-                var result = await media.Upload_GetFile(location, offset, limit);
-                return result is Upload_File file ? file.bytes : null;
-            }
-            catch (Exception ex) when (attempt < 3 && ex is not OperationCanceledException
-                && !ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase))
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(400 * (attempt + 1)), token);
-            }
-        }
-    }
-
-    private async Task<Document> FindDocumentAsync(TelegramMediaItem item, CancellationToken cancellationToken)
-    {
-        await RequireClientAsync(cancellationToken);
-        if (!_peers.ContainsKey(item.ChatId)) await ListChatsAsync(cancellationToken);
-        if (!_peers.TryGetValue(item.ChatId, out var peer))
-            throw new TelegramDownloadException("You no longer have access to this Telegram channel or group.");
-
-        var fetched = await CallAsync(c => c.GetMessages(peer, new InputMessageID { id = (int)item.MessageId }), cancellationToken);
-        var message = fetched.Messages.OfType<Message>().FirstOrDefault();
-        if (message?.media is not MessageMediaDocument { document: Document document })
-            throw new TelegramDownloadException("This file was removed from the Telegram channel or group.");
-        if (_chatProtected.GetValueOrDefault(item.ChatId) || message.flags.HasFlag(Message.Flags.noforwards))
-            throw new TelegramDownloadException("Telegram marks this file as protected, so it cannot be saved.");
-        return document;
-    }
-
-    public async Task<byte[]?> DownloadThumbnailAsync(TelegramMediaItem item, CancellationToken cancellationToken = default)
-    {
-        var document = await FindDocumentAsync(item, cancellationToken);
-        var thumb = document.thumbs?.OfType<PhotoSize>().OrderByDescending(t => t.w).FirstOrDefault();
-        if (thumb is null) return null;
-        var client = await RequireClientAsync(cancellationToken);
-        using var stream = new MemoryStream();
-        await client.DownloadFileAsync(document, stream, thumb).WaitAsync(cancellationToken);
-        return stream.Length > 0 ? stream.ToArray() : null;
-    }
-
-    private async Task<WTelegram.Client> RequireClientAsync(CancellationToken cancellationToken)
-    {
-        var client = await account.GetConnectedClientAsync(cancellationToken)
-            ?? throw new InvalidOperationException("Could not reach Telegram. Check your connection and try again.");
-        SyncGeneration();
-        return client;
-    }
-
-    /// <summary>
-    /// Runs one request. A dropped connection is rebuilt from the saved session and the request retried once;
-    /// FLOOD_WAIT becomes the exception the scan understands.
-    /// </summary>
-    private async Task<T> CallAsync<T>(Func<WTelegram.Client, Task<T>> request, CancellationToken cancellationToken)
-    {
-        for (var attempt = 0; ; attempt++)
-        {
-            var client = await RequireClientAsync(cancellationToken);
-            try { return await request(client); }
-            catch (Exception ex) when (ex is not OperationCanceledException && ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase))
-            {
-                var digits = new string(ex.Message.Where(char.IsDigit).ToArray());
-                throw new TelegramFloodWaitException(int.TryParse(digits, out var s) ? s : 60);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException && attempt == 0 && IsConnectionFailure(ex))
-            {
-                DiagnosticLog.Write("telegram request failed, reconnecting: " + ex.GetType().Name + ": " + ex.Message);
-                await account.ResetConnectionAsync(cancellationToken);
-            }
-        }
+        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        return name.Length > 120 ? name[^120..] : name;
     }
 }
