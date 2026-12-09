@@ -2475,11 +2475,23 @@ public partial class MainView : UserControl
                     // cannot always be bookmarked one by one. That is fine.
                     DiagnosticLog.Write("file bookmark not taken: " + ex.Message);
                 }
-                // Do not turn an arbitrary content:// path into a stored reference. It may work
-                // only for this picker session and fail after Android revokes the transient grant.
-                // A missing persistable bookmark deliberately falls back to LocalAudioImportService,
-                // which copies the stream into app-managed storage.
-                DiagnosticLog.Write("import " + files[i].Name + " reference=" + (reference is null ? "none (copy to managed storage)" : "persisted"));
+                // Metadata-only import must never fall back to copying the audiobook into app storage.
+                // When a per-file bookmark is unavailable (for example, a child of a bookmarked
+                // folder), use the provider's content:// URI. The folder permission remains the
+                // durable grant for files selected from that folder.
+                if (reference is null && files[i].Path is { IsAbsoluteUri: true } itemUri
+                    && string.Equals(itemUri.Scheme, "content", StringComparison.OrdinalIgnoreCase))
+                    reference = itemUri.ToString();
+
+                if (reference is null)
+                {
+                    DiagnosticLog.Write("metadata-only import skipped: no durable content reference for " + files[i].Name);
+                    failed++;
+                    _viewModel.ReportAudioStatus($"Cannot import metadata for {files[i].Name}: Android did not provide a persistent file reference. Re-select the file or its parent folder.");
+                    continue;
+                }
+
+                DiagnosticLog.Write("metadata-only import " + files[i].Name + " reference=" + reference);
                 await using var stream = await files[i].OpenReadAsync();
                 switch (await _viewModel.ImportAudiobookAsync(files[i].Name, stream, default, reference))
                 {
