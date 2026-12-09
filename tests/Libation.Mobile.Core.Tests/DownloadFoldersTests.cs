@@ -75,9 +75,9 @@ public sealed class DownloadFoldersTests
     }
 
     [Theory]
-    [InlineData(AudiobookSource.Audible, "Moby Dick [provider:B].m4b")]
-    [InlineData(AudiobookSource.Telegram, "tg_Moby Dick [telegram:1].m4b")]
-    [InlineData(AudiobookSource.Torrent, "tr_Moby Dick [torrent:01].m4b")]
+    [InlineData(AudiobookSource.Audible, "Moby Dick [provider_B].m4b")]
+    [InlineData(AudiobookSource.Telegram, "tg_Moby Dick [telegram_1].m4b")]
+    [InlineData(AudiobookSource.Torrent, "tr_Moby Dick [torrent_01].m4b")]
     public void FlatSingleFile_PrefixesFileNameOnlyBecauseThereIsNoBookFolder(AudiobookSource source, string expected)
     {
         var book = CreateBook(source);
@@ -86,9 +86,9 @@ public sealed class DownloadFoldersTests
     }
 
     [Theory]
-    [InlineData(AudiobookSource.Audible, "Moby Dick [provider:B].m4b")]
-    [InlineData(AudiobookSource.Telegram, "Moby Dick [telegram:1].m4b")]
-    [InlineData(AudiobookSource.Torrent, "Moby Dick [torrent:01].m4b")]
+    [InlineData(AudiobookSource.Audible, "Moby Dick [provider_B].m4b")]
+    [InlineData(AudiobookSource.Telegram, "Moby Dick [telegram_1].m4b")]
+    [InlineData(AudiobookSource.Torrent, "Moby Dick [torrent_01].m4b")]
     public void OrganizedSingleFile_LeavesFileNameUnchanged(AudiobookSource source, string expected)
     {
         var book = CreateBook(source);
