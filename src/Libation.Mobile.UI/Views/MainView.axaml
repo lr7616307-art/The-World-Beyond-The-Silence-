@@ -426,27 +426,20 @@
           </StackPanel>
 
           <StackPanel IsVisible="{Binding IsLibraryRootVisible}" Spacing="6">
-            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="0">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
               <TextBlock Grid.Column="0" Text="LIBRARY" FontSize="26" FontWeight="Bold" LetterSpacing="2" VerticalAlignment="Center"/>
               <Button Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
-                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                      ToolTip.Tip="Sync" Click="SyncLibraryClicked" IsEnabled="{Binding CanSyncActiveSource}">
-                <Path Width="20" Height="20" Stretch="Uniform"
-                      Data="M 3,12 A 9,9 0,0,1 18.5,5.5 M 19,2 L 19,6.5 L 14.5,6.5 M 21,12 A 9,9 0,0,1 5.5,18.5 M 5,22 L 5,17.5 L 9.5,17.5"
-                      Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
-              </Button>
-              <Button Grid.Column="2" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                       ToolTip.Tip="Search this tab" Click="ToggleLibrarySearchClicked">
                 <Path Width="20" Height="20" Stretch="Uniform" Data="M 18,10 A 8,8 0,1,1 2,10 A 8,8 0,1,1 18,10 M 15.7,15.7 L 22,22"
                       Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round"/>
               </Button>
-              <Button Grid.Column="3" Background="#2A2140" BorderBrush="#8E78B8" BorderThickness="1" Padding="0" Width="42" Height="42" MinWidth="42" MinHeight="42"
-                      CornerRadius="21" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                      ToolTip.Tip="Add or browse sources" Click="OpenLibraryMenuClicked">
+              <Button Grid.Column="2" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                      ToolTip.Tip="Sync" Click="SyncLibraryClicked" IsEnabled="{Binding CanSyncActiveSource}">
                 <Path Width="20" Height="20" Stretch="Uniform"
-                      Data="M 12,4 L 12,20 M 4,12 L 20,12"
-                      Stroke="#D8C7FF" StrokeThickness="2.4" StrokeLineCap="Round"/>
+                      Data="M 3,12 A 9,9 0,0,1 18.5,5.5 M 19,2 L 19,6.5 L 14.5,6.5 M 21,12 A 9,9 0,0,1 5.5,18.5 M 5,22 L 5,17.5 L 9.5,17.5"
+                      Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Button>
             </Grid>
             <Grid ColumnDefinitions="*,*,*" Margin="0,-2,0,0">
@@ -1249,7 +1242,7 @@
               Width="56" Height="56" MinWidth="56" MinHeight="56"
               HorizontalAlignment="Right" VerticalAlignment="Bottom"
               Margin="0,0,18,12" Padding="0"
-              Background="#8B5CF6" BorderThickness="0" CornerRadius="28"
+              Background="#2A2140" BorderBrush="#8E78B8" BorderThickness="1" CornerRadius="28"
               HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
               ZIndex="10" ToolTip.Tip="Import audiobook">
         <Button.Flyout>
@@ -1261,6 +1254,17 @@
         <TextBlock Text="＋" FontSize="30" FontWeight="Light"
                    HorizontalAlignment="Center" VerticalAlignment="Center"
                    TextAlignment="Center"/>
+      </Button>
+      <Button x:Name="LibraryFab" IsVisible="{Binding IsLibraryFabVisible}"
+              Width="56" Height="56" MinWidth="56" MinHeight="56"
+              HorizontalAlignment="Right" VerticalAlignment="Bottom"
+              Margin="0,0,18,12" Padding="0"
+              Background="#2A2140" BorderBrush="#8E78B8" BorderThickness="1" CornerRadius="28"
+              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+              ZIndex="10" ToolTip.Tip="Add or browse sources" Click="OpenLibraryMenuClicked">
+        <Path Width="20" Height="20" Stretch="Uniform"
+              Data="M 12,4 L 12,20 M 4,12 L 20,12"
+              Stroke="#D8C7FF" StrokeThickness="2.4" StrokeLineCap="Round"/>
       </Button>
     </Grid>
 
