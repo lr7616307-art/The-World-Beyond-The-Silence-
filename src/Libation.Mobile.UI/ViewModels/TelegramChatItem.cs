@@ -12,6 +12,24 @@ public sealed class TelegramChatItem(long id, string title, string kind) : INoti
     public string Kind { get; } = kind;
     /// <summary>The chat holds audio or archive files.</summary>
     public bool HasAudio { get; init; } = true;
+    public string Preview { get; init; } = string.Empty;
+    public DateTimeOffset? LastDate { get; init; }
+    public int Unread { get; init; }
+    public bool IsPinned { get; init; }
+    public bool HasUnread => Unread > 0;
+    public string UnreadText => Unread > 999 ? "999+" : Unread.ToString();
+    public string TimeLabel
+    {
+        get
+        {
+            if (LastDate is not { } date) return string.Empty;
+            var local = date.LocalDateTime;
+            var today = DateTime.Now.Date;
+            if (local.Date == today) return local.ToString("h:mm tt").ToLowerInvariant();
+            if (local.Date == today.AddDays(-1)) return "Yesterday";
+            return local.Year == today.Year ? local.ToString("d-MMM") : local.ToString("dd.MM.yy");
+        }
+    }
     /// <summary>The user owns or administers it (or it is Saved Messages), so a book can be sent there.</summary>
     public bool CanPost { get; init; }
     private string? _avatarPath;

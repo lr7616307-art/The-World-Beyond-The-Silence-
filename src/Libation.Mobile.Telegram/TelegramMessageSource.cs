@@ -12,7 +12,8 @@ namespace Libation.Mobile.Telegram;
 /// </summary>
 public sealed class TelegramMessageSource(TelegramAccountService account) : ITelegramMessageSource, ITelegramFileSource, ITelegramUploader
 {
-    private sealed record ChatEntry(long TdId, string Title, string Kind, bool CanPost, bool Protected, int PhotoFileId, long UnreadCount);
+    private sealed record ChatEntry(long TdId, string Title, string Kind, bool CanPost, bool Protected, int PhotoFileId, long UnreadCount,
+        string Preview, long LastDate, bool Pinned);
 
     private readonly Dictionary<long, ChatEntry> _chats = [];
     private readonly Dictionary<long, string> _userNames = [];
@@ -81,11 +82,42 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         {
             if (item is not { } e) continue;
             lock (_chats) _chats[e.Legacy] = e.Entry;
-            var info = new TelegramChatInfo(e.Legacy, e.Entry.Title, e.Entry.Kind, HasAudio: true, CanPost: e.Entry.CanPost);
+            var info = new TelegramChatInfo(e.Legacy, e.Entry.Title, e.Entry.Kind, HasAudio: true, CanPost: e.Entry.CanPost,
+                Preview: e.Entry.Preview, LastDateUnix: e.Entry.LastDate, Unread: (int)Math.Min(e.Entry.UnreadCount, int.MaxValue), IsPinned: e.Entry.Pinned);
             if (e.Saved) saved = info; else result.Add(info);
         }
         if (saved is not null && listType == "chatListMain") result.Insert(0, saved);
         return result;
+    }
+
+    /// <summary>The one-line text under a chat's name, as Telegram shows it.</summary>
+    private static string Preview(JsonElement message)
+    {
+        if (message.ValueKind != JsonValueKind.Object) return string.Empty;
+        var content = Td.Get(message, "content");
+        var caption = Td.Str(Td.Get(content, "caption"), "text");
+        var text = Td.Type(content) switch
+        {
+            "messageText" => Td.Str(Td.Get(content, "text"), "text"),
+            "messageAudio" => "🎵 " + (Td.Str(Td.Get(content, "audio"), "title") is { Length: > 0 } t ? t : Td.Str(Td.Get(content, "audio"), "file_name")),
+            "messageDocument" => "📄 " + Td.Str(Td.Get(content, "document"), "file_name"),
+            "messagePhoto" => "🖼 Photo" + (caption.Length > 0 ? ", " + caption : string.Empty),
+            "messageVoiceNote" => "🎤 Voice message",
+            "messageVideo" => "🎬 Video",
+            "messageSticker" => "Sticker",
+            "messageAnimation" => "GIF",
+            _ => "Message"
+        };
+        text = text.Replace('\n', ' ').Trim();
+        return Td.Bool(message, "is_outgoing") ? "You: " + text : text;
+    }
+
+    public async Task SetChatArchivedAsync(long chatId, bool archived, CancellationToken cancellationToken = default)
+    {
+        var client = await ClientAsync(cancellationToken);
+        var chat = await EntryAsync(chatId, cancellationToken);
+        await client.SendAsync(Td.Request("addChatToList", ("chat_id", chat.TdId),
+            ("chat_list", Td.Obj(archived ? "chatListArchive" : "chatListMain"))), cancellationToken);
     }
 
     private async Task<(long Legacy, ChatEntry Entry, bool Saved)?> BuildEntryAsync(TdClient client, long tdId, CancellationToken token)
@@ -122,7 +154,9 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             default: return null; // secret chats are not supported
         }
         var entry = new ChatEntry(tdId, string.IsNullOrWhiteSpace(title) ? $"Chat {tdId}" : title, kind, canPost,
-            Td.Bool(chat, "has_protected_content"), Td.Int(Td.Get(Td.Get(chat, "photo"), "small"), "id"), Td.Long(chat, "unread_count"));
+            Td.Bool(chat, "has_protected_content"), Td.Int(Td.Get(Td.Get(chat, "photo"), "small"), "id"), Td.Long(chat, "unread_count"),
+            Preview(Td.Get(chat, "last_message")), Td.Long(Td.Get(chat, "last_message"), "date"),
+            Td.Items(chat, "positions").Any(p => Td.Type(Td.Get(p, "list")) == "chatListMain" && Td.Bool(p, "is_pinned")));
         return (Td.ToCatalogueChatId(tdId), entry, saved);
     }
 

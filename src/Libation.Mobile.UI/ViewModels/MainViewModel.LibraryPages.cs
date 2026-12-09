@@ -49,8 +49,8 @@ public sealed partial class MainViewModel
                 SelectTab(2);
                 return;
             }
-            _libraryPage = LibraryPage.TelegramManage;
-            _ = OpenTelegramChatPickerAsync();
+            _ = OpenTelegramFullAsync();
+            return;
         }
         else if (IsAudiobookBaySourceSelected && CanUseTorrents) _libraryPage = LibraryPage.TorrentAdd;
         RaiseNavigationState();
@@ -179,7 +179,7 @@ public sealed partial class MainViewModel
     public string TelegramChatSearch
     {
         get => _telegramChatSearch;
-        set { if (_telegramChatSearch == value) return; _telegramChatSearch = value ?? string.Empty; OnPropertyChanged(); RefreshVisibleTelegramChats(); _ = SearchTelegramFilesAsync(_telegramChatSearch); }
+        set { if (_telegramChatSearch == value) return; _telegramChatSearch = value ?? string.Empty; OnPropertyChanged(); RefreshVisibleTelegramChats(); RefreshTgLists(); _ = SearchTelegramFilesAsync(_telegramChatSearch); }
     }
 
     private void RefreshVisibleTelegramChats()
@@ -297,7 +297,9 @@ public sealed partial class MainViewModel
     {
         if (_telegramCatalogue is null) return;
         _channelChat = chat;
-        _libraryPage = LibraryPage.TelegramChannel;
+        _tgChatReturn = _tgScreen is TgScreen.Archive ? TgScreen.Archive : TgScreen.Chats;
+        _tgScreen = TgScreen.Chat;
+        RaiseTgScreen();
         _channelGeneration++;
         FocusedTelegramSearchHit = focusedHit;
         _channelAfterId = focusedHit is { MessageId: > 0 } ? focusedHit.MessageId - 1 : 0;

@@ -53,6 +53,14 @@ public interface ITelegramMessageSource
     Task<TelegramMessagePage> ReadMessagesForwardAsync(long chatId, long afterId, int limit, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
+    /// <summary>Chats you archived in Telegram.</summary>
+    Task<IReadOnlyList<TelegramChatInfo>> ListArchivedChatsAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<TelegramChatInfo>>([]);
+
+    /// <summary>Moves a chat into or out of Telegram's archive (the real one, on your account).</summary>
+    Task SetChatArchivedAsync(long chatId, bool archived, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
     /// <summary>Messages older than <paramref name="beforeId"/> (0 = the newest), returned oldest first.</summary>
     Task<TelegramMessagePage> ReadMessagesBackwardAsync(long chatId, long beforeId, int limit, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
@@ -194,6 +202,16 @@ public sealed class TelegramCatalogueService(
         await store.SaveAsync(data, cancellationToken);
         return chats.Select(c => (c, data.Chats[c.Id].Selected)).ToList();
     }
+
+    /// <summary>Your chats in Telegram's order, nothing stored.</summary>
+    public Task<IReadOnlyList<TelegramChatInfo>> ListAllChatsAsync(CancellationToken cancellationToken = default)
+        => source.ListChatsAsync(cancellationToken);
+
+    public Task<IReadOnlyList<TelegramChatInfo>> ListArchivedChatsAsync(CancellationToken cancellationToken = default)
+        => source.ListArchivedChatsAsync(cancellationToken);
+
+    public Task SetArchivedAsync(long chatId, bool archived, CancellationToken cancellationToken = default)
+        => source.SetChatArchivedAsync(chatId, archived, cancellationToken);
 
     /// <summary>Forgets everything read from the previous Telegram account (catalogue, selections, avatars).</summary>
     public async Task ClearAsync(string? avatarDirectory = null, CancellationToken cancellationToken = default)

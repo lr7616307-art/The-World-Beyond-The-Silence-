@@ -1688,6 +1688,12 @@ public partial class MainView : UserControl
     {
         var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
         if (scroller is null) return;
+        if (this.FindControl<ScrollViewer>("TgChatScroll") is { } tgScroll)
+            tgScroll.ScrollChanged += (_, _) =>
+            {
+                if (tgScroll.Extent.Height - (tgScroll.Offset.Y + tgScroll.Viewport.Height) < 1200)
+                    _ = _viewModel.LoadMoreTelegramFilesAsync();
+            };
         scroller.ScrollChanged += (_, _) =>
         {
             if (scroller.Offset.Y < 0) scroller.Offset = new Avalonia.Vector(scroller.Offset.X, 0);
@@ -1994,6 +2000,19 @@ public partial class MainView : UserControl
         }
     }
 
+    private Avalonia.Point? _tgPress;
+    private void TgSearchToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.IsTgSearchOpen = !_viewModel.IsTgSearchOpen;
+    private void TgArchiveRowReleased(object? sender, Avalonia.Input.PointerReleasedEventArgs e) => _viewModel.OpenTgArchive();
+    private void TgRowPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e) => _tgPress = e.GetPosition(null);
+    /// <summary>A short touch opens the chat; a clear sideways swipe archives (or unarchives) it.</summary>
+    private async void TgRowReleased(object? sender, Avalonia.Input.PointerReleasedEventArgs e)
+    {
+        if (sender is not Control { DataContext: TelegramChatItem chat } || _tgPress is not { } start) return;
+        _tgPress = null;
+        var d = e.GetPosition(null) - start;
+        if (Math.Abs(d.X) > 100 && Math.Abs(d.Y) < 45) await _viewModel.ArchiveTgChatAsync(chat);
+        else if (Math.Abs(d.X) < 12 && Math.Abs(d.Y) < 12) await _viewModel.OpenTelegramChannelAsync(chat);
+    }
     private void LibraryPageBackClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseLibraryPage();
     private async void TelegramChannelOpenClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

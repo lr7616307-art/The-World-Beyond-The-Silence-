@@ -3,7 +3,8 @@ using System.Text.RegularExpressions;
 namespace Libation.Mobile.Core;
 
 /// <summary>A chat. <see cref="HasAudio"/>: it holds audio or archive files. <see cref="CanPost"/>: the user owns or administers it (or it is Saved Messages).</summary>
-public sealed record TelegramChatInfo(long Id, string Title, string Kind, bool HasAudio = true, bool CanPost = false);
+public sealed record TelegramChatInfo(long Id, string Title, string Kind, bool HasAudio = true, bool CanPost = false,
+    string Preview = "", long LastDateUnix = 0, int Unread = 0, bool IsPinned = false);
 
 /// <summary>One audio or archive file posted in a chat. Metadata only; nothing is downloaded by a scan.</summary>
 public sealed record TelegramMediaItem(

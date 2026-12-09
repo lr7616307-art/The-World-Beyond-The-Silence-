@@ -2031,6 +2031,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// <summary>Handles one Android system Back press without tearing down the activity or player.</summary>
     public bool TryNavigateBack()
     {
+        if (_tgScreen != TgScreen.None) { BackTg(); return true; }
         if (_isAddAccountSheetVisible) { CloseAddAccountSheet(); return true; }
         if (IsQueueRemovalConfirmationVisible) { CancelQueueRemoval(); return true; }
         if (IsDownloadsPageVisible) { CloseDownloadsPage(); return true; }
