@@ -3,7 +3,7 @@ using Android.Content;
 
 namespace Libation.Mobile.Android;
 
-/// <summary>Opens one Audible product page in the official Audible Android app when installed.</summary>
+/// <summary>Opens one Audible title page (the page that shows everything about the book) with the phone's default handler.</summary>
 internal static class AndroidAudibleBookLauncher
 {
     public static Task OpenAsync(Application application, string asin, string marketplace)
@@ -15,7 +15,6 @@ internal static class AndroidAudibleBookLauncher
         var url = $"https://{host}/pd/{System.Uri.EscapeDataString(asin.Trim())}";
         var uri = global::Android.Net.Uri.Parse(url);
         var appIntent = new Intent(Intent.ActionView, uri);
-        appIntent.SetPackage("com.audible.application");
         appIntent.AddFlags(ActivityFlags.NewTask);
 
         try

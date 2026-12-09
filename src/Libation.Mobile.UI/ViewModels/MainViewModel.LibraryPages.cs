@@ -530,54 +530,18 @@ public sealed partial class MainViewModel
 
     public async Task AddAudibleResultAsync(AudibleSearchItem item)
     {
-        if (!item.CanAdd || AudibleLibraryAddPage is not { } addPage) return;
+        if (!item.CanAdd) return;
         var result = item.Result;
-        var id = AudiobookIds.ForAudible(result.Asin);
-        item.IsAdding = true;
+        var open = Views.MainView.PlatformOpenAudibleTitleFactory;
+        if (open is null) { AudibleSearchStatus = "Could not open Audible on this device."; return; }
         try
         {
-            AudibleSearchStatus = $"Opening Audible's page for “{result.Title}”…";
-            var returned = await addPage.OpenAsync(result.Asin, result.Title);
-            if (!returned)
-            {
-                AudibleSearchStatus = $"Audible's page was closed. “{result.Title}” has not been marked Added.";
-                return;
-            }
-
-            AudibleSearchStatus = $"Checking whether “{result.Title}” is now in your Audible library…";
-            var previousSuccessfulSync = LastSuccessfulSync;
-            await SyncLibraryAsync();
-
-            // SyncLibraryAsync preserves the existing local catalogue when the remote
-            // request fails. A stale local row must never be treated as proof that
-            // Audible accepted the new library addition.
-            if (LastSuccessfulSync is null || LastSuccessfulSync == previousSuccessfulSync)
-            {
-                AudibleSearchStatus = "Audible was not able to confirm a fresh library sync. The title has not been marked Added; check your connection and sync again.";
-                return;
-            }
-
-            if (!_allBooks.Any(book => string.Equals(book.Id, id, StringComparison.Ordinal)))
-            {
-                AudibleSearchStatus = $"Returned from Audible, but “{result.Title}” was not found in the connected account's library. Check that you used the same Audible account, finish Add to Library on Audible, then sync again.";
-                return;
-            }
-
-            item.IsAdded = true;
-            AudibleSearchStatus = $"Verified: “{result.Title}” is in your Audible library.";
-            _ = ClassifyPodcastsAsync();
-        }
-        catch (OperationCanceledException)
-        {
-            AudibleSearchStatus = "Audible library addition was cancelled.";
+            await open(result.Asin);
+            AudibleSearchStatus = $"Opened “{result.Title}” on Audible. Add it to your library there, then tap Sync here.";
         }
         catch (Exception)
         {
-            AudibleSearchStatus = "Could not open or verify the Audible title page. Your library has not been marked Added.";
-        }
-        finally
-        {
-            item.IsAdding = false;
+            AudibleSearchStatus = "Could not open the Audible page for this title.";
         }
     }
 
