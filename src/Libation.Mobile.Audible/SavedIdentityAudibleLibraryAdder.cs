@@ -49,14 +49,15 @@ public sealed class SavedIdentityAudibleLibraryAdder(AudibleIdentitySnapshotStor
                 var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 if (text.Length > 90) text = text[..90];
                 attempts.Add($"{method} {(int)response.StatusCode} {text}");
-                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) break;
+                if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) break; // not a request-shape problem
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                attempts.Add($"{method} {ex.GetType().Name}");
+                attempts.Add($"{method} {(ex.Message.Length > 70 ? ex.Message[..70] : ex.Message)}");
+                if (ex.Message.Contains("AccessDenied", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("403")) break;
             }
         }
-        var last = string.Join(" | ", attempts.Take(8));
+        var last = string.Join(" | ", attempts.Take(3));
         return last;
     }
 

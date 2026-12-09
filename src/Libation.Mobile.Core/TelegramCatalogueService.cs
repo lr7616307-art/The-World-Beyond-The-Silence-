@@ -9,6 +9,10 @@ public sealed class TelegramFloodWaitException(int seconds)
     public int Seconds { get; } = seconds;
 }
 
+public sealed record TelegramFileHit(TelegramMediaItem Item, string ChatTitle);
+
+public sealed record TelegramFilePage(IReadOnlyList<TelegramMediaItem> Items, long NextAfterId, bool HasMore);
+
 public sealed record TelegramHistoryPage(IReadOnlyList<TelegramMediaItem> Items, long OldestMessageId, long NewestMessageId, int MessagesRead);
 
 /// <summary>Reads chats and history from Telegram. The real one lives in Libation.Mobile.Telegram.</summary>
@@ -21,6 +25,14 @@ public interface ITelegramMessageSource
     /// otherwise the page holds messages older than it. <paramref name="minId"/> stops at messages newer than it.
     /// </summary>
     Task<TelegramHistoryPage> ReadPageAsync(long chatId, long offsetId, long minId, int limit, CancellationToken cancellationToken = default);
+
+    /// <summary>One page of messages newer than <paramref name="afterId"/>, so a chat can be read in upload order.</summary>
+    Task<TelegramHistoryPage> ReadForwardAsync(long chatId, long afterId, int limit, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    /// <summary>Audio and archive files whose name or caption matches the text, across all chats.</summary>
+    Task<IReadOnlyList<TelegramFileHit>> SearchFilesAsync(string query, int limit, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<TelegramFileHit>>([]);
 
     /// <summary>Small profile picture of a channel or group as JPEG bytes, or null when it has none.</summary>
     Task<byte[]?> DownloadChatPhotoAsync(long chatId, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
@@ -190,6 +202,38 @@ public sealed class TelegramCatalogueService(
             : state.ManualGroups.Count > 0
                 ? TelegramCatalogueBuilder.Build(chatId, state.Title, state.Items, state.ManualGroups, manualOnly: true)
                 : [];
+
+    /// <summary>
+    /// Reads the next stretch of one channel or group in upload order (oldest first) and returns its audio and archive files.
+    /// Call again with the returned cursor for the following stretch.
+    /// </summary>
+    public async Task<TelegramFilePage> LoadChatFilesPageAsync(long chatId, string title, string kind, long afterId, int limit = 100,
+        CancellationToken cancellationToken = default)
+    {
+        var data = await store.LoadAsync(cancellationToken);
+        if (!data.Chats.TryGetValue(chatId, out var state)) data.Chats[chatId] = state = new TelegramChatState();
+        state.Title = title;
+        state.Kind = kind;
+        TelegramHistoryPage page;
+        for (var attempt = 0; ; attempt++)
+        {
+            try { page = await source.ReadForwardAsync(chatId, afterId, limit, cancellationToken); break; }
+            catch (TelegramFloodWaitException flood) when (attempt < 3 && TimeSpan.FromSeconds(flood.Seconds) <= MaxInlineFloodWait)
+            { await Delay(TimeSpan.FromSeconds(flood.Seconds + 1), cancellationToken); }
+        }
+        var known = state.Items.Select(i => i.MessageId).ToHashSet();
+        state.Items.AddRange(page.Items.Where(i => known.Add(i.MessageId)));
+        await store.SaveAsync(data, cancellationToken);
+        var files = page.Items.Where(i => !i.IsProtected && (i.IsAudio || i.IsArchive)).OrderBy(i => i.MessageId).ToList();
+        return new TelegramFilePage(files, page.NewestMessageId, page.MessagesRead >= limit && page.NewestMessageId > afterId);
+    }
+
+    /// <summary>Finds audio and archive files by name or caption across all chats.</summary>
+    public async Task<IReadOnlyList<TelegramFileHit>> SearchFilesAsync(string query, int limit = 30, CancellationToken cancellationToken = default)
+    {
+        var hits = await source.SearchFilesAsync(query, limit, cancellationToken);
+        return hits.Where(h => !h.Item.IsProtected && (h.Item.IsAudio || h.Item.IsArchive)).ToList();
+    }
 
     /// <summary>Reads the whole history of one channel or group and returns its audio files, oldest first.</summary>
     public async Task<IReadOnlyList<TelegramMediaItem>> LoadChatFilesAsync(long chatId, string title, string kind,

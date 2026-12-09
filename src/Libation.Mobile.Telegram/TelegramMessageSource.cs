@@ -161,7 +161,14 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         return stream.Length > 0 ? stream.ToArray() : null;
     }
 
-    public async Task<TelegramHistoryPage> ReadPageAsync(long chatId, long offsetId, long minId, int limit, CancellationToken cancellationToken = default)
+    public Task<TelegramHistoryPage> ReadPageAsync(long chatId, long offsetId, long minId, int limit, CancellationToken cancellationToken = default)
+        => ReadHistoryAsync(chatId, offsetId, 0, minId, limit, cancellationToken);
+
+    /// <summary>One page of messages newer than <paramref name="afterId"/> (oldest page first), for reading a chat in upload order.</summary>
+    public Task<TelegramHistoryPage> ReadForwardAsync(long chatId, long afterId, int limit, CancellationToken cancellationToken = default)
+        => ReadHistoryAsync(chatId, Math.Max(afterId, 1), -limit, 0, limit, cancellationToken);
+
+    private async Task<TelegramHistoryPage> ReadHistoryAsync(long chatId, long offsetId, int addOffset, long minId, int limit, CancellationToken cancellationToken)
     {
         await RequireClientAsync(cancellationToken);
         if (!_peers.ContainsKey(chatId)) await ListChatsAsync(cancellationToken);
@@ -169,7 +176,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             throw new InvalidOperationException("This chat is no longer available.");
         var chatProtected = _chatProtected.GetValueOrDefault(chatId);
 
-        var history = await CallAsync(c => c.Messages_GetHistory(peer, offset_id: (int)offsetId, limit: limit, min_id: (int)minId), cancellationToken);
+        var history = await CallAsync(c => c.Messages_GetHistory(peer, offset_id: (int)offsetId, add_offset: addOffset, limit: limit, min_id: (int)minId), cancellationToken);
         var items = new List<TelegramMediaItem>();
         long oldest = 0, newest = 0;
         var read = 0;
@@ -178,21 +185,47 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             read++;
             if (oldest == 0 || message.id < oldest) oldest = message.id;
             if (message.id > newest) newest = message.id;
-            if (message.media is not MessageMediaDocument { document: Document document }) continue;
-            var attributes = document.attributes ?? [];
-            var audio = attributes.OfType<DocumentAttributeAudio>().FirstOrDefault();
-            if (audio is { flags: var f } && f.HasFlag(DocumentAttributeAudio.Flags.voice)) continue; // voice notes
-            var name = attributes.OfType<DocumentAttributeFilename>().FirstOrDefault()?.file_name ?? string.Empty;
-            var isProtected = chatProtected || message.flags.HasFlag(Message.Flags.noforwards);
-            items.Add(new TelegramMediaItem(
-                chatId, message.id, message.grouped_id, new DateTimeOffset(message.Date, TimeSpan.Zero),
-                name, document.mime_type ?? string.Empty, document.size,
-                audio is null ? 0 : (int)audio.duration,
-                audio?.title ?? string.Empty, audio?.performer ?? string.Empty,
-                message.message ?? string.Empty, isProtected,
-                document.thumbs?.OfType<PhotoSize>().Any() == true));
+            if (ToMediaItem(chatId, message, chatProtected) is { } item) items.Add(item);
         }
         return new TelegramHistoryPage(items, oldest, newest, read);
+    }
+
+    private static TelegramMediaItem? ToMediaItem(long chatId, Message message, bool chatProtected)
+    {
+        if (message.media is not MessageMediaDocument { document: Document document }) return null;
+        var attributes = document.attributes ?? [];
+        var audio = attributes.OfType<DocumentAttributeAudio>().FirstOrDefault();
+        if (audio is { flags: var f } && f.HasFlag(DocumentAttributeAudio.Flags.voice)) return null; // voice notes
+        var name = attributes.OfType<DocumentAttributeFilename>().FirstOrDefault()?.file_name ?? string.Empty;
+        var isProtected = chatProtected || message.flags.HasFlag(Message.Flags.noforwards);
+        return new TelegramMediaItem(
+            chatId, message.id, message.grouped_id, new DateTimeOffset(message.Date, TimeSpan.Zero),
+            name, document.mime_type ?? string.Empty, document.size,
+            audio is null ? 0 : (int)audio.duration,
+            audio?.title ?? string.Empty, audio?.performer ?? string.Empty,
+            message.message ?? string.Empty, isProtected,
+            document.thumbs?.OfType<PhotoSize>().Any() == true);
+    }
+
+    /// <summary>Finds audio and archive files by name or caption across all chats.</summary>
+    public async Task<IReadOnlyList<TelegramFileHit>> SearchFilesAsync(string query, int limit, CancellationToken cancellationToken = default)
+    {
+        await RequireClientAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(query)) return [];
+        var hits = new List<TelegramFileHit>();
+        foreach (var filter in new MessagesFilter[] { new InputMessagesFilterMusic(), new InputMessagesFilterDocument() })
+        {
+            var result = await CallAsync(c => c.Messages_SearchGlobal(query.Trim(), filter, limit: limit), cancellationToken);
+            foreach (var message in result.Messages.OfType<Message>())
+            {
+                var chatId = message.peer_id?.ID ?? 0;
+                if (chatId == 0 || !result.Chats.TryGetValue(chatId, out var chat)) continue;
+                if (ToMediaItem(chatId, message, false) is not { } item) continue;
+                if (hits.Any(h => h.Item.ChatId == chatId && h.Item.MessageId == item.MessageId)) continue;
+                hits.Add(new TelegramFileHit(item, chat.Title ?? $"Chat {chatId}"));
+            }
+        }
+        return hits;
     }
 
     public async Task DownloadAsync(TelegramMediaItem item, Stream destination, long resumeFrom, IProgress<long> bytesWritten, CancellationToken cancellationToken = default)

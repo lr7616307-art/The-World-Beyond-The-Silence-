@@ -445,7 +445,9 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                             session = backup;
                             continue;
                         }
-                        if (IsRevoked(ex))
+                        // "phone_number" means the saved session has no logged-in user at all: it can never be reused,
+                        // so keeping it would leave Account claiming "Connected" forever.
+                        if (IsRevoked(ex) || ex.Message.Contains("phone_number", StringComparison.OrdinalIgnoreCase))
                         {
                             // Telegram itself said the login was ended (revoked / deactivated): forget it.
                             await _secrets.RemoveAsync(SessionKey, cancellationToken);

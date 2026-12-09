@@ -140,7 +140,7 @@ public sealed partial class MainViewModel
     public string TelegramChatSearch
     {
         get => _telegramChatSearch;
-        set { if (_telegramChatSearch == value) return; _telegramChatSearch = value ?? string.Empty; OnPropertyChanged(); RefreshVisibleTelegramChats(); }
+        set { if (_telegramChatSearch == value) return; _telegramChatSearch = value ?? string.Empty; OnPropertyChanged(); RefreshVisibleTelegramChats(); _ = SearchTelegramFilesAsync(_telegramChatSearch); }
     }
 
     private void RefreshVisibleTelegramChats()
@@ -148,13 +148,49 @@ public sealed partial class MainViewModel
         var query = _telegramChatSearch.Trim();
         var matches = TelegramChats
             .Where(c => query.Length == 0 || c.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase))
-            .Where(c => _isTelegramUploadVisible ? c.CanPost : (c.HasAudio || c.IsSelected))
+            .Where(c => _isTelegramUploadVisible ? c.CanPost : (c.HasAudio || c.CanPost || c.IsSelected))
             .ToList();
         VisibleTelegramChats.Clear();
         foreach (var chat in matches) VisibleTelegramChats.Add(chat);
         OnPropertyChanged(nameof(HasNoVisibleTelegramChats));
     }
     public bool HasNoVisibleTelegramChats => VisibleTelegramChats.Count == 0 && !string.IsNullOrWhiteSpace(_telegramChatSearch);
+
+    // ---- Searching message files from the add page ------------------------------------------------------------
+
+    public ObservableCollection<TelegramFileHitRow> TelegramFileHits { get; } = [];
+    private CancellationTokenSource? _fileSearchCts;
+    public bool HasTelegramFileHits => TelegramFileHits.Count > 0;
+
+    private async Task SearchTelegramFilesAsync(string query)
+    {
+        _fileSearchCts?.Cancel();
+        query = query.Trim();
+        if (query.Length < 3 || _isTelegramUploadVisible || _telegramCatalogue is null)
+        {
+            if (TelegramFileHits.Count > 0) { TelegramFileHits.Clear(); OnPropertyChanged(nameof(HasTelegramFileHits)); }
+            return;
+        }
+        var cts = _fileSearchCts = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(600, cts.Token);
+            var hits = await Task.Run(() => _telegramCatalogue.SearchFilesAsync(query, 30, cts.Token), cts.Token);
+            if (cts.IsCancellationRequested) return;
+            TelegramFileHits.Clear();
+            foreach (var hit in hits) TelegramFileHits.Add(new TelegramFileHitRow(hit));
+            OnPropertyChanged(nameof(HasTelegramFileHits));
+        }
+        catch (Exception) { /* search is a convenience; the chat list still works */ }
+    }
+
+    /// <summary>Opens the chat that holds a found file.</summary>
+    public async Task OpenTelegramFileHitAsync(TelegramFileHitRow hit)
+    {
+        var chat = TelegramChats.FirstOrDefault(c => c.Id == hit.ChatId)
+                   ?? new TelegramChatItem(hit.ChatId, hit.ChatTitle, "Chat");
+        await OpenTelegramChannelAsync(chat);
+    }
 
     // ---- Browsing one channel or group and adding files by hand ----------------------------------------------
 
@@ -174,38 +210,63 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(TelegramChannelSelectedCount));
         OnPropertyChanged(nameof(CanAddTelegramFiles));
         OnPropertyChanged(nameof(TelegramChannelSelectionLabel));
+        OnPropertyChanged(nameof(HasTelegramSelection));
     }
+
+    private long _channelAfterId;
+    private bool _channelHasMore;
+    private int _channelGeneration;
+    public bool HasTelegramSelection => TelegramChannelSelectedCount > 0;
 
     public async Task OpenTelegramChannelAsync(TelegramChatItem chat)
     {
         if (_telegramCatalogue is null) return;
         _channelChat = chat;
         _libraryPage = LibraryPage.TelegramChannel;
+        _channelGeneration++;
+        _channelAfterId = 0;
+        _channelHasMore = true;
         TelegramChannelFiles.Clear();
         OnPropertyChanged(nameof(TelegramChannelTitle));
         RaiseChannelSelection();
         RaiseNavigationState();
+        await LoadMoreTelegramFilesAsync(20);
+    }
+
+    /// <summary>Reads the chat in upload order a few files at a time; called again as the list is scrolled.</summary>
+    public async Task LoadMoreTelegramFilesAsync(int wanted = 15)
+    {
+        if (_telegramCatalogue is null || _channelChat is not { } chat || _isTelegramChannelLoading || !_channelHasMore) return;
+        var generation = _channelGeneration;
         IsTelegramChannelLoading = true;
-        TelegramChannelStatus = "Reading this channel…";
+        TelegramChannelStatus = "Loading…";
         try
         {
-            var progress = new Progress<TelegramScanProgress>(p => TelegramChannelStatus = p.Note
-                ?? $"Reading this channel… {p.MessagesScanned:N0} messages");
-            var items = await Task.Run(() => _telegramCatalogue.LoadChatFilesAsync(chat.Id, chat.Title, chat.Kind, progress));
-            foreach (var item in items) TelegramChannelFiles.Add(new TelegramFileRow(item));
-            TelegramChannelStatus = items.Count == 0
-                ? "No audio files found in this channel or group."
-                : $"{items.Count} audio file{(items.Count == 1 ? "" : "s")}";
+            var found = 0;
+            for (var pass = 0; pass < 8 && found < wanted && _channelHasMore; pass++)
+            {
+                var page = await Task.Run(() => _telegramCatalogue.LoadChatFilesPageAsync(chat.Id, chat.Title, chat.Kind, _channelAfterId, 100));
+                if (generation != _channelGeneration) return;
+                _channelAfterId = Math.Max(_channelAfterId, page.NextAfterId);
+                _channelHasMore = page.HasMore;
+                foreach (var item in page.Items) { TelegramChannelFiles.Add(new TelegramFileRow(item)); found++; }
+            }
+            TelegramChannelStatus = TelegramChannelFiles.Count == 0
+                ? (_channelHasMore ? "Loading…" : "No audio or zip files found in this channel or group.")
+                : $"{TelegramChannelFiles.Count} file{(TelegramChannelFiles.Count == 1 ? "" : "s")}{(_channelHasMore ? " · scroll for more" : "")}";
         }
         catch (TelegramFloodWaitException flood)
         {
-            TelegramChannelStatus = $"Telegram asked to wait {flood.Seconds} seconds. Try again shortly.";
+            TelegramChannelStatus = $"Telegram asked to wait {flood.Seconds} seconds. Scroll again shortly.";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             TelegramChannelStatus = TelegramErrorMessages.Describe(ex.Message);
         }
-        finally { IsTelegramChannelLoading = false; }
+        finally { if (generation == _channelGeneration) IsTelegramChannelLoading = false; }
+        // Nothing but non-files so far: keep going without waiting for a scroll.
+        if (generation == _channelGeneration && _channelHasMore && TelegramChannelFiles.Count == 0 && !_isTelegramChannelLoading)
+            await LoadMoreTelegramFilesAsync(wanted);
     }
 
     public void ToggleTelegramFile(TelegramFileRow row)
@@ -383,7 +444,11 @@ public sealed partial class MainViewModel
                 var failure = await adder.AddAsync(r.Asin);
                 if (failure is not null)
                 {
-                    AudibleSearchStatus = "Audible would not add that title to your library. " + failure;
+                    // Audible does not let this kind of app add titles itself. Hand over to the Audible app, where the
+                    // title has an "Add to library" button; the next Sync here then picks it up.
+                    AudibleSearchStatus = $"Audible does not let other apps add titles directly. Opening “{r.Title}” in Audible: add it to your library there, then tap Sync here. ({failure})";
+                    var open = Views.MainView.PlatformOpenAudibleTitleFactory;
+                    if (open is not null) { try { await open(r.Asin); } catch (Exception) { } }
                     return;
                 }
             }

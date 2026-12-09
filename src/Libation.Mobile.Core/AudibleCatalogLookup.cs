@@ -175,7 +175,7 @@ public sealed class AudibleCatalogLookup(HttpClient http)
             if (p.TryGetProperty("runtime_length_min", out var rt) && rt.ValueKind == JsonValueKind.Number && rt.TryGetInt32(out var minutes) && minutes > 0)
                 length = minutes >= 60 ? $"{minutes / 60}h {minutes % 60}m" : $"{minutes}m";
             results.Add(new AudibleSearchResult(asin, title, Names(p, "authors"), Names(p, "narrators"),
-                CleanHtml(Str(p, "publisher_summary")), series, cover, length, InMembership(p)));
+                CleanHtml(Summary(p)), series, cover, length, InMembership(p)));
         }
         return results;
     }
@@ -202,7 +202,7 @@ public sealed class AudibleCatalogLookup(HttpClient http)
                     { cover = img.GetString() ?? string.Empty; break; }
             }
             candidates.Add((score, new AudibleCatalogMatch(
-                title, authors, Names(p, "narrators"), CleanHtml(Str(p, "publisher_summary")), series, cover)));
+                title, authors, Names(p, "narrators"), CleanHtml(Summary(p)), series, cover)));
         }
         if (candidates.Count == 0) return null;
         var ordered = candidates.OrderByDescending(c => c.Score).ToArray();
@@ -227,6 +227,13 @@ public sealed class AudibleCatalogLookup(HttpClient http)
                 return true;
         }
         return false;
+    }
+
+    /// <summary>The long summary when Audible has one, else the short marketing blurb.</summary>
+    private static string Summary(JsonElement p)
+    {
+        var text = Str(p, "publisher_summary");
+        return text.Length > 0 ? text : Str(p, "merchandising_summary");
     }
 
     private static string Str(JsonElement e, string name)

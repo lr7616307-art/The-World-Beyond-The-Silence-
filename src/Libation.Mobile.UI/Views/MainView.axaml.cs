@@ -1602,6 +1602,8 @@ public partial class MainView : UserControl
             // Endless Audible search: ask for the next page when the end of the list is close.
             if (_viewModel.IsAudibleSearchPage && scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height) < 1200)
                 _ = _viewModel.LoadMoreAudibleResultsAsync();
+            if (_viewModel.IsTelegramChannelPage && scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height) < 1200)
+                _ = _viewModel.LoadMoreTelegramFilesAsync();
         };
     }
 
@@ -1854,6 +1856,10 @@ public partial class MainView : UserControl
     private async void TelegramChannelOpenClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: TelegramChatItem chat }) await _viewModel.OpenTelegramChannelAsync(chat);
+    }
+    private async void TelegramFileHitClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TelegramFileHitRow hit }) await _viewModel.OpenTelegramFileHitAsync(hit);
     }
     private void TelegramFileToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
