@@ -1783,11 +1783,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool HasAudioImportStatus => !string.IsNullOrWhiteSpace(_audioImportStatus);
     private bool _fabScrolledAway;
     public bool IsImportFabVisible => IsHomeTab && !_isSelectionMode && !_fabScrolledAway;
+    public bool IsLibraryFabVisible => IsAudibleLibraryTab && !_isSelectionMode && !_fabScrolledAway;
     public void SetImportFabScrolledAway(bool away)
     {
         if (_fabScrolledAway == away) return;
         _fabScrolledAway = away;
         OnPropertyChanged(nameof(IsImportFabVisible));
+        OnPropertyChanged(nameof(IsLibraryFabVisible));
     }
     public bool IsStatusPickerVisible => _isStatusPickerVisible;
     public bool IsRemovalConfirmationVisible => _isRemovalConfirmationVisible;
