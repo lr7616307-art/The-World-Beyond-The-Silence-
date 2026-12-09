@@ -56,9 +56,17 @@ public sealed partial class MainViewModel
         RaiseNavigationState();
     }
 
-    public void OpenAudiobookBaySearchPage()
+    public void OpenAudiobookBaySearchPage(bool returnToLibraryRoot = false)
     {
-        if (!_audiobookBayConnected) return;
+        if (!_audiobookBayConnected)
+        {
+            _audiobookBayAccountStatus = "Connect Audiobook Bay in Account before searching.";
+            OnPropertyChanged(nameof(AudiobookBayAccountStatus));
+            SelectTab(2);
+            return;
+        }
+
+        _audiobookBayReturnPage = returnToLibraryRoot ? LibraryPage.None : LibraryPage.TorrentAdd;
         AudiobookBaySearchText = string.Empty;
         AudiobookBaySearchResults.Clear();
         _audiobookBaySearchStatus = string.Empty;
@@ -69,7 +77,14 @@ public sealed partial class MainViewModel
 
     public async Task OpenAudiobookBayLatestPageAsync()
     {
-        if (!_audiobookBayConnected) return;
+        if (!_audiobookBayConnected)
+        {
+            _audiobookBayAccountStatus = "Connect Audiobook Bay in Account before browsing releases.";
+            OnPropertyChanged(nameof(AudiobookBayAccountStatus));
+            SelectTab(2);
+            return;
+        }
+        _audiobookBayReturnPage = LibraryPage.TorrentAdd;
         _libraryPage = LibraryPage.AudiobookBayLatest;
         RaiseNavigationState();
         await LoadAudiobookBayResultsAsync(string.Empty, CancellationToken.None);
@@ -81,7 +96,7 @@ public sealed partial class MainViewModel
         {
             LibraryPage.TelegramChannel => LibraryPage.TelegramManage,
             LibraryPage.AudiobookBayDetails => _audiobookBayReturnPage,
-            LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest => LibraryPage.TorrentAdd,
+            LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest => _audiobookBayReturnPage,
             _ => LibraryPage.None
         };
         RaiseNavigationState();
