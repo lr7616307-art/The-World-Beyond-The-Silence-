@@ -71,6 +71,8 @@ public partial class MainView
     public static Action? PlatformWidevineOfflineDownloadQueueChangedAction { get; set; }
 
     public static Func<IAudibleLibraryAdder?>? PlatformAudibleLibraryAdderFactory { get; set; }
+    /// <summary>(id, title, text, ongoing) → a system notification for background Telegram uploads.</summary>
+    public static Action<int, string, string, bool>? PlatformUploadNotificationAction { get; set; }
 
     /// <summary>Creates an on-demand provider metadata reader for book details.</summary>
     public static Func<IAudiobookDetailsProvider>? PlatformAudiobookDetailsProviderFactory { get; set; }

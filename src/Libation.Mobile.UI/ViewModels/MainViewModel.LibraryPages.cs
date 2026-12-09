@@ -261,47 +261,108 @@ public sealed partial class MainViewModel
     private static string AudibleSearchCoverDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "audible-search");
 
+    private CancellationTokenSource? _audibleSearchCts;
+    private string _audibleQuery = string.Empty;
+    private int _audiblePage;
+    private int _audibleMarket = -1;
+    private bool _audibleHasMore;
+    private bool _audibleLoadingPage;
+
     public async Task SearchAudibleAsync()
     {
         if (!CanSearchAudible) return;
-        IsAudibleSearching = true;
-        AudibleSearchStatus = "Searching Audible…";
+        _audibleSearchCts?.Cancel();
+        var cts = _audibleSearchCts = new CancellationTokenSource();
+        _audibleQuery = _catalogueSearchText.Trim();
+        _audiblePage = 0;
+        _audibleMarket = -1;
+        _audibleHasMore = true;
         AudibleSearchResults.Clear();
+        AudibleSearchStatus = "Searching Audible…";
+        IsAudibleSearching = true;
+        try { await LoadAudiblePageAsync(cts.Token); }
+        finally { if (_audibleSearchCts == cts) IsAudibleSearching = false; }
+    }
+
+    /// <summary>Loads the next page of the same search; called when the list is scrolled near its end.</summary>
+    public async Task LoadMoreAudibleResultsAsync()
+    {
+        if (!IsAudibleSearchPage || !_audibleHasMore || _audibleLoadingPage || string.IsNullOrEmpty(_audibleQuery)) return;
+        var token = _audibleSearchCts?.Token ?? CancellationToken.None;
+        await LoadAudiblePageAsync(token);
+    }
+
+    private async Task LoadAudiblePageAsync(CancellationToken token)
+    {
+        if (_audibleLoadingPage) return;
+        _audibleLoadingPage = true;
         try
         {
-            var results = await new AudibleCatalogLookup(ScanHttp).SearchAsync(_catalogueSearchText);
+            var page = await new AudibleCatalogLookup(ScanHttp).SearchPageAsync(_audibleQuery, _audiblePage, _audibleMarket, token);
+            if (token.IsCancellationRequested) return;
+            _audibleMarket = page.Market;
+            _audibleHasMore = page.HasMore;
+            _audiblePage++;
             var have = _allBooks.Select(b => b.Id).ToHashSet();
-            foreach (var r in results)
-                AudibleSearchResults.Add(new AudibleSearchItem(r, have.Contains(AudiobookIds.ForAudible(r.Asin))));
-            AudibleSearchStatus = results.Count == 0 ? "No audiobooks found. Try a different title or author." : string.Empty;
-            _ = LoadAudibleSearchCoversAsync(AudibleSearchResults.ToList());
+            var known = AudibleSearchResults.Select(x => x.Result.Asin).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var added = new List<AudibleSearchItem>();
+            foreach (var r in page.Results)
+            {
+                if (!known.Add(r.Asin)) continue;
+                var item = new AudibleSearchItem(r, have.Contains(AudiobookIds.ForAudible(r.Asin)));
+                AudibleSearchResults.Add(item); // each card appears as soon as it is parsed…
+                added.Add(item);
+                _ = LoadAudibleSearchCoverAsync(item, token); // …and its cover loads on its own, not after the whole batch
+                if (string.IsNullOrWhiteSpace(r.Description)) _ = EnrichSearchItemAsync(item, token);
+            }
+            AudibleSearchStatus = AudibleSearchResults.Count == 0 ? "No audiobooks found. Try a different title or author." : string.Empty;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             AudibleSearchStatus = "Could not reach Audible. Check your connection and try again.";
         }
-        finally { IsAudibleSearching = false; }
+        finally { _audibleLoadingPage = false; }
     }
 
-    private async Task LoadAudibleSearchCoversAsync(IReadOnlyList<AudibleSearchItem> items)
+    private static readonly SemaphoreSlim AudibleCoverGate = new(4);
+
+    /// <summary>The search answer had no description: ask Audible's catalogue about this exact title (not the user's library).</summary>
+    private async Task EnrichSearchItemAsync(AudibleSearchItem item, CancellationToken token)
     {
         try
         {
-            Directory.CreateDirectory(AudibleSearchCoverDirectory);
-            foreach (var item in items)
+            await AudibleCoverGate.WaitAsync(token);
+            try
             {
-                if (!AudibleSearchResults.Contains(item)) break;
-                var url = item.Result.CoverUrl;
-                if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
-                var path = Path.Combine(AudibleSearchCoverDirectory, item.Result.Asin + ".jpg");
-                if (!File.Exists(path))
-                {
-                    var bytes = await ScanHttp.GetByteArrayAsync(url);
-                    if (bytes.Length == 0) continue;
-                    await File.WriteAllBytesAsync(path, bytes);
-                }
-                item.CoverPath = path;
+                var better = await new AudibleCatalogLookup(ScanHttp).GetByAsinAsync(item.Result.Asin, token);
+                if (better is not null) Avalonia.Threading.Dispatcher.UIThread.Post(() => item.Update(better));
+                else Avalonia.Threading.Dispatcher.UIThread.Post(() => item.Update(item.Result with { Description = "Audible has no description for this title." }));
             }
+            finally { AudibleCoverGate.Release(); }
+        }
+        catch (Exception) { }
+    }
+
+    private async Task LoadAudibleSearchCoverAsync(AudibleSearchItem item, CancellationToken token)
+    {
+        var url = item.Result.CoverUrl;
+        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            Directory.CreateDirectory(AudibleSearchCoverDirectory);
+            var path = Path.Combine(AudibleSearchCoverDirectory, item.Result.Asin + ".jpg");
+            if (!File.Exists(path))
+            {
+                await AudibleCoverGate.WaitAsync(token);
+                try
+                {
+                    var bytes = await ScanHttp.GetByteArrayAsync(url, token);
+                    if (bytes.Length == 0) return;
+                    await File.WriteAllBytesAsync(path, bytes, token);
+                }
+                finally { AudibleCoverGate.Release(); }
+            }
+            item.CoverPath = path;
         }
         catch (Exception) { }
     }
@@ -384,29 +445,47 @@ public sealed partial class MainViewModel
 
     public void CloseTelegramUpload()
     {
-        if (_isUploading) _uploadCts?.Cancel();
         _isTelegramUploadVisible = false;
         RaiseNavigationState();
     }
 
-    public async Task UploadToTelegramAsync(TelegramChatItem chat)
+    private int _uploadNotificationCounter = 5000;
+
+    /// <summary>
+    /// Picking a destination starts the upload in the background, closes the picker and returns to Home.
+    /// Progress and the result are shown as notifications.
+    /// </summary>
+    public Task UploadToTelegramAsync(TelegramChatItem chat)
     {
-        if (TelegramUploader is not { } uploader || _uploadBook is not { } book || _isUploading) return;
+        if (TelegramUploader is not { } uploader || _uploadBook is not { } book) return Task.CompletedTask;
         var paths = book.Tracks.Count > 0 ? book.Tracks.Select(t => t.Path).ToList() : [book.AudioFilePath!];
         var cover = !string.IsNullOrWhiteSpace(book.CoverImagePath) && AudioPath.Exists(book.CoverImagePath) ? book.CoverImagePath : null;
         var request = new TelegramUploadRequest(book.Title, book.Author, book.Narrator, book.Length, book.FileSizeLabel,
             book.Description, cover, paths);
-        _uploadCts = new CancellationTokenSource();
-        IsUploadingToTelegram = true;
-        TelegramUploadStatus = $"Sending to {chat.Title}…";
-        try
+        var id = ++_uploadNotificationCounter;
+        var title = book.Title;
+        var destination = chat.Title;
+        var notify = Views.MainView.PlatformUploadNotificationAction;
+
+        _isTelegramUploadVisible = false;
+        _uploadBook = null;
+        SelectTab(0);
+        RaiseNavigationState();
+        notify?.Invoke(id, title, $"Uploading to {destination}…", true);
+
+        _ = Task.Run(async () =>
         {
-            var status = new Progress<string>(s => TelegramUploadStatus = s);
-            await Task.Run(() => uploader.UploadAsync(chat.Id, request, status, _uploadCts.Token));
-            TelegramUploadStatus = $"Sent to {chat.Title}.";
-        }
-        catch (OperationCanceledException) { TelegramUploadStatus = "Upload cancelled."; }
-        catch (Exception ex) { TelegramUploadStatus = "Upload failed: " + TelegramErrorMessages.Describe(ex.Message); }
-        finally { IsUploadingToTelegram = false; }
+            try
+            {
+                var status = new Progress<string>(text => notify?.Invoke(id, title, text, true));
+                await uploader.UploadAsync(chat.Id, request, status, CancellationToken.None);
+                notify?.Invoke(id, title, $"Uploaded to {destination}.", false);
+            }
+            catch (Exception ex)
+            {
+                notify?.Invoke(id, title, "Upload failed: " + TelegramErrorMessages.Describe(ex.Message), false);
+            }
+        });
+        return Task.CompletedTask;
     }
 }

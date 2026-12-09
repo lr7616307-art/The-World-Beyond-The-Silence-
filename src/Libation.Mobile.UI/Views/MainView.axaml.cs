@@ -1599,6 +1599,9 @@ public partial class MainView : UserControl
         scroller.ScrollChanged += (_, _) =>
         {
             if (scroller.Offset.Y < 0) scroller.Offset = new Avalonia.Vector(scroller.Offset.X, 0);
+            // Endless Audible search: ask for the next page when the end of the list is close.
+            if (_viewModel.IsAudibleSearchPage && scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height) < 1200)
+                _ = _viewModel.LoadMoreAudibleResultsAsync();
         };
     }
 

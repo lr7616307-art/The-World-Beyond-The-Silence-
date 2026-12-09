@@ -539,7 +539,7 @@
                         <TextBlock Text="{Binding AvailabilityNote}" FontSize="9" Opacity="0.7" TextAlignment="Center" MaxWidth="90" TextWrapping="Wrap"/>
                       </StackPanel>
                     </Grid>
-                    <StackPanel Spacing="4" IsVisible="{Binding IsExpanded}">
+                    <StackPanel Spacing="4">
                       <TextBlock Text="{Binding SeriesLabel}" IsVisible="{Binding HasSeries}" FontSize="12" Foreground="#C4B5FD"/>
                       <ctl:ExpandableText Text="{Binding Description}"/>
                     </StackPanel>

@@ -9,7 +9,21 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
 {
     private string? _coverPath;
     private bool _isAdded = isAdded;
-    public AudibleSearchResult Result { get; } = result;
+    public AudibleSearchResult Result { get; private set; } = result;
+    /// <summary>Fills in what the first answer lacked (for example the description) from Audible's catalogue.</summary>
+    public void Update(AudibleSearchResult better)
+    {
+        Result = Result with
+        {
+            Description = string.IsNullOrWhiteSpace(Result.Description) ? better.Description : Result.Description,
+            Series = string.IsNullOrWhiteSpace(Result.Series) ? better.Series : Result.Series,
+            Narrator = string.IsNullOrWhiteSpace(Result.Narrator) ? better.Narrator : Result.Narrator,
+            Length = string.IsNullOrWhiteSpace(Result.Length) ? better.Length : Result.Length,
+            InMembership = Result.InMembership ?? better.InMembership
+        };
+        Raise(nameof(Description)); Raise(nameof(Narrator)); Raise(nameof(Length)); Raise(nameof(SeriesLabel)); Raise(nameof(HasSeries));
+        Raise(nameof(IsAvailable)); Raise(nameof(IsUnavailable)); Raise(nameof(CanAdd)); Raise(nameof(AvailabilityNote));
+    }
     public string Title => Result.Title;
     public string Author => Result.Author;
     public string Narrator => string.IsNullOrWhiteSpace(Result.Narrator) ? string.Empty : "Narrated by " + Result.Narrator;
@@ -25,7 +39,7 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
     public string AvailabilityNote => IsAvailable ? "Available" : "Unavailable";
     private bool _isExpanded;
     public bool IsExpanded { get => _isExpanded; set { if (_isExpanded == value) return; _isExpanded = value; Raise(); } }
-    public string Description => string.IsNullOrWhiteSpace(Result.Description) ? "No description available." : Result.Description;
+    public string Description => string.IsNullOrWhiteSpace(Result.Description) ? "Loading description from Audible…" : Result.Description;
     public string SeriesLabel => string.IsNullOrWhiteSpace(Result.Series) ? string.Empty : "Series: " + Result.Series;
     public bool HasSeries => !string.IsNullOrWhiteSpace(Result.Series);
     public event PropertyChangedEventHandler? PropertyChanged;

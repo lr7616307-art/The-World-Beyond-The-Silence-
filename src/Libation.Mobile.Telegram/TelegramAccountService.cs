@@ -39,6 +39,29 @@ internal sealed class SecretBackedSessionStream : MemoryStream
         }
     }
 
+    // WTelegramClient does not always call Flush after it rewrites the session, so a login could live only in
+    // memory and be lost when Android killed the app. Any change to the stream now schedules a save shortly after
+    // the writing stops (waiting avoids saving a half-written session).
+    private Timer? _saveTimer;
+    private void ScheduleSave()
+    {
+        if (!AllowPersist) return;
+        lock (this)
+        {
+            _saveTimer ??= new Timer(_ => { try { Persist(); } catch (Exception) { } }, null, Timeout.Infinite, Timeout.Infinite);
+            _saveTimer.Change(400, Timeout.Infinite);
+        }
+    }
+
+    public override void Write(byte[] buffer, int offset, int count) { base.Write(buffer, offset, count); ScheduleSave(); }
+    public override void Write(ReadOnlySpan<byte> buffer) { base.Write(buffer); ScheduleSave(); }
+    public override void WriteByte(byte value) { base.WriteByte(value); ScheduleSave(); }
+    public override void SetLength(long value) { base.SetLength(value); ScheduleSave(); }
+    public override async Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+    { await base.WriteAsync(buffer, offset, count, cancellationToken); ScheduleSave(); }
+    public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+    { await base.WriteAsync(buffer, cancellationToken); ScheduleSave(); }
+
     public override void Flush()
     {
         base.Flush();
@@ -54,7 +77,11 @@ internal sealed class SecretBackedSessionStream : MemoryStream
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { try { Persist(); } catch (Exception) { } }
+        if (disposing)
+        {
+            try { _saveTimer?.Dispose(); } catch (Exception) { }
+            try { Persist(); } catch (Exception) { }
+        }
         base.Dispose(disposing);
     }
 

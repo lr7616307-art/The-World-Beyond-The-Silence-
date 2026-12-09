@@ -99,6 +99,7 @@ public sealed partial class MainViewModel
     private void LoadDetailPodcastEpisodes()
     {
         OnPropertyChanged(nameof(IsDetailPodcast));
+        _ = FillMissingDescriptionAsync();
         if (_detailBook is { IsPodcast: true } book) _ = LoadPodcastEpisodesAsync(book);
     }
 
@@ -151,5 +152,36 @@ public sealed partial class MainViewModel
         await _repository.UpsertAsync(card);
         await ReloadAsync();
         return _allBooks.FirstOrDefault(b => b.Id == id) ?? card;
+    }
+
+    /// <summary>
+    /// Universal info rule: the account's own library data is used when it has it; whatever is missing
+    /// (description, series, narrator) is then taken straight from Audible's public catalogue.
+    /// </summary>
+    private async Task FillMissingDescriptionAsync()
+    {
+        var book = _detailBook;
+        if (book is null || !AudiobookIds.IsAudible(book.Id) || !string.IsNullOrWhiteSpace(book.Description)) return;
+        try
+        {
+            var asin = book.Id[(book.Id.IndexOf(':') + 1)..];
+            var info = await new AudibleCatalogLookup(PodcastHttp).GetByAsinAsync(asin);
+            if (info is null || string.IsNullOrWhiteSpace(info.Description)) return;
+            var current = _allBooks.FirstOrDefault(b => b.Id == book.Id) ?? book;
+            await _repository.UpsertAsync(current with
+            {
+                Description = info.Description,
+                Series = string.IsNullOrWhiteSpace(current.Series) ? info.Series : current.Series,
+                Narrator = string.IsNullOrWhiteSpace(current.Narrator) ? info.Narrator : current.Narrator
+            });
+            await ReloadAsync();
+            if (_detailBook?.Id == book.Id)
+            {
+                _detailBook = _allBooks.FirstOrDefault(b => b.Id == book.Id) ?? _detailBook;
+                OnPropertyChanged(nameof(DetailBook));
+                OnPropertyChanged(nameof(DetailBookDescription));
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
     }
 }
