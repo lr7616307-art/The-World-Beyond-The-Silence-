@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -78,11 +79,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private static readonly Audiobook[] InitialSamples = [];
 
     public event PropertyChangedEventHandler? PropertyChanged;
-    public ObservableCollection<Audiobook> Books { get; } = [];
-    public ObservableCollection<Audiobook> LocalAudioBooks { get; } = [];
-    public ObservableCollection<Audiobook> FilteredLocalAudioBooks { get; } = [];
-    public ObservableCollection<Audiobook> AudibleBooks { get; } = [];
-    public ObservableCollection<Audiobook> RecentlyPlayedBooks { get; } = [];
+    public ObservableCollection<Audiobook> Books { get; } = new RangeObservableCollection<Audiobook>();
+    public ObservableCollection<Audiobook> LocalAudioBooks { get; } = new RangeObservableCollection<Audiobook>();
+    public ObservableCollection<Audiobook> FilteredLocalAudioBooks { get; } = new RangeObservableCollection<Audiobook>();
+    public ObservableCollection<Audiobook> AudibleBooks { get; } = new RangeObservableCollection<Audiobook>();
+    public ObservableCollection<Audiobook> RecentlyPlayedBooks { get; } = new RangeObservableCollection<Audiobook>();
     public bool HasAudibleBooks => AudibleBooks.Count > 0;
     public bool HasNoAudibleBooks => !HasAudibleBooks;
     public bool HasRecentlyPlayedBooks => RecentlyPlayedBooks.Count > 0;
@@ -92,7 +93,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool HasNoLocalAudioBooks => !HasLocalAudioBooks;
     public string LocalAudioEmptyMessage => HasLocalAudioBooks ? string.Empty : "Your library is empty. Import an audiobook file to get started.";
     public ObservableCollection<DownloadQueueItem> QueueItems { get; } = [];
-    public ObservableCollection<Audiobook> DownloadedBooks { get; } = [];
+    public ObservableCollection<Audiobook> DownloadedBooks { get; } = new RangeObservableCollection<Audiobook>();
     public bool HasDownloadedBooks => DownloadedBooks.Count > 0;
     public bool HasNoDownloadedBooks => DownloadedBooks.Count == 0;
     public string DownloadedCountLabel => $"Downloaded audiobooks ({DownloadedBooks.Count})";
@@ -3483,8 +3484,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             .OrderByDescending(book => book.DownloadedUtcTicks)
             .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        DownloadedBooks.Clear();
-        foreach (var book in downloaded) DownloadedBooks.Add(book);
+        ReplaceCollection(DownloadedBooks, downloaded);
         OnPropertyChanged(nameof(HasDownloadedBooks));
         OnPropertyChanged(nameof(HasNoDownloadedBooks));
         OnPropertyChanged(nameof(DownloadedCountLabel));
@@ -3504,45 +3504,138 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .Take(1)
             .ToArray();
-        RecentlyPlayedBooks.Clear();
-        foreach (var book in books) RecentlyPlayedBooks.Add(book);
+        ReplaceCollection(RecentlyPlayedBooks, books);
         OnPropertyChanged(nameof(HasRecentlyPlayedBooks));
         OnPropertyChanged(nameof(HasNoRecentlyPlayedBooks));
     }
 
-    private void RefreshLocalAudioBooks(IReadOnlyList<Audiobook> source)
+    private int _localProjectionGeneration;
+    private int _localFilterGeneration;
+
+    private sealed record LocalAudioProjection(
+        Audiobook[] All,
+        Audiobook[] Filtered,
+        Audiobook[] RecentlyPlayed,
+        string Filter);
+
+    private static LocalAudioProjection BuildLocalAudioProjection(
+        IReadOnlyList<Audiobook> source,
+        IReadOnlySet<string> selectedIds,
+        string filter)
     {
-        var localBooks = source
+        var all = source
             .Where(book => !string.IsNullOrWhiteSpace(book.AudioFilePath))
             // Newest download first; books with no known download time keep the A-Z order after them.
             .OrderByDescending(book => book.DownloadedUtcTicks)
             .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
+            .Select(book => book with { IsSelectedForBulkAction = selectedIds.Contains(book.Id) })
             .ToArray();
-        LocalAudioBooks.Clear();
-        foreach (var book in localBooks)
-            LocalAudioBooks.Add(book with { IsSelectedForBulkAction = _selectedAudiobookIds.Contains(book.Id) });
-        RefreshFilteredLocalAudioBooks();
-        OnPropertyChanged(nameof(AllCount));
-        OnPropertyChanged(nameof(AllTabLabel));
-        OnPropertyChanged(nameof(NotStartedCount));
-        OnPropertyChanged(nameof(InProgressCount));
-        OnPropertyChanged(nameof(FinishedCount));
-        OnPropertyChanged(nameof(NotStartedTabLabel));
-        OnPropertyChanged(nameof(InProgressTabLabel));
-        OnPropertyChanged(nameof(FinishedTabLabel));
-        RefreshRecentlyPlayedBooks();
-        OnPropertyChanged(nameof(HasLocalAudioBooks));
-        OnPropertyChanged(nameof(HasNoLocalAudioBooks));
-        OnPropertyChanged(nameof(LocalAudioEmptyMessage));
+        var filtered = all.Where(book => filter == "All" || book.ListeningStatus == filter).ToArray();
+        var recentlyPlayed = source
+            .Where(book => !string.IsNullOrWhiteSpace(book.AudioFilePath) && book.PlaybackPositionMilliseconds > 0)
+            .OrderByDescending(book => book.LastPlayedUtcTicks)
+            .ThenByDescending(book => book.PlaybackPositionMilliseconds)
+            .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
+            .Take(1)
+            .ToArray();
+        return new LocalAudioProjection(all, filtered, recentlyPlayed, filter);
+    }
+
+    private void RefreshLocalAudioBooks(IReadOnlyList<Audiobook> source)
+    {
+        var snapshot = source.ToArray();
+        var selectedIds = _selectedAudiobookIds.ToHashSet(StringComparer.Ordinal);
+        var filter = _listeningStatusFilter;
+        var generation = Interlocked.Increment(ref _localProjectionGeneration);
+
+        // Large library sorting and the per-book bulk-selection projection are pure work.
+        // Compute off-thread; one collection Reset per visible list replaces thousands of
+        // ObservableCollection Add notifications on the UI thread.
+        if (snapshot.Length >= 256)
+        {
+            var started = Stopwatch.StartNew();
+            _ = Task.Run(() => BuildLocalAudioProjection(snapshot, selectedIds, filter))
+                .ContinueWith(task =>
+                {
+                    if (task.IsCanceled) return;
+                    if (task.IsFaulted)
+                    {
+                        DiagnosticLog.Write("background local-library projection failed: " + task.Exception?.GetBaseException().GetType().Name);
+                        return;
+                    }
+                    var projection = task.Result;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (generation != Volatile.Read(ref _localProjectionGeneration)) return;
+                        ApplyLocalAudioProjection(projection);
+                        DiagnosticLog.Write($"background local-library projection applied in {started.ElapsedMilliseconds}ms items={projection.All.Length}");
+                    });
+                }, TaskScheduler.Default);
+            return;
+        }
+
+        ApplyLocalAudioProjection(BuildLocalAudioProjection(snapshot, selectedIds, filter));
+    }
+
+    private void ApplyLocalAudioProjection(LocalAudioProjection projection)
+    {
+        ReplaceCollection(LocalAudioBooks, projection.All);
+        ReplaceCollection(RecentlyPlayedBooks, projection.RecentlyPlayed);
+        if (string.Equals(projection.Filter, _listeningStatusFilter, StringComparison.Ordinal))
+            ReplaceCollection(FilteredLocalAudioBooks, projection.Filtered);
+        else
+            RefreshFilteredLocalAudioBooks();
+
+        foreach (var name in new[]
+        {
+            nameof(AllCount), nameof(AllTabLabel), nameof(NotStartedCount), nameof(InProgressCount),
+            nameof(FinishedCount), nameof(NotStartedTabLabel), nameof(InProgressTabLabel),
+            nameof(FinishedTabLabel), nameof(HasRecentlyPlayedBooks), nameof(HasNoRecentlyPlayedBooks),
+            nameof(HasLocalAudioBooks), nameof(HasNoLocalAudioBooks), nameof(LocalAudioEmptyMessage)
+        }) OnPropertyChanged(name);
     }
 
     private void RefreshFilteredLocalAudioBooks()
     {
-        FilteredLocalAudioBooks.Clear();
-        foreach (var book in LocalAudioBooks.Where(book =>
-            _listeningStatusFilter == "All" || book.ListeningStatus == _listeningStatusFilter))
-            FilteredLocalAudioBooks.Add(book);
+        var snapshot = LocalAudioBooks.ToArray();
+        var filter = _listeningStatusFilter;
+        var generation = Interlocked.Increment(ref _localFilterGeneration);
+        if (snapshot.Length >= 256)
+        {
+            _ = Task.Run(() => snapshot.Where(book => filter == "All" || book.ListeningStatus == filter).ToArray())
+                .ContinueWith(task =>
+                {
+                    if (task.IsCanceled) return;
+                    if (task.IsFaulted)
+                    {
+                        DiagnosticLog.Write("background local-library filter failed: " + task.Exception?.GetBaseException().GetType().Name);
+                        return;
+                    }
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (generation != Volatile.Read(ref _localFilterGeneration)
+                            || !string.Equals(filter, _listeningStatusFilter, StringComparison.Ordinal)) return;
+                        ReplaceCollection(FilteredLocalAudioBooks, task.Result);
+                        OnPropertyChanged(nameof(CatalogueSummaryLabel));
+                    });
+                }, TaskScheduler.Default);
+            return;
+        }
+
+        ReplaceCollection(FilteredLocalAudioBooks,
+            snapshot.Where(book => filter == "All" || book.ListeningStatus == filter).ToArray());
         OnPropertyChanged(nameof(CatalogueSummaryLabel));
+    }
+
+    private static void ReplaceCollection<T>(ObservableCollection<T> target, IEnumerable<T> items)
+    {
+        if (target is RangeObservableCollection<T> ranged)
+        {
+            ranged.ReplaceAll(items);
+            return;
+        }
+        target.Clear();
+        foreach (var item in items) target.Add(item);
     }
 
     private void ApplyFilter(IReadOnlyList<Audiobook> source, bool refreshLocal = true)
@@ -3603,8 +3696,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void ApplyFilterResults(IReadOnlyList<Audiobook> matches)
     {
         var update = Stopwatch.StartNew();
-        Books.Clear();
-        foreach (var book in matches) Books.Add(book);
+        ReplaceCollection(Books, matches);
         OnPropertyChanged(nameof(Books));
         OnPropertyChanged(nameof(HasBooks));
         OnPropertyChanged(nameof(CatalogueSummaryLabel));
@@ -3627,5 +3719,22 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsImportFabVisible)));
         if (propertyName is nameof(IsHomeTab) or nameof(IsNotSelectionMode))
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsHomeHeaderVisible)));
+    }
+}
+
+/// <summary>
+/// Bulk-replaces a visible list with one Reset notification instead of one UI notification per row.
+/// </summary>
+internal sealed class RangeObservableCollection<T> : ObservableCollection<T>
+{
+    public void ReplaceAll(IEnumerable<T> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        CheckReentrancy();
+        Items.Clear();
+        foreach (var item in items) Items.Add(item);
+        OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+        OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
     }
 }
