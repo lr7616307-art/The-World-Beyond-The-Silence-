@@ -93,6 +93,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
                 return AudibleAndroidRegistrationValidator.IsCurrentAndroidRegistration(savedIdentity);
             });
         MainView.PlatformSignInViewModelFactory = () => signInViewModel;
+        MainView.PlatformAudibleMarketplaceProvider = () => signInViewModel.Marketplace;
 
         // The provider restores only the identity already stored on this device.
         // If the user has not signed in, sync reports that sign-in is required.
