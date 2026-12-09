@@ -43,10 +43,23 @@ internal sealed class TelegramSessionStorage
 
     public async Task<bool> HasAnySessionAsync(CancellationToken cancellationToken = default)
     {
-        // Validate the candidates as a group. A Keystore/read failure for the primary must not
-        // hide a readable, independently committed backup.
-        var loaded = await LoadCandidatesAsync(cancellationToken);
-        return loaded.Candidates.Count > 0;
+        // This is only a UI/account-state presence check, not session restoration. Keep it
+        // independent of payload validation so older placeholder/legacy entries still render
+        // their saved account state. A read failure for one key must not hide a readable backup.
+        foreach (var key in new[] { CurrentSessionKey, CurrentBackupKey, LegacySessionKey, LegacyBackupKey })
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(await _secrets.GetAsync(key, cancellationToken)))
+                    return true;
+            }
+            catch (Exception exception) when (exception is CryptographicException or IOException
+                or InvalidOperationException or UnauthorizedAccessException)
+            {
+                DiagnosticLog.Write($"telegram session presence check skipped unreadable key ({key}): {exception.GetType().Name}");
+            }
+        }
+        return false;
     }
 
     public void BeginClient(byte[]? initialSession)
