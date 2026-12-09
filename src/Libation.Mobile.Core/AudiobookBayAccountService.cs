@@ -268,6 +268,9 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 var isRedirect = status is 301 or 302 or 303 or 307 or 308;
                 if (!isRedirect || response.Headers.Location is null)
                 {
+                    // Preserve the final URI so callers can distinguish a real search
+                    // response from ABB's redirect-to-homepage failure.
+                    request.RequestUri = currentUri;
                     response.RequestMessage = request;
                     return response;
                 }
@@ -395,7 +398,11 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
     private static bool LooksLikeBotChallenge(string html)
         => html.Contains("cf-chl-", StringComparison.OrdinalIgnoreCase)
             || html.Contains("challenge-platform", StringComparison.OrdinalIgnoreCase)
-            || html.Contains("captcha", StringComparison.OrdinalIgnoreCase);
+            || html.Contains("captcha", StringComparison.OrdinalIgnoreCase)
+            || html.Contains("just a moment", StringComparison.OrdinalIgnoreCase)
+            || html.Contains("attention required", StringComparison.OrdinalIgnoreCase)
+            || html.Contains("verify you are human", StringComparison.OrdinalIgnoreCase)
+            || html.Contains("security verification", StringComparison.OrdinalIgnoreCase);
 
     public async Task<IReadOnlyList<AudiobookBayBook>> SearchAsync(string query, CancellationToken cancellationToken = default)
     {
@@ -419,25 +426,38 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
         string query, int pageNumber, CancellationToken cancellationToken = default)
     {
         if (pageNumber < 1 || pageNumber > 100) throw new ArgumentOutOfRangeException(nameof(pageNumber));
-        var normalizedQuery = (query ?? string.Empty).Trim();
+        // ABB's search endpoint redirects mixed-case queries to its homepage.
+        // Normalize before encoding; keep each word quoted because the site searches
+        // every quoted word independently.
+        var normalizedQuery = (query ?? string.Empty).Trim().ToLowerInvariant();
         var state = await GetStateAsync(cancellationToken);
         if (!state.IsConnected) throw new InvalidOperationException("Connect your Audiobook Bay account before searching.");
         await _gate.WaitAsync(cancellationToken);
         try
         {
             ThrowIfDisposed();
+            // The homepage is page 1 for both the latest feed and search results.
+            // Subsequent pages use the site's /page/N/ route.
+            var pagePath = pageNumber == 1 ? string.Empty : $"page/{pageNumber}/";
             var relativePath = normalizedQuery.Length == 0
-                ? $"page/{pageNumber}/"
-                : "page/" + pageNumber + "/?s=" + Uri.EscapeDataString(string.Join(" ",
+                ? pagePath
+                : pagePath + "?s=" + Uri.EscapeDataString(string.Join(" ",
                     normalizedQuery.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-                        .Select(term => "\"" + term.Replace("\"", string.Empty) + "\"")))
-                    + "&cat=undefined%2Cundefined";
+                        .Select(term => "\"" + term.Replace("\"", string.Empty) + "\"")));
             using var response = await _client.GetAsync(new Uri(SiteRoot, relativePath),
                 HttpCompletionOption.ResponseContentRead, cancellationToken);
             response.EnsureSuccessStatusCode();
             var html = await response.Content.ReadAsStringAsync(cancellationToken);
             if (LooksLikeBotChallenge(html)) throw new HttpRequestException("Audiobook Bay requires a browser security check.");
-            var books = ParseSearchResults(html, normalizedQuery);
+
+            // A redirect that discarded ?s= means ABB silently sent a failed search
+            // to its homepage. Report it instead of presenting the homepage as zero matches.
+            if (normalizedQuery.Length > 0
+                && response.RequestMessage?.RequestUri is { } landedUri
+                && !landedUri.Query.Contains("s=", StringComparison.OrdinalIgnoreCase))
+                throw new HttpRequestException("Audiobook Bay redirected the search to its homepage instead of returning results. Its search service may be temporarily unavailable.");
+
+            var books = ParseSearchResults(html);
             var next = FindNextPage(html, pageNumber);
             return new AudiobookBaySearchPage(books, pageNumber, next);
         }
@@ -510,7 +530,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
         finally { _gate.Release(); }
     }
 
-    private static IReadOnlyList<AudiobookBayBook> ParseSearchResults(string html, string query)
+    private static IReadOnlyList<AudiobookBayBook> ParseSearchResults(string html)
     {
         var results = new List<AudiobookBayBook>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -538,21 +558,6 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 ExtractLabel(text, @"Shared\s+by"), ExtractLabel(text, @"Posted"),
                 format, bitrate, size));
         }
-        if (!string.IsNullOrWhiteSpace(query))
-        {
-            var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-                .Select(term => term.Trim().Trim('"', '\'', '.', ',', ':', ';'))
-                .Where(term => term.Length >= 2)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-            if (terms.Length > 0)
-                results = results.Where(book =>
-                {
-                    var searchable = (book.Title + " " + book.Author).ToLowerInvariant();
-                    return terms.All(term => searchable.Contains(term, StringComparison.OrdinalIgnoreCase));
-                }).ToList();
-        }
-
         return results;
     }
 
