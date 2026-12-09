@@ -35,7 +35,7 @@ public sealed class AudibleSearchItemTests
     public void OpeningStateTemporarilyDisablesAddButton()
     {
         var result = new AudibleSearchResult(
-            "B012345678", "Example audiobook", "Example author", "", "", "", "", "1h", inMembership: false);
+            "B012345678", "Example audiobook", "Example author", "", "", "", "", "1h", false);
         var item = new AudibleSearchItem(result, isAdded: false) { IsAdding = true };
 
         Assert.False(item.CanAdd);
