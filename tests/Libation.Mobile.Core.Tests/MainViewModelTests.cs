@@ -1363,7 +1363,11 @@ public sealed class MainViewModelTests
         for (var attempt = 0; attempt < 100
             && vm.AudiobookBaySearchResults.Any(book => string.IsNullOrWhiteSpace(book.Description));
             attempt++)
+        {
             await Task.Delay(10);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        }
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
 
         var results = vm.AudiobookBaySearchResults.ToDictionary(book => book.DetailsUrl);
         Assert.Equal("First narrator", results[first.DetailsUrl].Narrator);
