@@ -127,6 +127,12 @@ public sealed partial class MainViewModel
     // ---- Torrent: files inside the torrent, shown in the details page instead of chapters ----
 
     public ObservableCollection<TorrentFileRow> DetailTorrentFiles { get; } = [];
+    private string _detailTorrentReadinessLabel = string.Empty;
+    public string DetailTorrentReadinessLabel
+    {
+        get => _detailTorrentReadinessLabel;
+        private set { if (_detailTorrentReadinessLabel == value) return; _detailTorrentReadinessLabel = value; OnPropertyChanged(); }
+    }
     public bool IsDetailTorrentBook => _detailBook?.Source == AudiobookSource.Torrent;
     public bool IsDetailNotTorrentBook => !IsDetailTorrentBook;
     public bool HasNoDetailTorrentFiles => DetailTorrentFiles.Count == 0;
@@ -134,6 +140,7 @@ public sealed partial class MainViewModel
     private async Task LoadDetailTorrentFilesAsync()
     {
         DetailTorrentFiles.Clear();
+        DetailTorrentReadinessLabel = "Checking torrent metadata and download selection…";
         OnPropertyChanged(nameof(IsDetailTorrentBook));
         OnPropertyChanged(nameof(IsDetailNotTorrentBook));
         if (_detailBook is not { Source: AudiobookSource.Torrent } book || _torrentLibrary is null)
@@ -144,10 +151,24 @@ public sealed partial class MainViewModel
         try
         {
             var files = await _torrentLibrary.GetFilesAsync(book.Id);
+            var readiness = await _torrentLibrary.GetDownloadReadinessAsync(book.Id);
             if (_detailBook?.Id != book.Id) return;
-            foreach (var f in files.OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase)) DetailTorrentFiles.Add(new TorrentFileRow(f));
+            var selectedPaths = readiness?.SelectedPaths.ToHashSet(StringComparer.Ordinal)
+                ?? new HashSet<string>(StringComparer.Ordinal);
+            foreach (var file in files.OrderBy(file => file.Path, StringComparer.OrdinalIgnoreCase))
+                DetailTorrentFiles.Add(new TorrentFileRow(file, selectedPaths.Contains(file.Path)));
+
+            DetailTorrentReadinessLabel = readiness switch
+            {
+                null => "Torrent metadata is not loaded yet. Metadata can load without peers; peers are still required to transfer the files.",
+                { IsReady: true } ready => $"{ready.TotalFiles} files found · {ready.SelectedPaths.Count} selected ({ready.SelectedBytes / 1048576d:0.0} MB). Selection is ready; file transfer still requires connected peers.",
+                { } unavailable => $"{unavailable.TotalFiles} files found, but no downloadable audio/archive was selected: {unavailable.Error ?? "No eligible files."}"
+            };
         }
-        catch (Exception) { }
+        catch (Exception exception)
+        {
+            DetailTorrentReadinessLabel = "Could not verify torrent file selection: " + exception.Message;
+        }
         OnPropertyChanged(nameof(HasNoDetailTorrentFiles));
     }
 

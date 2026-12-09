@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using Avalonia.Threading;
 using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
@@ -2269,6 +2271,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string CatalogueSummaryLabel => $"{FilteredLocalAudioBooks.Count} of {LocalAudioBooks.Count} audiobooks";
 
     private IReadOnlyList<Audiobook> _allBooks = [];
+    private int _filterGeneration;
     public bool IsLoading { get => _isLoading; private set { if (_isLoading == value) return; _isLoading = value; OnPropertyChanged(); } }
     public string ErrorMessage
     {
@@ -2385,6 +2388,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string EmptyMessage => Books.Count > 0 ? string.Empty :
         _allBooks.Count == 0 ? "Your local catalogue is empty." : "No matching audiobooks. Try another title, author or narrator.";
 
+    private static async Task ProfileWorkerStepAsync(string name, Func<Task> operation, CancellationToken cancellationToken)
+    {
+        var elapsed = Stopwatch.StartNew();
+        await Task.Run(operation, cancellationToken);
+        DiagnosticLog.Write($"startup worker step '{name}' completed in {elapsed.ElapsedMilliseconds}ms");
+    }
+
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         await _loadGate.WaitAsync(cancellationToken);
@@ -2401,9 +2411,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             // Remove only the three seeded demo rows from older installations.
             foreach (var demo in stored.Where(book => book.Status == "Demo" || book.Id.StartsWith("demo-", StringComparison.Ordinal)).ToArray())
                 await _repository.RemoveAsync(demo.Id, cancellationToken);
-            await RecoverFinishedDownloadsAsync(cancellationToken);
-            await LinkImportedBooksToAudibleAsync(cancellationToken);
-            await MergeDuplicateLocalBooksAsync(cancellationToken);
+            await ProfileWorkerStepAsync("recover finished downloads", () => RecoverFinishedDownloadsAsync(cancellationToken), cancellationToken);
+            await ProfileWorkerStepAsync("link imports to Audible", () => LinkImportedBooksToAudibleAsync(cancellationToken), cancellationToken);
+            await ProfileWorkerStepAsync("merge duplicate local books", () => MergeDuplicateLocalBooksAsync(cancellationToken), cancellationToken);
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
             RefreshAudibleBooks(_allBooks);
@@ -2427,7 +2437,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             var all = await _repository.GetBooksAsync(cancellationToken);
             var providers = all.Where(b => b.IsProviderCatalogueEntry && string.IsNullOrWhiteSpace(b.AudioFilePath)).ToList();
             if (providers.Count == 0) return;
-            var changed = false;
             foreach (var local in all.Where(b => b.Source == AudiobookSource.Local && !string.IsNullOrWhiteSpace(b.AudioFilePath)).ToArray())
             {
                 var candidates = providers
@@ -2455,9 +2464,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 await _repository.UpsertAsync(linked, cancellationToken);
                 await _repository.RemoveAsync(local.Id, cancellationToken);
                 providers.Remove(p);
-                changed = true;
             }
-            if (changed) _allBooks = await _repository.GetBooksAsync(cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception) { /* best effort; the two cards simply stay separate */ }
@@ -2522,8 +2529,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// <summary>Link imported books to Audible titles and merge duplicate files; refreshes the lists.</summary>
     public async Task CleanUpLibraryAsync(CancellationToken cancellationToken = default)
     {
-        await LinkImportedBooksToAudibleAsync(cancellationToken);
-        await MergeDuplicateLocalBooksAsync(cancellationToken);
+        await ProfileWorkerStepAsync("link imports to Audible", () => LinkImportedBooksToAudibleAsync(cancellationToken), cancellationToken);
+        await ProfileWorkerStepAsync("merge duplicate local books", () => MergeDuplicateLocalBooksAsync(cancellationToken), cancellationToken);
         _allBooks = await _repository.GetBooksAsync(cancellationToken);
         ApplyFilter(_allBooks);
         RefreshAudibleBooks(_allBooks);
@@ -3541,11 +3548,46 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void ApplyFilter(IReadOnlyList<Audiobook> source, bool refreshLocal = true)
     {
         if (refreshLocal) RefreshLocalAudioBooks(source);
+        var snapshot = source.ToArray();
         var query = SearchText.Trim();
+        var filterIndex = _catalogueFilterIndex;
+        var ascending = _sortAscending;
+        var generation = Interlocked.Increment(ref _filterGeneration);
+
+        // A large local catalogue can take long enough to block typing and scrolling.
+        // Keep the small-list path synchronous for instant UI updates; sort/filter larger
+        // snapshots on a worker and only touch ObservableCollections on the UI dispatcher.
+        if (snapshot.Length >= 256)
+        {
+            _ = Task.Run(() => FilterBooks(snapshot, query, filterIndex, ascending))
+                .ContinueWith(task =>
+                {
+                    if (task.IsCanceled) return;
+                    if (task.IsFaulted)
+                    {
+                        DiagnosticLog.Write("background catalogue filter failed: " + task.Exception?.GetBaseException().GetType().Name);
+                        return;
+                    }
+                    var result = task.Result;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (generation != Volatile.Read(ref _filterGeneration)) return;
+                        ApplyFilterResults(result);
+                    });
+                }, TaskScheduler.Default);
+            return;
+        }
+
+        ApplyFilterResults(FilterBooks(snapshot, query, filterIndex, ascending));
+    }
+
+    private static Audiobook[] FilterBooks(
+        IReadOnlyList<Audiobook> source, string query, int filterIndex, bool ascending)
+    {
         var matches = source.Where(book =>
-            (_catalogueFilterIndex == 0 ||
-             (_catalogueFilterIndex == 1 && book.CanDelete) ||
-             (_catalogueFilterIndex == 2 && !book.CanDelete)) &&
+            (filterIndex == 0 ||
+             (filterIndex == 1 && book.CanDelete) ||
+             (filterIndex == 2 && !book.CanDelete)) &&
             (string.IsNullOrEmpty(query) ||
              book.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              book.Author.Contains(query, StringComparison.OrdinalIgnoreCase) ||
@@ -3553,15 +3595,22 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
              book.Series.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              book.Genre.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              book.Description.Contains(query, StringComparison.OrdinalIgnoreCase)));
-        matches = _sortAscending
+        return (ascending
             ? matches.OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
-            : matches.OrderByDescending(book => book.Title, StringComparer.OrdinalIgnoreCase);
+            : matches.OrderByDescending(book => book.Title, StringComparer.OrdinalIgnoreCase)).ToArray();
+    }
+
+    private void ApplyFilterResults(IReadOnlyList<Audiobook> matches)
+    {
+        var update = Stopwatch.StartNew();
         Books.Clear();
         foreach (var book in matches) Books.Add(book);
         OnPropertyChanged(nameof(Books));
         OnPropertyChanged(nameof(HasBooks));
         OnPropertyChanged(nameof(CatalogueSummaryLabel));
         OnPropertyChanged(nameof(EmptyMessage));
+        if (update.ElapsedMilliseconds > 150)
+            DiagnosticLog.Write($"UI catalogue collection update took {update.ElapsedMilliseconds}ms items={matches.Count}");
     }
 
     private void SetField(ref string field, string value, [CallerMemberName] string? propertyName = null)

@@ -73,7 +73,7 @@ public sealed class TorrentTests : IDisposable
         public Task SaveAsync(TorrentData d, CancellationToken c = default) { Data = d; return Task.CompletedTask; }
     }
 
-    private sealed class FakeEngine(IReadOnlyList<TorrentFileInfo> files) : ITorrentEngine
+    private sealed class FakeEngine(IReadOnlyList<TorrentFileInfo> files, bool waitForPeers = false) : ITorrentEngine
     {
         public int Calls;
         public IReadOnlyList<int> Chosen = [];
@@ -85,6 +85,10 @@ public sealed class TorrentTests : IDisposable
             Calls++;
             progress.Report(new TorrentProgress(0, 0, true));
             Chosen = select(files);
+            var selectedBytes = Chosen.Sum(i => files[i].Size);
+            if (waitForPeers)
+                progress.Report(new TorrentProgress(0, selectedBytes, false, Peers: 0,
+                    WaitingForPeers: true, AvailablePeers: 0));
             var paths = new List<string>();
             foreach (var i in Chosen)
             {
@@ -131,6 +135,48 @@ public sealed class TorrentTests : IDisposable
         Assert.Equal("Moby Dick", named);
         Assert.Contains(progress.Items, p => p.Stage == DownloadStages.Resolving);
         Assert.Contains(progress.Items, p => p.Stage == DownloadStages.Downloading && p.Percentage == 100);
+    }
+
+    [Fact]
+    public async Task Transport_ReportsWaitingForPeersAfterMetadataIsLoaded()
+    {
+        var files = new List<TorrentFileInfo>
+        {
+            new("Moby/01.mp3", 1000), new("Moby/sample.mp3", 500), new("Moby/cover.jpg", 20)
+        };
+        var progress = new Capture();
+        var engine = new FakeEngine(files, waitForPeers: true);
+
+        await Transport(StoreWithEntry(), engine).FetchAsync(QueueItem(), progress);
+
+        Assert.Contains(progress.Items, item => item.Stage == DownloadStages.WaitingForPeers && item.Percentage is null);
+        Assert.DoesNotContain(progress.Items, item => item.Stage == DownloadStages.Downloading && item.Percentage == 0);
+    }
+
+    [Fact]
+    public async Task Library_ReportsWhichMetadataFilesAreActuallySelectedForDownload()
+    {
+        var files = new List<TorrentFileInfo>
+        {
+            new("Moby/01.mp3", 1000), new("Moby/sample.mp3", 500),
+            new("Moby/cover.jpg", 20), new("Moby/book.zip", 4000)
+        };
+        var store = StoreWithEntry();
+        store.Data.Entries[0].Files = files;
+        var library = new Library();
+        var service = new TorrentLibraryService(store, library, new FakeEngine(files),
+            Path.Combine(_root, "torrent-files"), Path.Combine(_root, "staging"));
+
+        var readiness = await service.GetDownloadReadinessAsync($"torrent:{Hash}");
+
+        Assert.NotNull(readiness);
+        Assert.Equal(4, readiness.TotalFiles);
+        Assert.True(readiness.IsReady);
+        Assert.Contains("Moby/01.mp3", readiness.SelectedPaths);
+        Assert.Contains("Moby/cover.jpg", readiness.SelectedPaths);
+        Assert.DoesNotContain("Moby/sample.mp3", readiness.SelectedPaths);
+        Assert.DoesNotContain("Moby/book.zip", readiness.SelectedPaths);
+        Assert.Equal(1020, readiness.SelectedBytes);
     }
 
     [Fact]

@@ -381,13 +381,15 @@
             </StackPanel>
             <StackPanel Spacing="8" IsVisible="{Binding IsDetailTorrentBook}">
               <TextBlock Text="FILES IN THIS TORRENT" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
+              <TextBlock Text="{Binding DetailTorrentReadinessLabel}" FontSize="12" Opacity="0.8" TextWrapping="Wrap"/>
               <TextBlock Text="File list appears once the torrent's details have been fetched." FontSize="12" Opacity="0.65" IsVisible="{Binding HasNoDetailTorrentFiles}"/>
               <ItemsControl ItemsSource="{Binding DetailTorrentFiles}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                    <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,4">
                       <TextBlock Grid.Column="0" Text="{Binding Name}" TextWrapping="Wrap" FontSize="13"/>
-                      <TextBlock Grid.Column="1" Text="{Binding SizeLabel}" FontSize="12" Opacity="0.65" Margin="8,0,0,0"/>
+                      <TextBlock Grid.Column="1" Text="{Binding SelectionLabel}" FontSize="11" Opacity="0.7" Margin="8,0,0,0"/>
+                      <TextBlock Grid.Column="2" Text="{Binding SizeLabel}" FontSize="12" Opacity="0.65" Margin="8,0,0,0"/>
                     </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>

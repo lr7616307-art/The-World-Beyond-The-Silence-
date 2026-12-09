@@ -2472,12 +2472,11 @@ public partial class MainView : UserControl
                     // cannot always be bookmarked one by one. That is fine.
                     DiagnosticLog.Write("file bookmark not taken: " + ex.Message);
                 }
-                if (reference is null)
-                {
-                    var address = files[i].Path.AbsoluteUri;
-                    if (AudioPath.IsReference(address)) reference = address;
-                }
-                DiagnosticLog.Write("import " + files[i].Name + " reference=" + (reference is null ? "none (will copy)" : "yes"));
+                // Do not turn an arbitrary content:// path into a stored reference. It may work
+                // only for this picker session and fail after Android revokes the transient grant.
+                // A missing persistable bookmark deliberately falls back to LocalAudioImportService,
+                // which copies the stream into app-managed storage.
+                DiagnosticLog.Write("import " + files[i].Name + " reference=" + (reference is null ? "none (copy to managed storage)" : "persisted"));
                 await using var stream = await files[i].OpenReadAsync();
                 switch (await _viewModel.ImportAudiobookAsync(files[i].Name, stream, default, reference))
                 {
