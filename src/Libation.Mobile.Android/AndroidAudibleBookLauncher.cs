@@ -1,19 +1,17 @@
 using Android.App;
 using Android.Content;
+using Libation.Mobile.Core;
 
 namespace Libation.Mobile.Android;
 
-/// <summary>Opens one Audible title page (the page that shows everything about the book) with the phone's default handler.</summary>
+/// <summary>Opens one Audible title page with the device's default handler and Audible's source attribution.</summary>
 internal static class AndroidAudibleBookLauncher
 {
     public static Task OpenAsync(Application application, string asin, string marketplace)
     {
         ArgumentNullException.ThrowIfNull(application);
-        ArgumentException.ThrowIfNullOrWhiteSpace(asin);
-
-        var host = GetAudibleHost(marketplace);
-        var url = $"https://{host}/pd/{System.Uri.EscapeDataString(asin.Trim())}";
-        var uri = global::Android.Net.Uri.Parse(url);
+        var titleUri = AudibleMarketplacePageAddress.CreateTitlePageUri(asin, marketplace);
+        var uri = global::Android.Net.Uri.Parse(titleUri.AbsoluteUri);
         var appIntent = new Intent(Intent.ActionView, uri);
         appIntent.AddFlags(ActivityFlags.NewTask);
 
@@ -30,20 +28,4 @@ internal static class AndroidAudibleBookLauncher
 
         return Task.CompletedTask;
     }
-
-    private static string GetAudibleHost(string? marketplace)
-        => marketplace?.Trim().ToLowerInvariant() switch
-        {
-            "in" => "www.audible.in",
-            "uk" => "www.audible.co.uk",
-            "de" => "www.audible.de",
-            "fr" => "www.audible.fr",
-            "ca" => "www.audible.ca",
-            "au" => "www.audible.com.au",
-            "it" => "www.audible.it",
-            "es" => "www.audible.es",
-            "jp" => "www.audible.co.jp",
-            "br" => "www.audible.com.br",
-            _ => "www.audible.com"
-        };
 }
