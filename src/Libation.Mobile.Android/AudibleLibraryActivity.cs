@@ -132,7 +132,7 @@ public sealed class AudibleLibraryActivity : Activity
 
     private void GoBackOrClose()
     {
-        if (_webView?.CanGoBack == true) _webView.GoBack();
+        if (_webView is not null && _webView.CanGoBack()) _webView.GoBack();
         else FinishPage(false);
     }
 
