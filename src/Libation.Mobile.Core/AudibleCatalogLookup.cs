@@ -31,7 +31,26 @@ public sealed record AudibleCatalogMatch(
 /// </summary>
 public sealed class AudibleCatalogLookup(HttpClient http)
 {
-    private static readonly string[] Marketplaces = ["com", "co.uk", "in"];
+    // Keep the India/US/UK indices stable; the selected account marketplace determines
+    // which Audible catalogue supplies the ASINs that will later be opened in that store.
+    private static readonly string[] Marketplaces = ["com", "co.uk", "in", "de", "fr", "ca", "com.au", "it", "es", "co.jp", "com.br"];
+
+    public static int GetMarketIndex(string? marketplace)
+        => (marketplace ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "us" or "com" => 0,
+            "uk" or "co.uk" => 1,
+            "in" => 2,
+            "de" => 3,
+            "fr" => 4,
+            "ca" => 5,
+            "au" or "com.au" => 6,
+            "it" => 7,
+            "es" => 8,
+            "jp" or "co.jp" => 9,
+            "br" or "com.br" => 10,
+            _ => throw new ArgumentException("The selected Audible marketplace is not supported.", nameof(marketplace))
+        };
 
     public static string Normalize(string? value)
         => new((value ?? string.Empty).Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
@@ -97,10 +116,12 @@ public sealed class AudibleCatalogLookup(HttpClient http)
     public const int SearchPageSize = 30;
     private const string SearchGroups = "contributors,media,product_desc,series,product_attrs";
 
-    /// <summary>One page of the public Audible catalogue. Pass the returned marketplace back in for later pages.</summary>
+    /// <summary>One page from the selected Audible catalogue. Reuse the returned market index for later pages; -1 is reserved for legacy cross-market searches.</summary>
     public async Task<AudibleSearchPage> SearchPageAsync(string query, int page, int marketIndex = -1, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return new AudibleSearchPage([], marketIndex, false);
+        if (marketIndex < -1 || marketIndex >= Marketplaces.Length)
+            throw new ArgumentOutOfRangeException(nameof(marketIndex));
         var markets = marketIndex >= 0 ? new[] { marketIndex } : Enumerable.Range(0, Marketplaces.Length).ToArray();
         foreach (var index in markets)
         {
