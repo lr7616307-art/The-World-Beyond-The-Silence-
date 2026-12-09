@@ -183,7 +183,6 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter
 
             DiagnosticLog.Write($"torrent {tag} finished");
             var paths = chosen.OrderBy(i => i).Select(i => Path.GetRelativePath(saveDirectory, files[i].FullPath)).ToList();
-            var metadata = new TorrentMetadata(manager.InfoHashes.V1OrV2.ToHex().ToLowerInvariant(), manager.Name, infos);
             return new TorrentDownloadResult(metadata, paths);
         }
         finally
