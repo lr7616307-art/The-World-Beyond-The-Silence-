@@ -17,7 +17,7 @@ public sealed class AudibleSearchItemTests
         var item = new AudibleSearchItem(result, isAdded: false);
 
         Assert.True(item.CanAdd);
-        Assert.Equal(inMembership == true ? "Available" : "Unavailable", item.AvailabilityNote);
+        Assert.Equal(inMembership == true ? "Included in membership" : "Buy", item.AvailabilityNote);
     }
 
     [Fact]
