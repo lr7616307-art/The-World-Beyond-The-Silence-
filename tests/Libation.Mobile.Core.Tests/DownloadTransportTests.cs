@@ -45,12 +45,12 @@ public sealed class DownloadTransportTests
     }
 
     [Fact]
-    public void SourceFolders_LeaveExistingLayoutAlone()
+    public void SourcePrefixes_AreAppliedToBookFoldersInsteadOfParentFolders()
     {
-        Assert.Null(DownloadFolders.SourceFolderName(AudiobookSource.Audible));
-        Assert.Null(DownloadFolders.SourceFolderName(AudiobookSource.Local));
-        Assert.Equal("Telegram", DownloadFolders.SourceFolderName(AudiobookSource.Telegram));
-        Assert.Equal("Torrent", DownloadFolders.SourceFolderName(AudiobookSource.Torrent));
+        Assert.Equal(string.Empty, DownloadFolders.SourcePrefix(AudiobookSource.Audible));
+        Assert.Equal(string.Empty, DownloadFolders.SourcePrefix(AudiobookSource.Local));
+        Assert.Equal("tg_", DownloadFolders.SourcePrefix(AudiobookSource.Telegram));
+        Assert.Equal("tr_", DownloadFolders.SourcePrefix(AudiobookSource.Torrent));
     }
 
     [Fact]
