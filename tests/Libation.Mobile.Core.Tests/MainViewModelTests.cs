@@ -659,9 +659,18 @@ public sealed class MainViewModelTests
         Assert.Equal(32, vm.VisibleLocalAudioBooks.Count);
         Assert.True(vm.HasMoreHomeLocalAudiobooks);
 
+        var collectionNotifications = 0;
+        vm.VisibleLocalAudioBooks.CollectionChanged += (_, args) =>
+        {
+            collectionNotifications++;
+            Assert.Equal(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, args.Action);
+        };
+
         vm.LoadMoreHomeLocalAudiobooks();
+        Assert.Equal(1, collectionNotifications);
         Assert.Equal(56, vm.VisibleLocalAudioBooks.Count);
         vm.LoadMoreHomeLocalAudiobooks();
+        Assert.Equal(2, collectionNotifications);
         Assert.Equal(70, vm.VisibleLocalAudioBooks.Count);
         Assert.False(vm.HasMoreHomeLocalAudiobooks);
 
