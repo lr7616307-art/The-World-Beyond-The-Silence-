@@ -84,8 +84,9 @@ jobs:
               || { echo "Not 16 KB aligned"; exit 1; }
             echo "16 KB aligned"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
+          compression-level: 0
           name: rust-core-${{ matrix.abi }}
           path: out/${{ matrix.abi }}/librust_core.so
           if-no-files-found: error

@@ -37,7 +37,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Fetch LibriSync Rust core for this ABI
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: rust-core-${{ matrix.abi }}
           path: src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}
@@ -90,8 +90,9 @@ jobs:
           unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u
           unzip -l "$apk" | grep -q "lib/${{ matrix.abi }}/librust_core.so"
           [ "$(unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u | wc -l)" = 1 ]
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
+          compression-level: 0
           name: lab-${{ matrix.name }}-signed-apk
           path: src/Libation.Mobile.Android/bin/Release/net10.0-android36.0/${{ matrix.rid }}/publish/*-Signed.apk
           if-no-files-found: error

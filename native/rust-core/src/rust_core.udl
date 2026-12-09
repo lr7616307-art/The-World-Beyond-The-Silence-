@@ -1,3 +1,0 @@
-namespace rust_core {
-    string log_from_rust(string message);
-};
