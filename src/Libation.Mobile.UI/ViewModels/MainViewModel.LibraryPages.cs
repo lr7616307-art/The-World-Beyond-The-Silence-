@@ -448,7 +448,17 @@ public sealed partial class MainViewModel
             }
 
             AudibleSearchStatus = $"Checking whether “{result.Title}” is now in your Audible library…";
+            var previousSuccessfulSync = LastSuccessfulSync;
             await SyncLibraryAsync();
+
+            // SyncLibraryAsync preserves the existing local catalogue when the remote
+            // request fails. A stale local row must never be treated as proof that
+            // Audible accepted the new library addition.
+            if (LastSuccessfulSync is null || LastSuccessfulSync == previousSuccessfulSync)
+            {
+                AudibleSearchStatus = "Audible was not able to confirm a fresh library sync. The title has not been marked Added; check your connection and sync again.";
+                return;
+            }
 
             if (!_allBooks.Any(book => string.Equals(book.Id, id, StringComparison.Ordinal)))
             {
