@@ -2,48 +2,56 @@
 
 ## Product structure
 
-The Android app is being developed incrementally around four primary destinations:
+The Android app is organized around four primary destinations:
 
-1. **Home** — downloaded audiobooks and playback.
-2. **Library** — Audible-synced catalogue, search, sorting and download selection.
-3. **Account** — Audible sign-in, marketplace and identity/token lifecycle.
-4. **Settings** — storage, naming, download behavior, network policy, backup and diagnostics.
+1. **Home** — the user's playable/downloaded audiobooks across sources.
+2. **Library** — source catalogues in separate Audible, Telegram and Torrent tabs, with source-aware search and synchronization.
+3. **Accounts** — independent Audible and Telegram account state and connection flows.
+4. **Settings** — storage, download behavior, source configuration, backup and diagnostics.
 
-Audiobook details and the chapter-aware player are shared flows reached from Home and Library. Torrent/magnet support is explicitly out of scope for the current delivery.
+Audiobook details and the chapter-aware player are shared flows reached from Home and Library. Torrent support is a generic, user-supplied magnet/`.torrent` import path, not a catalogue scraper.
 
 ## Layers
 
-- **Core**: mobile domain models, repositories, queue, download abstractions and platform-neutral interfaces.
+- **Core**: domain models, source-aware repositories, sync coordinator, queue, transports and platform-neutral interfaces.
 - **UI**: Avalonia views and view models shared across supported targets.
-- **Android**: Android application host, foreground playback service, secure storage and Android-specific lifecycle integration.
-- **Audible adapter**: AudibleApi integration for account identity, token refresh and library catalogue retrieval.
+- **Android**: application host, Media3 playback and foreground services, secure storage, Android notifications and storage integration.
+- **Audible adapter**: account identity, token refresh, catalogue retrieval and provider-authorized download/licensing contracts.
+- **Telegram adapter**: account/session handling, selected-chat catalogue scanning and media download transport.
+- **Torrent adapter**: user-supplied magnet and `.torrent` handling with persisted transfer state.
+- **Archives**: shared archive inspection and extraction for supported download sources.
 
 ## Integration and security principles
 
 1. Audit upstream project references before adding dependencies; avoid importing the complete desktop application or its database stack into Android.
 2. Keep Android storage, foreground work, media playback and secure key handling behind narrow platform interfaces.
-3. Treat Audible identity snapshots, tokens, cookies, private keys and device metadata as secrets. Never log them or include them in catalogue backups.
-4. Use provider-issued download URLs and the official Widevine licensing flow for protected Audible media. Do not implement AAX decryption or DRM circumvention.
+3. Treat Audible identity snapshots, tokens, cookies, private keys, Telegram sessions and device metadata as secrets. Never log them or include them in catalogue backups.
+4. Use provider-authorized media access and the official Widevine licensing flow for protected Audible media. Do not implement AAX decryption or DRM circumvention.
 5. Verify the requested and returned DRM type; do not silently treat protected downloads as ordinary playable audio.
-6. Preserve applicable GPL-3.0 and dependency licensing notices and publish corresponding source when distributing derived binaries.
+6. Telegram access is limited to the signed-in user's account and selected chats; protected no-save/no-forward media is not downloaded.
+7. Torrent import is user-directed. The app must not imply that a magnet or torrent is lawful merely because the transfer protocol accepts it.
+8. Preserve applicable GPL-3.0 and dependency licensing notices and publish corresponding source when distributing derived binaries.
 
-## Implemented today
+## Implemented in the development branch
 
 - A JSON-backed local audiobook catalogue with search, sorting/filtering, editing, backup export/import and local audio import.
-- A persistent download queue abstraction with retry/removal and a generic HTTPS streaming downloader. The generic downloader does not authenticate to Audible, discover Audible media URLs or decrypt protected content.
-- Audible account authentication and identity refresh adapters using AudibleApi, plus a library catalogue provider.
-- Android local-file playback through Media3 ExoPlayer hosted by an Android foreground service. The service owns playback independently of the Avalonia view. Playback position is checkpointed periodically and when the view unloads.
-- CI builds for ARMv7 and ARM64 targets. ARMv7 remains essential for the current Android 10 device compatibility target.
+- Source-aware Audible, Telegram and Torrent catalogue entries, separate library tabs and per-source synchronization.
+- Telegram phone/code/optional-2FA connection flow, encrypted session persistence, selected-chat scanning and metadata-only catalogue entries until the user requests a download.
+- User-supplied magnet/`.torrent` imports, a shared source-aware download queue, resumable transfer state and foreground progress integration.
+- Shared archive extraction and multi-track book import; multi-track playback uses one timeline with track/chapter navigation and saved playback position.
+- Matching that favors exact source identity and identical media sets; uncertain matches remain marked for review rather than being silently merged.
+- Audible account/library adapters and provider-authorized download/licensing components.
+- Android local-file playback through Media3 ExoPlayer hosted by an Android foreground service.
+- CI builds for ARMv7 and ARM64. The latest recorded run passed 749 .NET tests, Rust unit tests and both Android ABI builds.
 
-## In progress / not yet complete
+## Remaining verification and release work
 
-- The four-destination navigation shell and separation of Home, Library, Account and Settings.
-- Reconnecting the UI to an already-running playback service after view recreation, including restoring the selected audiobook identity.
-- Audible account UI and secure Android-backed persistence validation.
-- The provider-authorized Audible download and offline Widevine license pipeline, followed by protected local playback.
-- Player chapters, richer metadata, lock-screen/media-session controls and robust process-restart recovery.
-- Download quality, multi-select/batch queueing, storage layout controls, Wi-Fi-only policy and diagnostics.
+- Physical-device acceptance on Android 10/ARMv7 and a newer Android/ARM64 device. CI compilation and unit tests are not substitutes for login, download, notification, storage and playback tests on a phone.
+- End-to-end verification of real Audible and Telegram accounts, credential/session recovery and provider-side failures.
+- Long-running Telegram/torrent downloads, process-death recovery, archive handling, storage exhaustion and multi-track playback after restart.
+- A resolution UI for uncertain **Needs review** matches and a password-entry flow for encrypted archives.
+- Production signing and distribution configuration. The current workflow artifacts are lab-signed and use the separate `org.libationmobile.lab` application ID.
 
 ## Release discipline
 
-A successful CI build is necessary but does not replace final-device verification. Do not label a feature complete until its real Android behavior and failure paths have been verified. Intermediate builds are for engineering validation; user acceptance is intended for a release candidate rather than disposable prototypes.
+A successful CI build is necessary but does not replace final-device verification. Do not label a feature complete until its real Android behavior and failure paths have been verified. The lab APK is for engineering and acceptance testing, not a production/store release. Merge to `main` only after the user explicitly approves it.

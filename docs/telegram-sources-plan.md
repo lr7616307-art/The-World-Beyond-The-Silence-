@@ -5,7 +5,7 @@ Rule: every Part ends with green CI (tests + ARMv7 + ARM64) and a short note of 
 Rule: Audible behaviour must stay identical until Part J. Existing data (library.json, queue, settings, playback positions) must load unchanged.
 CI is the only compiler; run `gh workflow run android.yml --ref claude/telegram-audiobook-bay` if a push does not trigger it.
 
-## 0. Scope decision (needs user confirmation, see questions)
+## 0. Scope decision (confirmed by the user)
 - IN: Telegram connector, shared multi-track audiobooks, shared archive extraction, generic torrent/magnet transport, library tabs, universal settings, sync coordinator.
 - OUT (assistant's decision, independent of whether a login is needed): an Audiobook Bay site scraper/login connector. Its catalogue is overwhelmingly unlicensed copies; the assistant will not build it. A neutral "Add magnet link / .torrent file" import (user supplies the link) covers legitimate torrents (public-domain, LibriVox, own files).
 - Telegram: only the user's own account and chats they selected; protected (no-forward/no-save) media is never downloaded.
@@ -81,9 +81,20 @@ Done when: failure of one source never removes another source's data (tests).
 ### Part K — Regression and release
 Full tests, ARMv7/ARM64 builds, device checklist (Android 10 + newer), docs update, memory/notes update. Merge to `main` only on user approval.
 
-## 2.1 Status (2026-12-07)
-Parts A–J are implemented on `claude/telegram-audiobook-bay` and pass CI (712 tests, ARMv7 + ARM64 builds). Part K: see
-`docs/multi-source-device-checklist.md`. Nothing is device-verified; `main` is untouched until the user approves a merge.
+## 2.1 Status (2026-12-09)
+
+Parts A–J are implemented on `claude/telegram-audiobook-bay`. The latest recorded CI run at commit
+`7305af63550e57cdc76286a779e4cb1c003e6bb6` (Android lab build run #201) passed:
+
+- .NET core tests: **749 passed, 0 failed, 0 skipped**.
+- Rust unit tests: passed.
+- Android native builds: ARMv7 (`armeabi-v7a`) and ARM64 (`arm64-v8a`) passed.
+- Signed lab APK packaging: both ABI variants passed.
+
+Run: https://github.com/lr7616307-art/The-World-Beyond-The-Silence-/actions/runs/48231598465
+
+Part K (regression and release) is **in progress**, not fully complete. The build artifacts are lab-signed test packages, not production releases. Physical-device checks listed in
+`docs/multi-source-device-checklist.md` remain outstanding. CI cannot verify real account login, Telegram API-secret configuration, on-device install/upgrade, Android notifications, long-running downloads or playback recovery. `main` remains untouched and must not be updated without the user's approval.
 
 ## 3. Order and dependencies
 A → B → C → D → (E, F in parallel) → G → H → I → J → K. A–D are source-agnostic and safe to ship alone.

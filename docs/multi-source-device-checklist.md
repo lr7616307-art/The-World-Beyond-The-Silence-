@@ -1,7 +1,18 @@
 # Multi-source library: what exists and what to check on a phone
 
-Branch `claude/telegram-audiobook-bay` (Parts A–J). Everything below is built and covered by automated tests
-(712 passing in CI), but **nothing has been verified on a device yet**. `main` does not contain any of it.
+Branch `claude/telegram-audiobook-bay` (Parts A–J). **The latest recorded CI build passed, but nothing has been verified on a physical device yet.** `main` does not contain this branch's multi-source work.
+
+## Latest automated build (2026-12-09)
+
+- Commit: `7305af63550e57cdc76286a779e4cb1c003e6bb6`.
+- [GitHub Actions run #201](https://github.com/lr7616307-art/The-World-Beyond-The-Silence-/actions/runs/48231598465): success.
+- .NET tests: **749 passed, 0 failed, 0 skipped**.
+- Rust unit tests: passed.
+- Native and Android APK jobs: ARMv7 and ARM64 both passed.
+- ARMv7 lab APK: 30,072,878 bytes; [download artifact](https://github.com/lr7616307-art/The-World-Beyond-The-Silence-/actions/runs/48231598465/artifacts/16249534502).
+- ARM64 lab APK: 31,289,040 bytes; [download artifact](https://github.com/lr7616307-art/The-World-Beyond-The-Silence-/actions/runs/48231598465/artifacts/16249824255).
+
+The APKs use application ID `org.libationmobile.lab` and a lab signing identity. The workflow checks that each APK contains only its intended native ABI. CI does not install the APK on a physical phone or prove real-account, storage, notification, download or playback behavior. Keep every phone-checklist item below unchecked until it is actually performed.
 
 ## What was added
 
