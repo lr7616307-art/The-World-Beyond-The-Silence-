@@ -93,7 +93,7 @@ Parts A–J are implemented on `claude/telegram-audiobook-bay`. The latest recor
 
 Run: https://github.com/lr7616307-art/The-World-Beyond-The-Silence-/actions/runs/48231598465
 
-Part K (regression and release) is **in progress**, not fully complete. The build artifacts are lab-signed test packages, not production releases. Physical-device checks listed in
+Part K (regression and release) is **in progress**, not fully complete. The current Library UI labels its third view Audiobook Bay while the original Part E describes a Torrent tab; the generic torrent import is available via a separate manual Add Torrent action. This UI divergence is documented in the device checklist. The Audiobook Bay site connector remains outside the agreed multi-source scope and was not extended in this phase. The build artifacts are lab-signed test packages, not production releases. Physical-device checks listed in
 `docs/multi-source-device-checklist.md` remain outstanding. CI cannot verify real account login, Telegram API-secret configuration, on-device install/upgrade, Android notifications, long-running downloads or playback recovery. `main` remains untouched and must not be updated without the user's approval.
 
 ## 3. Order and dependencies

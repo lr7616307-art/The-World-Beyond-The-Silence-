@@ -7,13 +7,13 @@ An independent, unofficial Android community client project exploring a mobile i
 **Experimental multi-source Android lab build; physical-device acceptance is still pending.** The current development branch contains:
 
 - A local audiobook catalogue with search, sorting, metadata editing, backup/restore and local audio import.
-- Separate Audible, Telegram and Torrent library tabs, with source-aware catalogue synchronization and active-tab search.
+- Audible and Telegram library views plus the current Audiobook Bay-labelled third Library view, with source-aware synchronization and active-view search. Generic torrent/magnet import remains a separate manual Add Torrent action.
 - Audible account/library integration and Telegram phone-number, verification-code and optional 2FA sign-in flows. Telegram credentials are injected at build time; they are not stored in the repository.
 - User-supplied magnet links and `.torrent` imports, using a shared download queue.
 - Multi-track audiobook playback, chapter/track navigation, saved playback position, archive extraction and shared download progress/recovery.
 - Source-aware matching and failure isolation so one unavailable source does not erase another source's catalogue.
 
-These features have automated test coverage, but CI does not prove that authentication, long-running downloads, playback recovery or installation work on a physical Android device. Follow the [multi-source device checklist](docs/multi-source-device-checklist.md) before treating the branch as ready for normal use.
+The current third Library view is labelled Audiobook Bay; that is distinct from the generic, user-supplied torrent/magnet import path. The earlier multi-source plan excludes extending the Audiobook Bay site connector because of the licensing risks around its catalogue. This release-hardening phase does not extend that connector. These features have automated test coverage, but CI does not prove that authentication, long-running downloads, playback recovery or installation work on a physical Android device. Follow the [multi-source device checklist](docs/multi-source-device-checklist.md) before treating the branch as ready for normal use.
 
 ## Latest automated build
 

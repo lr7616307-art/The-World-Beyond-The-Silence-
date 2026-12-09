@@ -5,11 +5,11 @@
 The Android app is organized around four primary destinations:
 
 1. **Home** — the user's playable/downloaded audiobooks across sources.
-2. **Library** — source catalogues in separate Audible, Telegram and Torrent tabs, with source-aware search and synchronization.
+2. **Library** — Audible and Telegram views plus the current Audiobook Bay-labelled third view, with source-aware search and synchronization. Generic torrent/magnet import is provided separately through the manual Add Torrent flow.
 3. **Accounts** — independent Audible and Telegram account state and connection flows.
 4. **Settings** — storage, download behavior, source configuration, backup and diagnostics.
 
-Audiobook details and the chapter-aware player are shared flows reached from Home and Library. Torrent support is a generic, user-supplied magnet/`.torrent` import path, not a catalogue scraper.
+Audiobook details and the chapter-aware player are shared flows reached from Home and Library. The generic torrent transport is a user-supplied magnet/`.torrent` import path. The Audiobook Bay-labelled view and its service code are separate existing code; the multi-source plan excludes extending that third-party catalogue connector because of licensing risk.
 
 ## Layers
 
@@ -35,7 +35,7 @@ Audiobook details and the chapter-aware player are shared flows reached from Hom
 ## Implemented in the development branch
 
 - A JSON-backed local audiobook catalogue with search, sorting/filtering, editing, backup export/import and local audio import.
-- Source-aware Audible, Telegram and Torrent catalogue entries, separate library tabs and per-source synchronization.
+- Source-aware Audible, Telegram and Torrent catalogue/download models with per-source synchronization; the current UI places generic Torrent import under the manual Add Torrent flow rather than a dedicated Torrent tab.
 - Telegram phone/code/optional-2FA connection flow, encrypted session persistence, selected-chat scanning and metadata-only catalogue entries until the user requests a download.
 - User-supplied magnet/`.torrent` imports, a shared source-aware download queue, resumable transfer state and foreground progress integration.
 - Shared archive extraction and multi-track book import; multi-track playback uses one timeline with track/chapter navigation and saved playback position.

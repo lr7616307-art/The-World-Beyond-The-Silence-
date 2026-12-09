@@ -18,7 +18,7 @@ The APKs use application ID `org.libationmobile.lab` and a lab signing identity.
 
 | Area | Behaviour |
 | --- | --- |
-| Library tabs | Audible, Telegram and Torrent tabs. One Sync icon syncs all sources; search icon searches the active tab. |
+| Library views | Audible, Telegram and the current Audiobook Bay-labelled third view. One Sync icon syncs the configured sources; search icon searches the active view. Generic torrent/magnet import is a separate manual Add Torrent action. |
 | Telegram | Phone → code → optional 2FA login. Pick chats, scan all history (paged, resumable, flood-wait aware). Metadata only until you tap download. Protected (no-save) media is never downloaded. |
 | Torrent | Add a magnet link or `.torrent` file. Audio files picked automatically (samples/junk skipped). Stops sharing when finished. |
 | Downloads | Shared pipeline: free-space check, file-level resume, archives (zip/rar/7z) extracted then deleted (setting), result becomes one multi-track book in a `Telegram/` or `Torrent/` folder. |
@@ -51,6 +51,10 @@ Matching: [ ] Import a book by hand, scan a chat with the same title, Sync: the 
 Resources: [ ] Start-up time is not noticeably slower than before. [ ] No crash when low on storage (download fails with a message).
 
 Report anything that fails with the Diagnostics log (Settings → Copy log).
+
+## Current UI/roadmap note
+
+The multi-source plan's original Part E describes a Torrent tab, but the current XAML labels the third Library view Audiobook Bay and exposes generic torrent import through the separate Add Torrent flow. This difference is recorded here so the UI is not misrepresented during acceptance. The release-hardening work did not extend the Audiobook Bay site connector; use the generic torrent transport only for material you are authorized to obtain.
 
 ## Known limits
 
