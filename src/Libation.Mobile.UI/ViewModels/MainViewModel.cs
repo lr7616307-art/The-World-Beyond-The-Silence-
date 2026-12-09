@@ -392,6 +392,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private string _audiobookBaySearchStatus = string.Empty;
     private string _audiobookBayActiveQuery = string.Empty;
     private int? _audiobookBayNextPageNumber;
+    private CancellationTokenSource? _audiobookBayBrowseCts;
+    private int _audiobookBayResultsGeneration;
+    private static readonly SemaphoreSlim AudiobookBayMetadataGate = new(2);
     private AudiobookBayBook? _selectedAudiobookBayBook;
     private readonly HashSet<string> _audiobookBayAddsInProgress = new(StringComparer.OrdinalIgnoreCase);
     private bool _isAudiobookBayEditMode;
@@ -422,7 +425,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string AudiobookBaySearchStatus => _audiobookBaySearchStatus;
     public bool HasAudiobookBaySearchStatus => !string.IsNullOrWhiteSpace(_audiobookBaySearchStatus);
     public bool CanLoadMoreAudiobookBay => _audiobookBayConnected && !_audiobookBayBusy
-        && _audiobookBayNextPageNumber.HasValue && AudiobookBaySearchResults.Count > 0;
+        && _audiobookBayNextPageNumber.HasValue;
     public string AudiobookBaySearchText { get => _audiobookBaySearchText; set { if (_audiobookBaySearchText == value) return; _audiobookBaySearchText = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanSearchAudiobookBay)); } }
     public bool CanSearchAudiobookBay => _audiobookBayConnected && !_audiobookBayBusy && _audiobookBaySearchText.Trim().Length >= 2;
     public bool HasNoTorrentBooks => TorrentBooks.Count == 0;
@@ -555,21 +558,29 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     private async Task LoadAudiobookBayResultsAsync(string query, CancellationToken cancellationToken)
     {
+        _audiobookBayBrowseCts?.Cancel();
+        _audiobookBayBrowseCts?.Dispose();
+        _audiobookBayBrowseCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Interlocked.Increment(ref _audiobookBayResultsGeneration);
+
         _audiobookBayActiveQuery = query;
         _audiobookBayNextPageNumber = null;
         AudiobookBaySearchResults.Clear();
         OnPropertyChanged(nameof(CanLoadMoreAudiobookBay));
-        await LoadAudiobookBayPageAsync(1, append: false, cancellationToken);
+        await LoadAudiobookBayPageAsync(1, append: false, _audiobookBayBrowseCts.Token);
     }
 
     public async Task LoadMoreAudiobookBayAsync(CancellationToken cancellationToken = default)
     {
         if (!CanLoadMoreAudiobookBay || _audiobookBayNextPageNumber is not int nextPage) return;
-        await LoadAudiobookBayPageAsync(nextPage, append: true, cancellationToken);
+        var token = _audiobookBayBrowseCts?.Token ?? cancellationToken;
+        await LoadAudiobookBayPageAsync(nextPage, append: true, token);
     }
 
     private async Task LoadAudiobookBayPageAsync(int pageNumber, bool append, CancellationToken cancellationToken)
     {
+        if (_audiobookBayBusy || cancellationToken.IsCancellationRequested) return;
+        var generation = Volatile.Read(ref _audiobookBayResultsGeneration);
         _audiobookBayBusy = true;
         _audiobookBaySearchStatus = pageNumber == 1
             ? (_audiobookBayActiveQuery.Length == 0
@@ -589,6 +600,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 throw new InvalidOperationException("Audiobook Bay search is unavailable on this platform.");
 
             var page = await _audiobookBayCatalogue.SearchPageAsync(_audiobookBayActiveQuery, pageNumber, cancellationToken);
+            if (cancellationToken.IsCancellationRequested || generation != Volatile.Read(ref _audiobookBayResultsGeneration)) return;
+
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             RefreshTorrentBooks(_allBooks);
             var existing = new HashSet<string>(AudiobookBaySearchResults.Select(book => book.DetailsUrl),
@@ -597,21 +610,30 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             foreach (var result in page.Books)
             {
                 if (!existing.Add(result.DetailsUrl)) continue;
-                var withCover = await CacheAudiobookBayCoverAsync(result, cancellationToken);
-                AudiobookBaySearchResults.Add(withCover with { IsAdded = FindAudiobookBayEntry(_allBooks, withCover) is not null });
+
+                // Render the listing immediately. Covers and full metadata are fetched
+                // after the card is visible, so one slow details page cannot stall a result page.
+                var visible = result with
+                {
+                    IsAdded = FindAudiobookBayEntry(_allBooks, result) is not null
+                };
+                AudiobookBaySearchResults.Add(visible);
                 added++;
+                _ = EnrichAudiobookBayResultAsync(visible, generation, cancellationToken);
             }
 
-            _audiobookBayNextPageNumber = page.NextPageNumber is int next && next > pageNumber ? next : null;
+            // If a page produces no new cards, stop. This prevents infinite scrolling
+            // through empty/duplicate pages when ABB changes its pagination markup.
+            _audiobookBayNextPageNumber = added > 0 && page.NextPageNumber is int next && next > pageNumber
+                ? next
+                : null;
             _audiobookBaySearchStatus = AudiobookBaySearchResults.Count == 0
                 ? (_audiobookBayActiveQuery.Length == 0
                     ? "No recent releases were found."
                     : "No matching audiobooks found. Try another title or author.")
                 : _audiobookBayNextPageNumber.HasValue
-                    ? $"Showing {AudiobookBaySearchResults.Count} audiobook(s). More results are available."
+                    ? $"Showing {AudiobookBaySearchResults.Count} audiobook(s). Scroll down for more."
                     : $"Showing {AudiobookBaySearchResults.Count} audiobook(s). You have reached the end of the results.";
-            if (append && added == 0 && _audiobookBayNextPageNumber.HasValue)
-                _audiobookBaySearchStatus = "No new titles on this page. You can continue loading the next page.";
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)
@@ -628,6 +650,61 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(CanSearchAudiobookBay));
             OnPropertyChanged(nameof(CanLoadMoreAudiobookBay));
             OnPropertyChanged(nameof(AudiobookBaySearchStatus));
+        }
+    }
+
+    /// <summary>
+    /// Loads the full listing fields into a visible search card without making the user
+    /// open each result. The two-request gate keeps metadata scraping from flooding ABB.
+    /// </summary>
+    private async Task EnrichAudiobookBayResultAsync(
+        AudiobookBayBook listing, int generation, CancellationToken cancellationToken)
+    {
+        if (_audiobookBayCatalogue is null) return;
+        var entered = false;
+        try
+        {
+            await AudiobookBayMetadataGate.WaitAsync(cancellationToken);
+            entered = true;
+            if (generation != Volatile.Read(ref _audiobookBayResultsGeneration)) return;
+
+            var details = await _audiobookBayCatalogue.GetDetailsAsync(listing, cancellationToken);
+            if (string.IsNullOrWhiteSpace(details.CoverPath))
+                details = await CacheAudiobookBayCoverAsync(details, cancellationToken);
+
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (generation != Volatile.Read(ref _audiobookBayResultsGeneration)) return;
+                var index = -1;
+                for (var i = 0; i < AudiobookBaySearchResults.Count; i++)
+                {
+                    if (string.Equals(AudiobookBaySearchResults[i].DetailsUrl, listing.DetailsUrl,
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+                if (index < 0) return;
+
+                // Keep the live Added/Adding state if the user tapped the card while
+                // the metadata request was still in flight.
+                var current = AudiobookBaySearchResults[index];
+                AudiobookBaySearchResults[index] = details with
+                {
+                    IsAdded = current.IsAdded,
+                    IsAdding = current.IsAdding
+                };
+            });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("Audiobook Bay metadata enrichment failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            if (entered) AudiobookBayMetadataGate.Release();
         }
     }
 
