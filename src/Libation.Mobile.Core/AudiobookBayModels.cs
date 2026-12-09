@@ -35,6 +35,17 @@ public sealed record AudiobookBayBook(
     public bool HasLocalCover => !string.IsNullOrWhiteSpace(CoverPath);
     public bool HasNoLocalCover => !HasLocalCover;
     public bool HasNarrator => !string.IsNullOrWhiteSpace(Narrator);
+    public bool HasLanguage => !string.IsNullOrWhiteSpace(Language);
+    public bool HasPosted => !string.IsNullOrWhiteSpace(Posted);
+    public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
+    public string DescriptionPreview
+    {
+        get
+        {
+            var text = System.Text.RegularExpressions.Regex.Replace(Description ?? string.Empty, @"\\s+", " ").Trim();
+            return text.Length > 240 ? text[..240].TrimEnd() + "…" : text;
+        }
+    }
     public string DescriptionLabel => string.IsNullOrWhiteSpace(Description) ? "No description was provided with this listing." : Description;
     public string FileSizeLabel => FileSizeBytes > 0 ? FormatSize(FileSizeBytes) : "File size not provided";
     private static string FormatSize(long bytes)
