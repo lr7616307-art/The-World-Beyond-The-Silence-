@@ -38,25 +38,61 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter
         var tag = entry.InfoHash.Length >= 8 ? entry.InfoHash[..8] : entry.InfoHash;
         Directory.CreateDirectory(cacheDirectory);
         Directory.CreateDirectory(saveDirectory);
-        var settings = new EngineSettingsBuilder { CacheDirectory = cacheDirectory }.ToSettings();
+        // Keep DHT state and magnet metadata in the same persistent cache directory so
+        // a restart can bootstrap more quickly. DHT and PEX are enabled for public torrents;
+        // MonoTorrent automatically disables them for private torrents.
+        var settings = new EngineSettingsBuilder
+        {
+            CacheDirectory = cacheDirectory,
+            DhtPort = 0,
+            AllowLocalPeerDiscovery = true,
+            AutoSaveLoadDhtCache = true,
+            AutoSaveLoadMagnetLinkMetadata = true
+        }.ToSettings();
         using var engine = new ClientEngine(settings);
+        var torrentSettings = new TorrentSettingsBuilder
+        {
+            AllowDht = true,
+            AllowPeerExchange = true
+        }.ToSettings();
 
         TorrentManager manager;
         if (entry.TorrentFilePath is { } file && File.Exists(file))
-            manager = await engine.AddAsync(await MtTorrent.LoadAsync(file), saveDirectory);
+            manager = await engine.AddAsync(await MtTorrent.LoadAsync(file), saveDirectory, torrentSettings);
         else if (entry.Magnet is { } magnet && MagnetLink.TryParse(magnet, out var link) && link is not null)
-            manager = await engine.AddAsync(link, saveDirectory);
+            manager = await engine.AddAsync(link, saveDirectory, torrentSettings);
         else
             throw new TorrentException("This torrent has no usable link. Remove it and add it again.");
 
+        var discoveredPeerCount = 0;
+        var failedConnectionCount = 0;
+        string? lastConnectionFailure = null;
+        long lastPeerActivityUtcTicks = DateTime.UtcNow.Ticks;
+        manager.PeersFound += (_, args) =>
+        {
+            if (args.NewPeers <= 0) return;
+            Interlocked.Add(ref discoveredPeerCount, args.NewPeers);
+            Interlocked.Exchange(ref lastPeerActivityUtcTicks, DateTime.UtcNow.Ticks);
+            DiagnosticLog.Write($"torrent {tag} peers found: source={args.GetType().Name} new={args.NewPeers} total={args.NewPeers + args.ExistingPeers}");
+        };
+        manager.ConnectionAttemptFailed += (_, args) =>
+        {
+            Interlocked.Increment(ref failedConnectionCount);
+            Volatile.Write(ref lastConnectionFailure, args.Reason.ToString());
+            DiagnosticLog.Write($"torrent {tag} peer connection failed: reason={args.Reason}");
+        };
+        manager.PeerConnected += (_, _) =>
+            DiagnosticLog.Write($"torrent {tag} peer connected: connected={manager.OpenConnections}");
+        manager.PeerDisconnected += (_, _) =>
+            DiagnosticLog.Write($"torrent {tag} peer disconnected: connected={manager.OpenConnections}");
+
         try
         {
-            DiagnosticLog.Write($"torrent {tag} start");
+            DiagnosticLog.Write($"torrent {tag} start dht_supported={ClientEngine.SupportsDht} dht_allowed={manager.CanUseDht} lpd_allowed={manager.CanUseLocalPeerDiscovery} dht_port={settings.DhtPort} private={manager.HasMetadata && manager.Torrent!.IsPrivate}");
             progress.Report(new TorrentProgress(0, 0, GettingMetadata: !manager.HasMetadata));
             await manager.StartAsync();
 
             // ---- details (magnet links need peers to send them) ----
-            var lastAlive = DateTime.UtcNow;
             var lastLog = DateTime.MinValue;
             while (!manager.HasMetadata)
             {
@@ -65,16 +101,26 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter
                 var peers = manager.OpenConnections;
                 var known = manager.Peers.Available;
                 var now = DateTime.UtcNow;
-                if (peers > 0 || known > 0) lastAlive = now;
+                if (peers > 0)
+                    Interlocked.Exchange(ref lastPeerActivityUtcTicks, now.Ticks);
+                var lastPeerActivity = new DateTime(Interlocked.Read(ref lastPeerActivityUtcTicks), DateTimeKind.Utc);
                 progress.Report(new TorrentProgress(0, 0, true, peers,
                     WaitingForPeers: peers == 0, AvailablePeers: known));
                 if (now - lastLog > TimeSpan.FromSeconds(30))
                 {
                     lastLog = now;
-                    DiagnosticLog.Write($"torrent {tag} details: connected={peers} known={known} state={manager.State}");
+                    DiagnosticLog.Write($"torrent {tag} details: connected={peers} available={known} discovered_total={Volatile.Read(ref discoveredPeerCount)} failed_connections={Volatile.Read(ref failedConnectionCount)} last_failure={Volatile.Read(ref lastConnectionFailure) ?? "none"} state={manager.State}");
                 }
-                if (now - lastAlive > _deadAfter)
-                    throw new TorrentException($"No one is sharing this torrent right now (no peers found for {(int)_deadAfter.TotalMinutes} minutes). It looks dead. Try another link, or try again later.");
+                if (now - lastPeerActivity > _deadAfter)
+                {
+                    var discovered = Volatile.Read(ref discoveredPeerCount);
+                    var failures = Volatile.Read(ref failedConnectionCount);
+                    var lastFailure = Volatile.Read(ref lastConnectionFailure) ?? "none";
+                    var detail = known > 0 || discovered > 0
+                        ? $"MonoTorrent discovered {Math.Max(known, discovered)} peer candidate(s), but no connection delivered metadata. Failed connection attempts: {failures}; last failure: {lastFailure}."
+                        : "No peers have been discovered through the available trackers/DHT.";
+                    throw new TorrentException($"Torrent metadata is still unavailable after {(int)_deadAfter.TotalMinutes} minutes. {detail} Check the magnet's trackers and your network, or try another link.");
+                }
                 await Task.Delay(2000, cancellationToken);
             }
 
@@ -114,10 +160,17 @@ public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter
                 if (now - lastLog > TimeSpan.FromSeconds(60))
                 {
                     lastLog = now;
-                    DiagnosticLog.Write($"torrent {tag} downloading: selected_progress={percent:0.0}% connected={peers} available={availablePeers} state={manager.State}");
+                    DiagnosticLog.Write($"torrent {tag} downloading: selected_progress={percent:0.0}% connected={peers} available={availablePeers} discovered_total={Volatile.Read(ref discoveredPeerCount)} failed_connections={Volatile.Read(ref failedConnectionCount)} last_failure={Volatile.Read(ref lastConnectionFailure) ?? "none"} state={manager.State}");
                 }
-                if (peers == 0 && now - lastMoved > _stalledAfter)
-                    throw new TorrentException($"Torrent metadata is loaded, but the file transfer stalled: no progress and no connected peers for {(int)_stalledAfter.TotalMinutes} minutes. The selected files are still in the torrent, but no peer supplied their data. Retry later; what is already downloaded is kept.");
+                if (now - lastMoved > _stalledAfter)
+                {
+                    var cause = peers > 0
+                        ? $"The {peers} connected peer(s) supplied no selected-file data."
+                        : availablePeers > 0
+                            ? $"{availablePeers} peer candidate(s) were discovered, but none could be connected. Failed attempts: {Volatile.Read(ref failedConnectionCount)}; last failure: {Volatile.Read(ref lastConnectionFailure) ?? "none"}."
+                            : "No peers are connected or currently available from trackers/DHT.";
+                    throw new TorrentException($"Torrent metadata and file selection are valid, but transfer progress has stalled for {(int)_stalledAfter.TotalMinutes} minutes. {cause} The selected files remain listed; the actual audio bytes were not transferred. Retry later. What is already downloaded is kept.");
+                }
                 await Task.Delay(1000, cancellationToken);
             }
 

@@ -59,19 +59,20 @@ public sealed class TorrentDownloadTransport(
                     : p.AvailablePeers > 0
                         ? $"Waiting for metadata peers ({p.AvailablePeers} found)"
                         : "Looking for metadata peers");
-            else if (p.WaitingForPeers)
-                Report(p.BytesDownloaded, p.TotalBytes,
-                    p.AvailablePeers > 0
-                        ? $"{DownloadStages.ConnectingToPeers} ({p.AvailablePeers} found)"
-                        : DownloadStages.WaitingForPeers);
-            else if (Interlocked.Exchange(ref sizeReported, 1) == 0 && onSizeResolved is not null && chosenBytes > 0)
+            else
             {
-                _ = onSizeResolved(item.AudiobookId, chosenBytes);
-                Report(p.BytesDownloaded, p.TotalBytes, DownloadStages.Downloading,
-                    p.TotalBytes > 0 ? Math.Min(100, p.BytesDownloaded * 100.0 / p.TotalBytes) : null);
+                if (Interlocked.Exchange(ref sizeReported, 1) == 0 && onSizeResolved is not null && chosenBytes > 0)
+                    _ = onSizeResolved(item.AudiobookId, chosenBytes);
+
+                if (p.WaitingForPeers)
+                    Report(p.BytesDownloaded, p.TotalBytes,
+                        p.AvailablePeers > 0
+                            ? $"{DownloadStages.ConnectingToPeers} ({p.AvailablePeers} found)"
+                            : DownloadStages.WaitingForPeers);
+                else
+                    Report(p.BytesDownloaded, p.TotalBytes, DownloadStages.Downloading,
+                        p.TotalBytes > 0 ? Math.Min(100, p.BytesDownloaded * 100.0 / p.TotalBytes) : null);
             }
-            else Report(p.BytesDownloaded, p.TotalBytes, DownloadStages.Downloading,
-                p.TotalBytes > 0 ? Math.Min(100, p.BytesDownloaded * 100.0 / p.TotalBytes) : null);
         }), cancellationToken);
 
         // Remember what metadata told us (name and files) so the list can show it and retries skip the lookup.

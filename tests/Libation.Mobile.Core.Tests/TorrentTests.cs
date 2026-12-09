@@ -73,7 +73,7 @@ public sealed class TorrentTests : IDisposable
         public Task SaveAsync(TorrentData d, CancellationToken c = default) { Data = d; return Task.CompletedTask; }
     }
 
-    private sealed class FakeEngine(IReadOnlyList<TorrentFileInfo> files, bool waitForPeers = false) : ITorrentEngine
+    private sealed class FakeEngine(IReadOnlyList<TorrentFileInfo> files, bool waitForPeers = false, int availablePeers = 0) : ITorrentEngine
     {
         public int Calls;
         public IReadOnlyList<int> Chosen = [];
@@ -88,7 +88,7 @@ public sealed class TorrentTests : IDisposable
             var selectedBytes = Chosen.Sum(i => files[i].Size);
             if (waitForPeers)
                 progress.Report(new TorrentProgress(0, selectedBytes, false, Peers: 0,
-                    WaitingForPeers: true, AvailablePeers: 0));
+                    WaitingForPeers: true, AvailablePeers: availablePeers));
             var paths = new List<string>();
             foreach (var i in Chosen)
             {
@@ -151,6 +151,18 @@ public sealed class TorrentTests : IDisposable
 
         Assert.Contains(progress.Items, item => item.Stage == DownloadStages.WaitingForPeers && item.Percentage is null);
         Assert.DoesNotContain(progress.Items, item => item.Stage == DownloadStages.Downloading && item.Percentage == 0);
+    }
+
+    [Fact]
+    public async Task Transport_ReportsConnectingWhenPeerCandidatesExistButNoneAreConnected()
+    {
+        var files = new List<TorrentFileInfo> { new("Moby/01.mp3", 1000) };
+        var progress = new Capture();
+        var engine = new FakeEngine(files, waitForPeers: true, availablePeers: 4);
+
+        await Transport(StoreWithEntry(), engine).FetchAsync(QueueItem(), progress);
+
+        Assert.Contains(progress.Items, item => item.Stage == $"{DownloadStages.ConnectingToPeers} (4 found)" && item.Percentage is null);
     }
 
     [Fact]
