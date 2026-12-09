@@ -25,6 +25,11 @@ public sealed record TelegramSearchHit(
     string Caption,
     bool IsProtected = false);
 
+/// <summary>One message as Telegram shows it: plain text and/or one audio or archive file.</summary>
+public sealed record TelegramChatMessage(long Id, DateTimeOffset Date, bool Outgoing, string Sender, string Text, TelegramMediaItem? File);
+
+public sealed record TelegramMessagePage(IReadOnlyList<TelegramChatMessage> Messages, long NewestId, int Read);
+
 public sealed record TelegramFilePage(IReadOnlyList<TelegramMediaItem> Items, long NextAfterId, bool HasMore);
 
 public sealed record TelegramHistoryPage(IReadOnlyList<TelegramMediaItem> Items, long OldestMessageId, long NewestMessageId, int MessagesRead);
@@ -42,6 +47,14 @@ public interface ITelegramMessageSource
 
     /// <summary>One page of messages newer than <paramref name="afterId"/>, so a chat can be read in upload order.</summary>
     Task<TelegramHistoryPage> ReadForwardAsync(long chatId, long afterId, int limit, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    /// <summary>Messages newer than <paramref name="afterId"/>, oldest first, text and files together.</summary>
+    Task<TelegramMessagePage> ReadMessagesForwardAsync(long chatId, long afterId, int limit, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    /// <summary>Sends a plain text message. Nothing else can be sent from the chat view.</summary>
+    Task SendTextAsync(long chatId, string text, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
     /// <summary>Audio and archive files whose name or caption matches the text, across all chats.</summary>
@@ -252,6 +265,30 @@ public sealed class TelegramCatalogueService(
         var files = page.Items.Where(i => !i.IsProtected && (i.IsAudio || i.IsArchive)).OrderBy(i => i.MessageId).ToList();
         return new TelegramFilePage(files, page.NewestMessageId, page.MessagesRead >= limit && page.NewestMessageId > afterId);
     }
+
+    /// <summary>The next stretch of a chat in upload order, as messages; files are remembered so they can be added as books.</summary>
+    public async Task<TelegramMessagePage> LoadChatMessagesPageAsync(long chatId, string title, string kind, long afterId, int limit = 40,
+        CancellationToken cancellationToken = default)
+    {
+        var data = await store.LoadAsync(cancellationToken);
+        if (!data.Chats.TryGetValue(chatId, out var state)) data.Chats[chatId] = state = new TelegramChatState();
+        state.Title = title;
+        state.Kind = kind;
+        TelegramMessagePage page;
+        for (var attempt = 0; ; attempt++)
+        {
+            try { page = await source.ReadMessagesForwardAsync(chatId, afterId, limit, cancellationToken); break; }
+            catch (TelegramFloodWaitException flood) when (attempt < 3 && TimeSpan.FromSeconds(flood.Seconds) <= MaxInlineFloodWait)
+            { await Delay(TimeSpan.FromSeconds(flood.Seconds + 1), cancellationToken); }
+        }
+        var known = state.Items.Select(i => i.MessageId).ToHashSet();
+        state.Items.AddRange(page.Messages.Where(m => m.File is not null).Select(m => m.File!).Where(i => known.Add(i.MessageId)));
+        await store.SaveAsync(data, cancellationToken);
+        return page;
+    }
+
+    public Task SendTextAsync(long chatId, string text, CancellationToken cancellationToken = default)
+        => source.SendTextAsync(chatId, text, cancellationToken);
 
     /// <summary>Finds audio and archive files by name or caption across all chats.</summary>
     public async Task<IReadOnlyList<TelegramFileHit>> SearchFilesAsync(string query, int limit = 30, CancellationToken cancellationToken = default)

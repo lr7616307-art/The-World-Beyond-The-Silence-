@@ -1899,8 +1899,9 @@ public partial class MainView : UserControl
     }
     private void TelegramFileToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: TelegramFileRow row }) _viewModel.ToggleTelegramFile(row);
+        if (sender is Button { DataContext: TelegramMessageRow row }) _viewModel.ToggleTelegramFile(row);
     }
+    private async void TelegramSendTextClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SendTelegramTextAsync();
     private void TelegramSelectAllClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectAllTelegramFiles();
     private async void TelegramAddAsOneClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTelegramFilesAsync(true);
     private async void TelegramAddEachClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTelegramFilesAsync(false);

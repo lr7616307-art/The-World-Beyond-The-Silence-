@@ -590,7 +590,7 @@
             </ItemsControl>
             <TextBlock Text="{Binding TelegramSearchStatus}" IsVisible="{Binding HasTelegramSearchStatus}"
                        FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
-            <TextBlock Text="Tap a channel or group to pick the audio files you want in your library."
+            <TextBlock Text="Open a chat, then tap audio or zip files to pick them for your library."
                        FontSize="12" Opacity="0.7" TextWrapping="Wrap"/>
             <TextBlock Text="{Binding TelegramScanStatus}" IsVisible="{Binding HasTelegramScanStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
             <TextBlock Text="No channel or group matches your search." IsVisible="{Binding HasNoVisibleTelegramChats}" FontSize="13" Opacity="0.7"/>
@@ -654,19 +654,28 @@
             <ItemsControl ItemsSource="{Binding TelegramChannelFiles}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,10" Margin="0,0,0,4"
-                          Background="#171321" BorderBrush="#51416F" BorderThickness="1" Click="TelegramFileToggleClicked">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                      <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                        <TextBlock Text="{Binding Details}" FontSize="11" Opacity="0.65"/>
-                      </StackPanel>
-                      <TextBlock Grid.Column="1" Text="{Binding SelectionMark}" FontSize="20" Foreground="#B9A5E8" VerticalAlignment="Center"/>
-                    </Grid>
+                  <Button HorizontalAlignment="{Binding Align}" HorizontalContentAlignment="Stretch" Padding="12,8" Margin="0,0,0,4" MaxWidth="320"
+                          Background="{Binding Fill}" BorderThickness="0" CornerRadius="14" Click="TelegramFileToggleClicked">
+                    <StackPanel Spacing="3">
+                      <TextBlock Text="{Binding Sender}" IsVisible="{Binding HasSender}" FontSize="12" FontWeight="SemiBold" Foreground="#C4B5FD"/>
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" IsVisible="{Binding IsFile}">
+                        <StackPanel Grid.Column="0" Spacing="2">
+                          <TextBlock Text="{Binding FileName}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Details}" FontSize="11" Opacity="0.65"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{Binding SelectionMark}" FontSize="20" Foreground="#E2D7FF" VerticalAlignment="Center"/>
+                      </Grid>
+                      <TextBlock Text="{Binding Text}" IsVisible="{Binding HasText}" FontSize="14" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding Time}" FontSize="10" Opacity="0.5" HorizontalAlignment="Right"/>
+                    </StackPanel>
                   </Button>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Grid.Column="0" PlaceholderText="Message" AcceptsReturn="False" Text="{Binding TelegramCompose, UpdateSourceTrigger=PropertyChanged}"/>
+              <Button Grid.Column="1" Content="Send" Padding="14,8" Click="TelegramSendTextClicked"/>
+            </Grid>
           </StackPanel>
 
           <!-- Audiobook Bay: dedicated search page; it never loads latest releases implicitly -->

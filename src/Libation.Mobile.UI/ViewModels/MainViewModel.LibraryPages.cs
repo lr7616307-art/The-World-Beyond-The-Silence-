@@ -269,14 +269,14 @@ public sealed partial class MainViewModel
 
     // ---- Browsing one channel or group and adding files by hand ----------------------------------------------
 
-    public ObservableCollection<TelegramFileRow> TelegramChannelFiles { get; } = [];
+    public ObservableCollection<TelegramMessageRow> TelegramChannelFiles { get; } = [];
     private TelegramChatItem? _channelChat;
     private bool _isTelegramChannelLoading;
     private string _telegramChannelStatus = string.Empty;
     public string TelegramChannelTitle => _channelChat?.Title ?? string.Empty;
     public bool IsTelegramChannelLoading { get => _isTelegramChannelLoading; private set { if (_isTelegramChannelLoading == value) return; _isTelegramChannelLoading = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanAddTelegramFiles)); } }
     public string TelegramChannelStatus { get => _telegramChannelStatus; private set { if (_telegramChannelStatus == value) return; _telegramChannelStatus = value; OnPropertyChanged(); } }
-    public int TelegramChannelSelectedCount => TelegramChannelFiles.Count(f => f.IsSelected);
+    public int TelegramChannelSelectedCount => TelegramChannelFiles.Count(f => f.IsFile && f.IsSelected);
     public bool CanAddTelegramFiles => !_isTelegramChannelLoading && TelegramChannelSelectedCount > 0;
     public string TelegramChannelSelectionLabel => TelegramChannelSelectedCount == 0 ? "Tap files to select them" : $"{TelegramChannelSelectedCount} selected";
 
@@ -312,27 +312,22 @@ public sealed partial class MainViewModel
             TelegramChannelStatus = $"Showing message #{focusedHit.MessageId} from {chat.Title}.";
     }
 
-    /// <summary>Reads the chat in upload order a few files at a time; called again as the list is scrolled.</summary>
-    public async Task LoadMoreTelegramFilesAsync(int wanted = 15)
+    /// <summary>Reads the chat in upload order a page at a time; called again as the list is scrolled.</summary>
+    public async Task LoadMoreTelegramFilesAsync(int limit = 40)
     {
         if (_telegramCatalogue is null || _channelChat is not { } chat || _isTelegramChannelLoading || !_channelHasMore) return;
         var generation = _channelGeneration;
         IsTelegramChannelLoading = true;
-        TelegramChannelStatus = "Loading…";
+        TelegramChannelStatus = TelegramChannelFiles.Count == 0 ? "Loading…" : string.Empty;
         try
         {
-            var found = 0;
-            for (var pass = 0; pass < 8 && found < wanted && _channelHasMore; pass++)
-            {
-                var page = await Task.Run(() => _telegramCatalogue.LoadChatFilesPageAsync(chat.Id, chat.Title, chat.Kind, _channelAfterId, 100));
-                if (generation != _channelGeneration) return;
-                _channelAfterId = Math.Max(_channelAfterId, page.NextAfterId);
-                _channelHasMore = page.HasMore;
-                foreach (var item in page.Items) { TelegramChannelFiles.Add(new TelegramFileRow(item)); found++; }
-            }
-            TelegramChannelStatus = TelegramChannelFiles.Count == 0
-                ? (_channelHasMore ? "Loading…" : "No audio or zip files found in this channel or group.")
-                : $"{TelegramChannelFiles.Count} file{(TelegramChannelFiles.Count == 1 ? "" : "s")}{(_channelHasMore ? " · scroll for more" : "")}";
+            var page = await Task.Run(() => _telegramCatalogue.LoadChatMessagesPageAsync(chat.Id, chat.Title, chat.Kind, _channelAfterId, limit));
+            if (generation != _channelGeneration) return;
+            _channelAfterId = Math.Max(_channelAfterId, page.NewestId);
+            _channelHasMore = page.Read >= limit && page.NewestId > 0;
+            var group = chat.Kind != "Chat" && chat.Kind != "Saved Messages" && chat.Kind != "Bot";
+            foreach (var message in page.Messages) TelegramChannelFiles.Add(new TelegramMessageRow(message, group));
+            TelegramChannelStatus = TelegramChannelFiles.Count == 0 ? "No messages here yet." : string.Empty;
         }
         catch (TelegramFloodWaitException flood)
         {
@@ -343,21 +338,43 @@ public sealed partial class MainViewModel
             TelegramChannelStatus = TelegramErrorMessages.Describe(ex.Message);
         }
         finally { if (generation == _channelGeneration) IsTelegramChannelLoading = false; }
-        // Nothing but non-files so far: keep going without waiting for a scroll.
-        if (generation == _channelGeneration && _channelHasMore && TelegramChannelFiles.Count == 0 && !_isTelegramChannelLoading)
-            await LoadMoreTelegramFilesAsync(wanted);
     }
 
-    public void ToggleTelegramFile(TelegramFileRow row)
+    // Plain text only: no files, forwards or anything else can be sent from the chat view.
+    private string _telegramCompose = string.Empty;
+    private long _localMessageId;
+    public string TelegramCompose { get => _telegramCompose; set { if (_telegramCompose == value) return; _telegramCompose = value ?? string.Empty; OnPropertyChanged(); } }
+
+    public async Task SendTelegramTextAsync()
     {
+        var text = _telegramCompose.Trim();
+        if (_telegramCatalogue is null || _channelChat is not { } chat || text.Length == 0) return;
+        TelegramCompose = string.Empty;
+        try
+        {
+            await Task.Run(() => _telegramCatalogue.SendTextAsync(chat.Id, text));
+            // Shown at the end straight away; if older messages are still unread it will arrive in its place as you scroll.
+            if (!_channelHasMore)
+                TelegramChannelFiles.Add(new TelegramMessageRow(new TelegramChatMessage(--_localMessageId, DateTimeOffset.Now, true, string.Empty, text, null), false));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            TelegramCompose = text;
+            TelegramChannelStatus = TelegramErrorMessages.Describe(ex.Message);
+        }
+    }
+
+    public void ToggleTelegramFile(TelegramMessageRow row)
+    {
+        if (!row.IsFile) return;
         row.IsSelected = !row.IsSelected;
         RaiseChannelSelection();
     }
 
     public void SelectAllTelegramFiles()
     {
-        var all = TelegramChannelFiles.Count > 0 && TelegramChannelFiles.All(f => f.IsSelected);
-        foreach (var row in TelegramChannelFiles) row.IsSelected = !all;
+        var all = TelegramChannelFiles.Any(f => f.IsFile) && TelegramChannelFiles.Where(f => f.IsFile).All(f => f.IsSelected);
+        foreach (var row in TelegramChannelFiles.Where(r => r.IsFile)) row.IsSelected = !all;
         RaiseChannelSelection();
     }
 
@@ -365,7 +382,7 @@ public sealed partial class MainViewModel
     public async Task AddTelegramFilesAsync(bool asOneBook)
     {
         if (_telegramCatalogue is null || _channelChat is null || !CanAddTelegramFiles) return;
-        var ids = TelegramChannelFiles.Where(f => f.IsSelected).Select(f => f.MessageId).ToList();
+        var ids = TelegramChannelFiles.Where(f => f.IsFile && f.IsSelected).Select(f => f.MessageId).ToList();
         var chatId = _channelChat.Id;
         IsTelegramChannelLoading = true;
         try
