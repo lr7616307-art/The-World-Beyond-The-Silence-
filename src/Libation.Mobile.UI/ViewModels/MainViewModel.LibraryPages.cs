@@ -56,6 +56,8 @@ public sealed partial class MainViewModel
         RaiseNavigationState();
     }
 
+    private LibraryPage _audiobookBayBrowseReturnPage = LibraryPage.TorrentAdd;
+
     public void OpenAudiobookBaySearchPage(bool returnToLibraryRoot = false)
     {
         if (!_audiobookBayConnected)
@@ -66,7 +68,7 @@ public sealed partial class MainViewModel
             return;
         }
 
-        _audiobookBayReturnPage = returnToLibraryRoot ? LibraryPage.None : LibraryPage.TorrentAdd;
+        _audiobookBayBrowseReturnPage = returnToLibraryRoot ? LibraryPage.None : LibraryPage.TorrentAdd;
         AudiobookBaySearchText = string.Empty;
         AudiobookBaySearchResults.Clear();
         _audiobookBaySearchStatus = string.Empty;
@@ -84,7 +86,7 @@ public sealed partial class MainViewModel
             SelectTab(2);
             return;
         }
-        _audiobookBayReturnPage = LibraryPage.TorrentAdd;
+        _audiobookBayBrowseReturnPage = LibraryPage.TorrentAdd;
         _libraryPage = LibraryPage.AudiobookBayLatest;
         RaiseNavigationState();
         await LoadAudiobookBayResultsAsync(string.Empty, CancellationToken.None);
@@ -96,7 +98,7 @@ public sealed partial class MainViewModel
         {
             LibraryPage.TelegramChannel => LibraryPage.TelegramManage,
             LibraryPage.AudiobookBayDetails => _audiobookBayReturnPage,
-            LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest => _audiobookBayReturnPage,
+            LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest => _audiobookBayBrowseReturnPage,
             _ => LibraryPage.None
         };
         RaiseNavigationState();
