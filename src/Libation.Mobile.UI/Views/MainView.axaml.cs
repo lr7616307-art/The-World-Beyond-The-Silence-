@@ -98,6 +98,7 @@ public partial class MainView : UserControl
         constructedViewModel = _viewModel;
         _viewModel.TelegramUploader = telegramMessageSource as ITelegramUploader;
         _viewModel.AudibleLibraryAddPage = PlatformAudibleLibraryAddPageFactory?.Invoke();
+        _viewModel.AudibleMarketplaceProvider = PlatformAudibleMarketplaceProvider;
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
             () => CurrentStorageProvider(),
             downloadSettingsStore, repository, audioImport,
