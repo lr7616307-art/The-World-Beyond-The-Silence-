@@ -711,9 +711,17 @@
                           <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                             <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.78"
+                                       IsVisible="{Binding HasNarrator}"/>
                             <TextBlock Text="{Binding Format}" FontSize="11" Opacity="0.7"/>
+                            <TextBlock Text="{Binding Language}" FontSize="11" Opacity="0.7"
+                                       IsVisible="{Binding HasLanguage}"/>
                             <TextBlock Text="{Binding FileSizeLabel}" FontSize="11" Foreground="#C4B5FD"/>
                             <TextBlock Text="{Binding Uploader}" FontSize="10" Opacity="0.6"/>
+                            <TextBlock Text="{Binding Posted}" FontSize="10" Opacity="0.6"
+                                       IsVisible="{Binding HasPosted}"/>
+                            <TextBlock Text="{Binding DescriptionPreview}" FontSize="11" Opacity="0.72"
+                                       TextWrapping="Wrap" MaxLines="3" IsVisible="{Binding HasDescription}"/>
                             <TextBlock Text="{Binding StateLabel}" FontSize="10" Foreground="#D8C7FF"
                                        IsVisible="{Binding HasAdded}"/>
                           </StackPanel>
@@ -727,9 +735,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <Button Content="Load more" HorizontalAlignment="Stretch" Padding="14,10"
-                    IsVisible="{Binding CanLoadMoreAudiobookBay}" IsEnabled="{Binding AudiobookBayControlsEnabled}"
-                    Click="AudiobookBayLoadMoreClicked"/>
+
           </StackPanel>
 
           <!-- Podcast: episodes only -->
@@ -778,9 +784,17 @@
                           <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                             <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.78"
+                                       IsVisible="{Binding HasNarrator}"/>
                             <TextBlock Text="{Binding Format}" FontSize="11" Opacity="0.7"/>
+                            <TextBlock Text="{Binding Language}" FontSize="11" Opacity="0.7"
+                                       IsVisible="{Binding HasLanguage}"/>
                             <TextBlock Text="{Binding FileSizeLabel}" FontSize="11" Foreground="#C4B5FD"/>
                             <TextBlock Text="{Binding Uploader}" FontSize="10" Opacity="0.6"/>
+                            <TextBlock Text="{Binding Posted}" FontSize="10" Opacity="0.6"
+                                       IsVisible="{Binding HasPosted}"/>
+                            <TextBlock Text="{Binding DescriptionPreview}" FontSize="11" Opacity="0.72"
+                                       TextWrapping="Wrap" MaxLines="3" IsVisible="{Binding HasDescription}"/>
                             <TextBlock Text="{Binding StateLabel}" FontSize="10" Foreground="#D8C7FF"
                                        IsVisible="{Binding HasAdded}"/>
                           </StackPanel>
@@ -794,9 +808,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <Button Content="Load more" HorizontalAlignment="Stretch" Padding="14,10"
-                    IsVisible="{Binding CanLoadMoreAudiobookBay}" IsEnabled="{Binding AudiobookBayControlsEnabled}"
-                    Click="AudiobookBayLoadMoreClicked"/>
+
           </StackPanel>
 
           <!-- Audiobook Bay: full listing information, fetched only when a card is opened -->
