@@ -1,0 +1,10 @@
+<Solution>
+  <Project Path="src/Libation.Mobile.Core/Libation.Mobile.Core.csproj" />
+  <Project Path="src/Libation.Mobile.Archives/Libation.Mobile.Archives.csproj" />
+  <Project Path="src/Libation.Mobile.Telegram/Libation.Mobile.Telegram.csproj" />
+  <Project Path="src/Libation.Mobile.Torrent/Libation.Mobile.Torrent.csproj" />
+  <Project Path="src/Libation.Mobile.Rust/Libation.Mobile.Rust.csproj" />
+  <Project Path="src/Libation.Mobile.UI/Libation.Mobile.UI.csproj" />
+  <Project Path="src/Libation.Mobile.Android/Libation.Mobile.Android.csproj" />
+  <Project Path="tests/Libation.Mobile.Core.Tests/Libation.Mobile.Core.Tests.csproj" />
+</Solution>

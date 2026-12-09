@@ -1,0 +1,76 @@
+using Libation.Mobile.Core;
+using Libation.Mobile.UI.ViewModels;
+using Xunit;
+
+namespace Libation.Mobile.Core.Tests;
+
+public sealed class LibrarySourceTabsTests
+{
+    private static async Task<(MainViewModel Vm, string Dir)> CreateAsync(params Audiobook[] books)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "SourceTabs", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var repository = new JsonLibraryRepository(Path.Combine(dir, "library.json"));
+        await repository.ReplaceAllAsync(books);
+        var vm = new MainViewModel(repository, new JsonDownloadQueue(Path.Combine(dir, "queue.json")));
+        await vm.InitializeAsync();
+        return (vm, dir);
+    }
+
+    [Fact]
+    public async Task EmptyTelegramTab_ShowsConnectMessage_AndAudibleIsDefault()
+    {
+        var (vm, dir) = await CreateAsync();
+        try
+        {
+            Assert.True(vm.IsAudibleSourceSelected);
+            vm.SelectLibrarySource(1);
+            Assert.True(vm.IsTelegramSourceSelected);
+            Assert.True(vm.HasNoTelegramBooks);
+            Assert.Contains("Connect Telegram", vm.TelegramLibraryEmptyMessage);
+            Assert.False(vm.CanSyncActiveSource);
+        }
+        finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+    }
+
+    [Fact]
+    public async Task TelegramTab_ListsOnlyTelegramBooks_WithItsOwnSearch()
+    {
+        var (vm, dir) = await CreateAsync(
+            new Audiobook("telegram:1:2", "Dune Part One", "Herbert", "", "", "Telegram"),
+            new Audiobook("telegram:1:3", "Emma", "Austen", "", "", "Telegram"),
+            new Audiobook("provider:B1", "Dune Audible", "Herbert", "", "", "Audible"));
+        try
+        {
+            vm.SelectTab(1);
+            Assert.Equal(2, vm.TelegramBooks.Count);
+            Assert.Single(vm.AudibleBooks);
+
+            vm.SelectLibrarySource(1);
+            vm.ActiveLibrarySearchText = "dune";
+            Assert.Single(vm.TelegramBooks);
+            Assert.Single(vm.AudibleBooks);          // Audible list untouched by the Telegram search
+            Assert.Equal(string.Empty, vm.AudibleSearchText);
+
+            vm.SelectLibrarySource(0);
+            Assert.Equal(string.Empty, vm.ActiveLibrarySearchText); // each tab keeps its own text
+        }
+        finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+    }
+
+    [Fact]
+    public async Task SearchIcon_TogglesAndBackClosesIt()
+    {
+        var (vm, dir) = await CreateAsync();
+        try
+        {
+            vm.SelectTab(1);
+            vm.ToggleLibrarySearch();
+            Assert.True(vm.IsLibrarySearchOpen);
+            Assert.True(vm.TryNavigateBack());
+            Assert.False(vm.IsLibrarySearchOpen);
+            Assert.True(vm.IsAudibleLibraryTab);
+        }
+        finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+    }
+}

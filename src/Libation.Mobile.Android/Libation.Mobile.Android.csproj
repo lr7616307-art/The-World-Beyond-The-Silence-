@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android36.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Libation.Mobile.Android</RootNamespace>
+    <!-- Lab build: separate id so it installs beside the stable VØRATH app. -->
+    <ApplicationId>org.libationmobile.lab</ApplicationId>
+    <ApplicationTitle>VØRATH Lab</ApplicationTitle>
+    <!-- The CI workflow supplies a unique, increasing versionCode for every build. -->
+    <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.2</ApplicationDisplayVersion>
+    <SupportedOSPlatformVersion>29.0</SupportedOSPlatformVersion>
+    <RuntimeIdentifiers>android-arm;android-arm64</RuntimeIdentifiers>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <!-- Pre-compile the app's code in release builds so start-up does not wait for the JIT. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RunAOTCompilation>true</RunAOTCompilation>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Android" Version="12.1.2" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer" Version="1.11.1" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.ExoPlayer.Dash" Version="1.11.1" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.DataSource" Version="1.11.1" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.Database" Version="1.11.1" />
+    <PackageReference Include="Xamarin.AndroidX.Media3.Transformer" Version="1.11.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <AndroidJavaSource Include="Java\UnprotectedM4bExporter.java" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Libation.Mobile.UI\Libation.Mobile.UI.csproj" />
+    <ProjectReference Include="..\Libation.Mobile.Audible\Libation.Mobile.Audible.csproj" />
+    <ProjectReference Include="..\Libation.Mobile.Archives\Libation.Mobile.Archives.csproj" />
+    <ProjectReference Include="..\Libation.Mobile.Telegram\Libation.Mobile.Telegram.csproj" />
+    <ProjectReference Include="..\Libation.Mobile.Torrent\Libation.Mobile.Torrent.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Libation.Mobile.Rust\Libation.Mobile.Rust.csproj" />
+  </ItemGroup>
+  <!-- LibriSync's Rust core, built by CI (.github/workflows/rust-core.yml) into native-libs/<abi>/. -->
+  <ItemGroup>
+    <AndroidNativeLibrary Include="native-libs/arm64-v8a/librust_core.so" Abi="arm64-v8a"
+                          Condition="Exists('native-libs/arm64-v8a/librust_core.so')" />
+    <AndroidNativeLibrary Include="native-libs/armeabi-v7a/librust_core.so" Abi="armeabi-v7a"
+                          Condition="Exists('native-libs/armeabi-v7a/librust_core.so')" />
+  </ItemGroup>
+  <!-- Telegram app keys are supplied by CI from repository secrets (-p:TelegramApiId / -p:TelegramApiHash).
+       They are embedded as assembly metadata; empty when the secrets are missing. -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>TelegramApiId</_Parameter1>
+      <_Parameter2>$(TelegramApiId)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>TelegramApiHash</_Parameter1>
+      <_Parameter2>$(TelegramApiHash)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>
