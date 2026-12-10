@@ -27,6 +27,7 @@ jobs:
       STORE_PASSWORD: vorath-lab-store
       KEY_PASSWORD: vorath-lab-key
       APP_ID: org.libationmobile.tgx
+      TERM: xterm
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space
