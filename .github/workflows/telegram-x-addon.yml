@@ -1,6 +1,6 @@
 name: Telegram X add-on
 
-# Builds the real Telegram X (GPLv3, https://github.com/TGX-Android/Telegram-X) as a separate,
+# Builds the real Telegram X (flavor qrs = Android 10-12, minSdk 29) (GPLv3, https://github.com/TGX-Android/Telegram-X) as a separate,
 # optional APK. Nothing from it is added to the main app. Run manually; it is slow.
 on:
   workflow_dispatch:
@@ -78,7 +78,7 @@ jobs:
         run: ./gradlew :app:validateGitSetup --no-daemon
       - name: Build (${{ matrix.abi }})
         working-directory: ${{ runner.temp }}/tgx
-        run: ./gradlew :app:assembleLatestRelease -Pabi=${{ matrix.abi }} --no-daemon --stacktrace
+        run: ./gradlew :app:assembleQrsRelease -Pabi=${{ matrix.abi }} --no-daemon --stacktrace
       - name: Restore lab signing key
         uses: actions/cache/restore@v4
         id: key-cache
@@ -96,7 +96,7 @@ jobs:
           "$bt/apksigner" sign --ks "$RUNNER_TEMP/lab.jks" --ks-key-alias lab \
             --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "out/telegram-x-${{ matrix.name }}.apk" aligned.apk
           "$bt/apksigner" verify --verbose --print-certs "out/telegram-x-${{ matrix.name }}.apk" | tee apksigner.txt
-          "$bt/aapt2" dump badging "out/telegram-x-${{ matrix.name }}.apk" | grep -E "^package:|sdkVersion|native-code" | tee badging.txt || true
+          "$bt/aapt2" dump badging "out/telegram-x-${{ matrix.name }}.apk" | grep -E "^package:|[sS]dkVersion:|native-code" | tee badging.txt || true
           { echo '```'; cat badging.txt; grep -E "certificate SHA-256" apksigner.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           ls -l out
       - uses: actions/upload-artifact@v4
