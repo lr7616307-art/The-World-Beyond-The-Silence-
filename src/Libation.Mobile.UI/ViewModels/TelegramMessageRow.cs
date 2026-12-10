@@ -6,21 +6,35 @@ using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
 
-/// <summary>One message in a chat: a text bubble, or a file bubble that can be ticked to add to the library.</summary>
-public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSender) : INotifyPropertyChanged
+/// <summary>One message in a chat, drawn like a Telegram X bubble: text, photo, or an audio / zip file card.</summary>
+public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSender, string replyText = "") : INotifyPropertyChanged
 {
-    private static readonly IBrush Mine = new SolidColorBrush(Color.Parse("#3A2B66"));
-    private static readonly IBrush Theirs = new SolidColorBrush(Color.Parse("#1F1A2C"));
-    private static readonly IBrush Picked = new SolidColorBrush(Color.Parse("#5B3FA8"));
-    private bool _isSelected;
+    private static readonly IBrush Mine = new SolidColorBrush(Color.Parse("#E3F4CC"));
+    private static readonly IBrush Theirs = new SolidColorBrush(Color.Parse("#FFFFFF"));
+    private static readonly IBrush PickedRow = new SolidColorBrush(Color.Parse("#554C7DA8"));
+    private static readonly IBrush Clear = Brushes.Transparent;
+    private static readonly string[] SenderColors = ["#C03D33", "#4FAD2D", "#D09306", "#168ACD", "#8544D6", "#CD4073", "#2996AD", "#CE671B"];
+    private bool _isSelected, _selectMode, _showDate;
+    private string? _previewPath;
 
-    public long MessageId { get; } = message.Id;
+    public TelegramChatMessage Message { get; } = message;
+    public long MessageId => Message.Id;
+    public bool Outgoing => Message.Outgoing;
     public bool IsFile { get; } = message.File is not null;
+    public bool IsPhoto { get; } = message.IsPhoto;
+    public bool HasFileCard => IsFile;
+    public bool IsImportable { get; } = message.File is { } f && (f.IsAudio || f.IsArchive) && !f.IsProtected;
     public string Text { get; } = message.Text;
     public bool HasText { get; } = !string.IsNullOrWhiteSpace(message.Text);
     public string Sender { get; } = showSender && !message.Outgoing ? message.Sender : string.Empty;
     public bool HasSender => Sender.Length > 0;
-    public string Time { get; } = message.Date.LocalDateTime.ToString("d MMM, HH:mm");
+    public IBrush SenderBrush { get; } = new SolidColorBrush(Color.Parse(
+        SenderColors[(int)((uint)(message.Sender ?? string.Empty).GetHashCode() % SenderColors.Length)]));
+    public string Time { get; } = message.Date.LocalDateTime.ToString("h:mm tt").ToLowerInvariant();
+    public string SortKeyDay { get; } = message.Date.LocalDateTime.ToString("yyyyMMdd");
+    public string DateHeader { get; } = DateLabel(message.Date.LocalDateTime);
+    public string ReplyText { get; } = replyText;
+    public bool HasReply => ReplyText.Length > 0;
     public HorizontalAlignment Align { get; } = message.Outgoing ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public string FileName { get; } = message.File is null ? string.Empty
         : string.IsNullOrWhiteSpace(message.File.AudioTitle) ? message.File.FileName : message.File.AudioTitle;
@@ -29,14 +43,41 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
         message.File.SizeBytes > 0 ? $"{message.File.SizeBytes / (1024d * 1024):0.0} MB" : "",
         message.File.DurationSeconds > 0 ? TimeSpan.FromSeconds(message.File.DurationSeconds).ToString(message.File.DurationSeconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss") : ""
     }.Where(x => x.Length > 0));
-    private readonly bool _outgoing = message.Outgoing;
-    public IBrush Fill => _isSelected ? Picked : _outgoing ? Mine : Theirs;
-    public string SelectionMark => _isSelected ? "✓" : IsFile ? "○" : "";
+    public string FileGlyph { get; } = message.File is null ? "" : message.File.IsAudio ? "♪" : message.File.IsArchive ? "ZIP" : "▤";
+    public double PhotoWidth { get; } = ScaleW(message.PhotoWidth, message.PhotoHeight);
+    public double PhotoHeight { get; } = ScaleH(message.PhotoWidth, message.PhotoHeight);
+    public IBrush Fill => Outgoing ? Mine : Theirs;
+    public IBrush RowFill => _isSelected ? PickedRow : Clear;
+
+    public string? PreviewPath { get => _previewPath; set { if (_previewPath == value) return; _previewPath = value; Raise(); Raise(nameof(HasPreview)); Raise(nameof(NoPreview)); } }
+    public bool HasPreview => !string.IsNullOrEmpty(_previewPath);
+    public bool NoPreview => !HasPreview;
+    public bool NeedsPreview => IsPhoto || Message.File is { HasThumbnail: true };
+
+    public bool ShowDate { get => _showDate; set { if (_showDate == value) return; _showDate = value; Raise(); } }
+    public bool SelectMode { get => _selectMode; set { if (_selectMode == value) return; _selectMode = value; Raise(); } }
     public bool IsSelected
     {
         get => _isSelected;
-        set { if (_isSelected == value) return; _isSelected = value; Raise(); Raise(nameof(SelectionMark)); Raise(nameof(Fill)); }
+        set { if (_isSelected == value) return; _isSelected = value; Raise(); Raise(nameof(RowFill)); }
     }
+
+    private static double ScaleW(int w, int h) => w <= 0 || h <= 0 ? 240 : Math.Min(260, w >= h ? Math.Min(w, 260) : Math.Max(120, 260.0 * w / h * 0.8));
+    private static double ScaleH(int w, int h)
+    {
+        if (w <= 0 || h <= 0) return 180;
+        var width = ScaleW(w, h);
+        return Math.Clamp(width * h / w, 80, 340);
+    }
+
+    private static string DateLabel(DateTime local)
+    {
+        var today = DateTime.Now.Date;
+        if (local.Date == today) return "Today";
+        if (local.Date == today.AddDays(-1)) return "Yesterday";
+        return local.Year == today.Year ? local.ToString("d MMMM") : local.ToString("d MMMM yyyy");
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Raise([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }

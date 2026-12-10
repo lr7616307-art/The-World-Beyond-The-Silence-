@@ -3,7 +3,7 @@ using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
 
-public enum TgScreen { None, Chats, Archive, Chat }
+public enum TgScreen { None, Chats, Archive, Chat, Forward }
 
 /// <summary>
 /// The full-screen Telegram opened by the + button: one list of every chat (like Telegram X), the archive,
@@ -23,10 +23,12 @@ public sealed partial class MainViewModel
     public bool IsTgChatsScreen => _tgScreen == TgScreen.Chats;
     public bool IsTgArchiveScreen => _tgScreen == TgScreen.Archive;
     public bool IsTgChatScreen => _tgScreen == TgScreen.Chat;
+    public bool IsTgForwardScreen => _tgScreen == TgScreen.Forward;
+    public bool IsTgListScreen => _tgScreen is TgScreen.Chats or TgScreen.Archive;
 
     public ObservableCollection<TelegramChatItem> TgChats { get; } = [];
     public ObservableCollection<TelegramChatItem> TgArchivedChats { get; } = [];
-    public bool HasTgArchive => _tgAllArchived.Count > 0 && string.IsNullOrWhiteSpace(_telegramChatSearch);
+    public bool HasTgArchive => _tgScreen == TgScreen.Chats && _tgAllArchived.Count > 0 && string.IsNullOrWhiteSpace(_telegramChatSearch);
     public string TgArchiveSummary => string.Join(", ", _tgAllArchived.Take(3).Select(c => c.Title));
     public bool IsTgLoading { get => _tgLoading; private set { if (_tgLoading == value) return; _tgLoading = value; OnPropertyChanged(); } }
     public string TgStatus { get => _tgStatus; private set { if (_tgStatus == value) return; _tgStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasTgStatus)); } }
@@ -49,6 +51,10 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsTgChatsScreen));
         OnPropertyChanged(nameof(IsTgArchiveScreen));
         OnPropertyChanged(nameof(IsTgChatScreen));
+        OnPropertyChanged(nameof(IsTgForwardScreen));
+        OnPropertyChanged(nameof(IsTgListScreen));
+        OnPropertyChanged(nameof(ShowTgChatHeader));
+        OnPropertyChanged(nameof(ShowTgSelectionHeader));
         OnPropertyChanged(nameof(HasTgArchive));
     }
 
@@ -153,7 +159,14 @@ public sealed partial class MainViewModel
     {
         switch (_tgScreen)
         {
+            case TgScreen.Forward:
+                _tgScreen = TgScreen.Chat;
+                break;
+            case TgScreen.Chat when IsTgSelecting:
+                ClearTgSelection();
+                break;
             case TgScreen.Chat:
+                ClearTgReply();
                 FocusedTelegramSearchHit = null;
                 _channelGeneration++;
                 _channelChat = null;

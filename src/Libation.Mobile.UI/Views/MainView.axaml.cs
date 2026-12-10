@@ -143,19 +143,19 @@ public partial class MainView : UserControl
         // Resolve the controls from the live visual tree so player updates still reach them.
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
             ?.AddHandler(
-                Avalonia.Input.InputElement.PointerPressedEvent,
+                Avalonia.Input.Avalonia.Input.InputElement.PointerPressedEvent,
                 PlaybackSeekSliderPointerPressed,
                 Avalonia.Interactivity.RoutingStrategies.Bubble,
                 handledEventsToo: true);
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
             ?.AddHandler(
-                Avalonia.Input.InputElement.PointerReleasedEvent,
+                Avalonia.Input.Avalonia.Input.InputElement.PointerReleasedEvent,
                 PlaybackSeekSliderPointerReleased,
                 Avalonia.Interactivity.RoutingStrategies.Bubble,
                 handledEventsToo: true);
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
             ?.AddHandler(
-                Avalonia.Input.InputElement.PointerCaptureLostEvent,
+                Avalonia.Input.Avalonia.Input.InputElement.PointerCaptureLostEvent,
                 PlaybackSeekSliderPointerCaptureLost,
                 Avalonia.Interactivity.RoutingStrategies.Bubble,
                 handledEventsToo: true);
@@ -168,6 +168,7 @@ public partial class MainView : UserControl
         AttachLongPress();
         AttachHomeScrollRestore();
         AttachTopOverscrollClamp();
+        AttachTelegramGestures();
         AttachHandleDrag("PlayerDragHandle", "FullPlayerRoot", () => _viewModel.CloseFullPlayer());
         AttachHandleDrag("DetailsDragHandle", "MainScrollViewer", () => _viewModel.CloseBookDetails());
         AttachPlaybackStateNotifications();
@@ -345,10 +346,10 @@ public partial class MainView : UserControl
     {
         var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
         if (scroller is null) return;
-        scroller.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, ScrollerPointerPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
-        scroller.AddHandler(Avalonia.Input.InputElement.PointerMovedEvent, ScrollerPointerMoved, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
-        scroller.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, (_, _) => CancelLongPress(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
-        scroller.AddHandler(Avalonia.Input.InputElement.PointerCaptureLostEvent, (_, _) => CancelLongPress(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        scroller.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerPressedEvent, ScrollerPointerPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        scroller.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerMovedEvent, ScrollerPointerMoved, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        scroller.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerReleasedEvent, (_, _) => CancelLongPress(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        scroller.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerCaptureLostEvent, (_, _) => CancelLongPress(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
     }
 
     private static Control? FindBookCard(object? source)
@@ -738,11 +739,11 @@ public partial class MainView : UserControl
         _playbackCheckpointTimer.Stop();
         _sleepTimer.Stop();
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
-            ?.RemoveHandler(Avalonia.Input.InputElement.PointerPressedEvent, PlaybackSeekSliderPointerPressed);
+            ?.RemoveHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerPressedEvent, PlaybackSeekSliderPointerPressed);
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
-            ?.RemoveHandler(Avalonia.Input.InputElement.PointerReleasedEvent, PlaybackSeekSliderPointerReleased);
+            ?.RemoveHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerReleasedEvent, PlaybackSeekSliderPointerReleased);
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
-            ?.RemoveHandler(Avalonia.Input.InputElement.PointerCaptureLostEvent, PlaybackSeekSliderPointerCaptureLost);
+            ?.RemoveHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerCaptureLostEvent, PlaybackSeekSliderPointerCaptureLost);
         _isSeekingPlaybackSlider = false;
         if (_localAudioPlayer is ILocalAudioPlayerStateNotifier notifier)
             notifier.PlaybackStateChanged -= LocalAudioPlayerStateChanged;
@@ -1186,13 +1187,13 @@ public partial class MainView : UserControl
         var root = ResolveControl(FullPlayerRoot, "FullPlayerRoot");
         if (root is null) return;
         root.RenderTransform = new Avalonia.Media.TranslateTransform();
-        root.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, SwipePressed,
+        root.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerPressedEvent, SwipePressed,
             Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-        root.AddHandler(Avalonia.Input.InputElement.PointerMovedEvent, SwipeMoved,
+        root.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerMovedEvent, SwipeMoved,
             Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-        root.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, SwipeReleased,
+        root.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerReleasedEvent, SwipeReleased,
             Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-        root.AddHandler(Avalonia.Input.InputElement.PointerCaptureLostEvent, SwipeCaptureLost,
+        root.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerCaptureLostEvent, SwipeCaptureLost,
             Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
@@ -1688,20 +1689,12 @@ public partial class MainView : UserControl
     {
         var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
         if (scroller is null) return;
-        if (this.FindControl<ScrollViewer>("TgChatScroll") is { } tgScroll)
-            tgScroll.ScrollChanged += (_, _) =>
-            {
-                if (tgScroll.Extent.Height - (tgScroll.Offset.Y + tgScroll.Viewport.Height) < 1200)
-                    _ = _viewModel.LoadMoreTelegramFilesAsync();
-            };
         scroller.ScrollChanged += (_, _) =>
         {
             if (scroller.Offset.Y < 0) scroller.Offset = new Avalonia.Vector(scroller.Offset.X, 0);
             // Endless Audible search: ask for the next page when the end of the list is close.
             if (_viewModel.IsAudibleSearchPage && scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height) < 1200)
                 _ = _viewModel.LoadMoreAudibleResultsAsync();
-            if (_viewModel.IsTelegramChannelPage && scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height) < 1200)
-                _ = _viewModel.LoadMoreTelegramFilesAsync();
             // Keep the Home visual tree bounded. Add the next small batch before the user
             // reaches the end rather than creating every cover card during initial layout.
             if (_viewModel.IsHomeTab &&
@@ -2000,19 +1993,127 @@ public partial class MainView : UserControl
         }
     }
 
-    private Avalonia.Point? _tgPress;
-    private void TgSearchToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.IsTgSearchOpen = !_viewModel.IsTgSearchOpen;
-    private void TgArchiveRowReleased(object? sender, Avalonia.Input.PointerReleasedEventArgs e) => _viewModel.OpenTgArchive();
-    private void TgRowPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e) => _tgPress = e.GetPosition(null);
-    /// <summary>A short touch opens the chat; a clear sideways swipe archives (or unarchives) it.</summary>
-    private async void TgRowReleased(object? sender, Avalonia.Input.PointerReleasedEventArgs e)
+    // ---- Telegram full screen: gestures and actions ----
+    private Avalonia.Point _tgPressPoint;
+    private object? _tgPressTarget;
+    private Control? _tgPressTagged;
+    private bool _tgLongFired;
+    private DispatcherTimer? _tgLongTimer;
+    private DateTime _tgIgnoreOlderUntil;
+
+    private static T? DataOf<T>(object? source) where T : class
     {
-        if (sender is not Control { DataContext: TelegramChatItem chat } || _tgPress is not { } start) return;
-        _tgPress = null;
-        var d = e.GetPosition(null) - start;
-        if (Math.Abs(d.X) > 100 && Math.Abs(d.Y) < 45) await _viewModel.ArchiveTgChatAsync(chat);
-        else if (Math.Abs(d.X) < 12 && Math.Abs(d.Y) < 12) await _viewModel.OpenTelegramChannelAsync(chat);
+        for (var v = source as Avalonia.Visual; v is not null; v = Avalonia.VisualTree.VisualExtensions.GetVisualParent(v))
+            if (v is Avalonia.StyledElement { DataContext: T t }) return t;
+        return null;
     }
+    private static Control? TaggedAncestor(object? source, string tag)
+    {
+        for (var v = source as Avalonia.Visual; v is not null; v = Avalonia.VisualTree.VisualExtensions.GetVisualParent(v))
+            if (v is Control { Tag: string s } c && s == tag) return c;
+        return null;
+    }
+
+    private void AttachTelegramGestures()
+    {
+        if (this.FindControl<ScrollViewer>("TgListScroll") is { } list)
+        {
+            list.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_, e) =>
+            {
+                _tgPressPoint = e.GetPosition(null);
+                _tgPressTarget = (object?)DataOf<TelegramChatItem>(e.Source) ?? TaggedAncestor(e.Source, "tg-archive");
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+            list.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, async (_, e) =>
+            {
+                var target = _tgPressTarget; _tgPressTarget = null;
+                if (target is null) return;
+                var d = e.GetPosition(null) - _tgPressPoint;
+                if (target is TelegramChatItem chat)
+                {
+                    if (Math.Abs(d.X) > 80 && Math.Abs(d.Y) < 50) await _viewModel.ArchiveTgChatAsync(chat);
+                    else if (Math.Abs(d.X) < 14 && Math.Abs(d.Y) < 14) await _viewModel.OpenTelegramChannelAsync(chat);
+                }
+                else if (Math.Abs(d.X) < 14 && Math.Abs(d.Y) < 14) _viewModel.OpenTgArchive();
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        }
+        if (this.FindControl<ScrollViewer>("TgChatScroll") is { } chatScroll)
+        {
+            chatScroll.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_, e) =>
+            {
+                _tgPressPoint = e.GetPosition(null);
+                _tgLongFired = false;
+                _tgLongTimer?.Stop();
+                var row = DataOf<TelegramMessageRow>(e.Source);
+                _tgPressTarget = row;
+                if (row is null) return;
+                _tgLongTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
+                _tgLongTimer.Tick += (_, _) =>
+                {
+                    _tgLongTimer?.Stop();
+                    if (_tgPressTarget is TelegramMessageRow r && !r.IsSelected) { _tgLongFired = true; _viewModel.ToggleTgSelect(r); }
+                    else if (_tgPressTarget is TelegramMessageRow) _tgLongFired = true;
+                };
+                _tgLongTimer.Start();
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+            chatScroll.AddHandler(Avalonia.Input.InputElement.PointerMovedEvent, (_, e) =>
+            {
+                if (_tgLongTimer is { IsEnabled: true } && (e.GetPosition(null) - _tgPressPoint) is var d && (Math.Abs(d.X) > 10 || Math.Abs(d.Y) > 10))
+                    _tgLongTimer.Stop();
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+            chatScroll.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, (_, e) =>
+            {
+                _tgLongTimer?.Stop();
+                var row = _tgPressTarget as TelegramMessageRow; _tgPressTarget = null;
+                if (row is null || _tgLongFired) return;
+                var d = e.GetPosition(null) - _tgPressPoint;
+                if (Math.Abs(d.X) < 12 && Math.Abs(d.Y) < 12 && _viewModel.IsTgSelecting) _viewModel.ToggleTgSelect(row);
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+
+            var toBottom = this.FindControl<Button>("TgToBottomButton");
+            chatScroll.ScrollChanged += async (_, _) =>
+            {
+                var fromBottom = chatScroll.Extent.Height - (chatScroll.Offset.Y + chatScroll.Viewport.Height);
+                if (toBottom is not null) toBottom.IsVisible = fromBottom > 500;
+                if (chatScroll.Offset.Y < 500 && DateTime.UtcNow > _tgIgnoreOlderUntil && _viewModel.HasMoreOlderMessages)
+                {
+                    var oldExtent = chatScroll.Extent.Height;
+                    var oldOffset = chatScroll.Offset.Y;
+                    if (await _viewModel.LoadOlderTelegramAsync() > 0)
+                    {
+                        chatScroll.UpdateLayout();
+                        Dispatcher.UIThread.Post(() => chatScroll.Offset = new Avalonia.Vector(0, oldOffset + (chatScroll.Extent.Height - oldExtent)), DispatcherPriority.Background);
+                    }
+                }
+            };
+            _viewModel.TgScrollToBottomRequested += () =>
+            {
+                _tgIgnoreOlderUntil = DateTime.UtcNow.AddMilliseconds(900);
+                Dispatcher.UIThread.Post(() => chatScroll.ScrollToEnd(), DispatcherPriority.Background);
+                DispatcherTimer.RunOnce(() => chatScroll.ScrollToEnd(), TimeSpan.FromMilliseconds(150));
+                DispatcherTimer.RunOnce(() => chatScroll.ScrollToEnd(), TimeSpan.FromMilliseconds(500));
+            };
+        }
+    }
+
+    private void TgSearchToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.IsTgSearchOpen = !_viewModel.IsTgSearchOpen;
+    private void TgBackClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.TryNavigateBack();
+    private void TgCancelSelectionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ClearTgSelection();
+    private void TgReplyClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.StartTgReply();
+    private void TgReplyCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ClearTgReply();
+    private void TgForwardClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.StartTgForward();
+    private async void TgDeleteClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.DeleteTgSelectedAsync();
+    private async void TgCopyClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var text = _viewModel.TgSelectedText();
+        if (text.Length > 0 && TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(text);
+        _viewModel.ClearTgSelection();
+    }
+    private async void TgForwardTargetClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TelegramChatItem chat }) await _viewModel.ForwardTgToAsync(chat);
+    }
+    private void TgToBottomClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => this.FindControl<ScrollViewer>("TgChatScroll")?.ScrollToEnd();
     private void LibraryPageBackClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseLibraryPage();
     private async void TelegramChannelOpenClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
@@ -2022,12 +2123,8 @@ public partial class MainView : UserControl
     {
         if (sender is Button { DataContext: TelegramFileHitRow hit }) await _viewModel.OpenTelegramFileHitAsync(hit);
     }
-    private void TelegramFileToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (sender is Button { DataContext: TelegramMessageRow row }) _viewModel.ToggleTelegramFile(row);
-    }
     private async void TelegramSendTextClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SendTelegramTextAsync();
-    private void TelegramSelectAllClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectAllTelegramFiles();
+    private void TelegramSelectAllClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectAllTgMessages();
     private async void TelegramAddAsOneClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTelegramFilesAsync(true);
     private async void TelegramAddEachClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTelegramFilesAsync(false);
     private async void AudibleSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SearchAudibleAsync();

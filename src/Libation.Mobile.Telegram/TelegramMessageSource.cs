@@ -293,11 +293,16 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             var server = Td.ToServerMessageId(Id(m));
             if (server > newest) newest = server;
             var file = ToMediaItem(chatId, m, chat.Protected);
-            var text = MessageText(m, file is not null);
-            if (file is null && text.Length == 0) continue;
+            var isPhoto = Td.Type(Td.Get(m, "content")) == "messagePhoto";
+            var text = MessageText(m, file is not null || isPhoto);
+            if (file is null && !isPhoto && text.Length == 0) continue;
+            int pw = 0, ph = 0;
+            if (isPhoto && PickPhotoSize(Td.Get(Td.Get(m, "content"), "photo")) is { } size) { pw = Td.Int(size, "width"); ph = Td.Int(size, "height"); }
+            var replyTo = Td.Get(m, "reply_to");
+            var replyId = Td.Has(replyTo, "message_id") ? Td.ToServerMessageId(Td.Long(replyTo, "message_id")) : 0;
             var sender = chat.Kind is "Chat" or "Saved Messages" ? string.Empty : await SenderNameAsync(client, Td.Get(m, "sender_id"), token);
             result.Add(new TelegramChatMessage(server, DateTimeOffset.FromUnixTimeSeconds(Td.Long(m, "date")),
-                Td.Bool(m, "is_outgoing"), sender, text, file));
+                Td.Bool(m, "is_outgoing"), sender, text, file, replyId, isPhoto, pw, ph));
         }
         return new TelegramMessagePage(result, newest, messages.Count);
     }
@@ -376,13 +381,73 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             Td.Str(Td.Get(content, "caption"), "text"), isProtected, Td.Has(thumb, "file"));
     }
 
-    public async Task SendTextAsync(long chatId, string text, CancellationToken cancellationToken = default)
+    public async Task SendTextAsync(long chatId, string text, long replyToMessageId = 0, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
         var client = await ClientAsync(cancellationToken);
         var chat = await EntryAsync(chatId, cancellationToken);
-        await CallAsync(client, Td.Request("sendMessage", ("chat_id", chat.TdId),
-            ("input_message_content", Td.Obj("inputMessageText", ("text", Td.Obj("formattedText", ("text", text.Trim())))))), cancellationToken);
+        var request = Td.Request("sendMessage", ("chat_id", chat.TdId),
+            ("input_message_content", Td.Obj("inputMessageText", ("text", Td.Obj("formattedText", ("text", text.Trim()))))));
+        if (replyToMessageId > 0)
+            request["reply_to"] = Td.Obj("inputMessageReplyToMessage", ("message_id", Td.ToTdMessageId(replyToMessageId)));
+        await CallAsync(client, request, cancellationToken);
+    }
+
+    /// <summary>Deletes your own messages for everyone.</summary>
+    public async Task DeleteMessagesAsync(long chatId, IReadOnlyList<long> messageIds, CancellationToken cancellationToken = default)
+    {
+        if (messageIds.Count == 0) return;
+        var client = await ClientAsync(cancellationToken);
+        var chat = await EntryAsync(chatId, cancellationToken);
+        await CallAsync(client, Td.Request("deleteMessages", ("chat_id", chat.TdId),
+            ("message_ids", messageIds.Select(Td.ToTdMessageId).Select(x => (object)x.ToString()).ToArray()), ("revoke", true)), cancellationToken);
+    }
+
+    public async Task ForwardMessagesAsync(long fromChatId, IReadOnlyList<long> messageIds, long toChatId, CancellationToken cancellationToken = default)
+    {
+        if (messageIds.Count == 0) return;
+        var client = await ClientAsync(cancellationToken);
+        var from = await EntryAsync(fromChatId, cancellationToken);
+        var to = await EntryAsync(toChatId, cancellationToken);
+        await CallAsync(client, Td.Request("forwardMessages", ("chat_id", to.TdId), ("from_chat_id", from.TdId),
+            ("message_ids", messageIds.Select(Td.ToTdMessageId).Select(x => (object)x.ToString()).ToArray())), cancellationToken);
+    }
+
+    /// <summary>The photo size to show in a chat: about 320 px wide, never the original.</summary>
+    private static JsonElement? PickPhotoSize(JsonElement photo)
+    {
+        JsonElement? best = null;
+        foreach (var size in Td.Items(photo, "sizes"))
+        {
+            var w = Td.Int(size, "width");
+            if (best is null) { best = size; continue; }
+            var bw = Td.Int(best.Value, "width");
+            if ((bw < 300 && w > bw) || (w >= 300 && w < bw)) best = size;
+        }
+        return best;
+    }
+
+    public async Task<byte[]?> DownloadMessagePreviewAsync(long chatId, long messageId, CancellationToken cancellationToken = default)
+    {
+        var client = await ClientAsync(cancellationToken);
+        var chat = await EntryAsync(chatId, cancellationToken);
+        JsonElement message;
+        try { message = await client.SendAsync(Td.Request("getMessage", ("chat_id", chat.TdId), ("message_id", Td.ToTdMessageId(messageId))), cancellationToken); }
+        catch (TdException) { return null; }
+        var content = Td.Get(message, "content");
+        JsonElement fileRef = default;
+        switch (Td.Type(content))
+        {
+            case "messagePhoto":
+                if (PickPhotoSize(Td.Get(content, "photo")) is { } size) fileRef = Td.Get(size, "photo");
+                break;
+            case "messageAudio": fileRef = Td.Get(Td.Get(Td.Get(content, "audio"), "album_cover_thumbnail"), "file"); break;
+            case "messageDocument": fileRef = Td.Get(Td.Get(Td.Get(content, "document"), "thumbnail"), "file"); break;
+        }
+        var fileId = Td.Int(fileRef, "id");
+        if (fileId == 0) return null;
+        var path = await TelegramFiles.DownloadAsync(account, client, fileId, null, cancellationToken);
+        return path is not null && File.Exists(path) ? await File.ReadAllBytesAsync(path, cancellationToken) : null;
     }
 
     // ---- search ------------------------------------------------------------------------------------------------

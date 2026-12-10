@@ -1462,11 +1462,11 @@
     </Border>
     <!-- Full-screen Telegram (Telegram X look). Only the phone Back button leaves it. -->
     <Grid Grid.RowSpan="3" ZIndex="40" Background="#FFFFFF" IsVisible="{Binding IsTelegramFullScreen}" RowDefinitions="Auto,*">
-      <Border Grid.Row="0" Background="#4C7DA8" Padding="8,10">
+      <Border Grid.Row="0" Background="#4C7DA8" Padding="6,8" MinHeight="56">
         <Grid>
           <!-- chat list header -->
           <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsTgChatsScreen}">
-            <TextBlock Grid.Column="0" Text="Telegram" FontSize="20" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" Margin="8,0,0,0"
+            <TextBlock Grid.Column="0" Text="Telegram" FontSize="20" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" Margin="10,0,0,0"
                        IsVisible="{Binding !IsTgSearchOpen}"/>
             <TextBox Grid.Column="0" PlaceholderText="Search chats and files" Text="{Binding TelegramChatSearch, UpdateSourceTrigger=PropertyChanged}"
                      IsVisible="{Binding IsTgSearchOpen}" Background="#5F8FB8" Foreground="White" BorderThickness="0"/>
@@ -1474,21 +1474,62 @@
               <Path Width="20" Height="20" Stretch="Uniform" Data="M 10,3 A 7,7 0 1 0 10,17 A 7,7 0 1 0 10,3 M 15,15 L 21,21" Stroke="White" StrokeThickness="2.2" StrokeLineCap="Round"/>
             </Button>
           </Grid>
-          <!-- archive header -->
-          <TextBlock Text="Archived Chats" FontSize="20" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" Margin="8,0,0,0"
+          <TextBlock Text="Archived Chats" FontSize="20" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" Margin="10,0,0,0"
                      IsVisible="{Binding IsTgArchiveScreen}"/>
+          <TextBlock Text="Forward to…" FontSize="20" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" Margin="10,0,0,0"
+                     IsVisible="{Binding IsTgForwardScreen}"/>
           <!-- chat header -->
-          <TextBlock Text="{Binding TelegramChannelTitle}" FontSize="20" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" Margin="8,0,0,0"
-                     TextTrimming="CharacterEllipsis" IsVisible="{Binding IsTgChatScreen}"/>
+          <Grid ColumnDefinitions="Auto,Auto,*" IsVisible="{Binding ShowTgChatHeader}">
+            <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="8" Click="TgBackClicked">
+              <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20 M 7,12 H 21" Stroke="White" StrokeThickness="2.2" StrokeLineCap="Round" StrokeJoin="Round"/>
+            </Button>
+            <Border Grid.Column="1" Width="40" Height="40" CornerRadius="20" ClipToBounds="True" Background="#6CA0CF" Margin="2,0,10,0">
+              <Grid>
+                <TextBlock Text="{Binding TgChatInitial}" FontSize="18" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding TgChatNoAvatar}"/>
+                <ctl:AsyncCoverImage CoverPath="{Binding TgChatAvatarPath}" Stretch="UniformToFill" IsVisible="{Binding TgChatHasAvatar}"/>
+              </Grid>
+            </Border>
+            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+              <TextBlock Text="{Binding TelegramChannelTitle}" FontSize="17" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Text="{Binding TgChatSubtitle}" FontSize="12" Foreground="#CFE0EE" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </Grid>
+          <!-- selection header: over the whole top bar while messages are selected -->
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto" IsVisible="{Binding ShowTgSelectionHeader}">
+            <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="10" Click="TgCancelSelectionClicked">
+              <Path Width="18" Height="18" Stretch="Uniform" Data="M 5,5 L 19,19 M 19,5 L 5,19" Stroke="White" StrokeThickness="2.4" StrokeLineCap="Round"/>
+            </Button>
+            <TextBlock Grid.Column="1" Text="{Binding TgSelectionLabel}" FontSize="20" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            <Button Grid.Column="2" Background="Transparent" BorderThickness="0" Padding="10" IsVisible="{Binding CanTgReply}" Click="TgReplyClicked">
+              <Path Width="20" Height="20" Stretch="Uniform" Data="M 10,5 L 3,12 L 10,19 M 3,12 H 13 C 18,12 20,14 21,19" Stroke="White" StrokeThickness="2.2" StrokeLineCap="Round" StrokeJoin="Round"/>
+            </Button>
+            <Button Grid.Column="3" Background="Transparent" BorderThickness="0" Padding="10" Click="TgForwardClicked">
+              <Path Width="20" Height="20" Stretch="Uniform" Data="M 14,5 L 21,12 L 14,19 M 21,12 H 11 C 6,12 4,14 3,19" Stroke="White" StrokeThickness="2.2" StrokeLineCap="Round" StrokeJoin="Round"/>
+            </Button>
+            <Button Grid.Column="4" Background="Transparent" BorderThickness="0" Padding="10" Click="TgCopyClicked">
+              <Path Width="20" Height="20" Stretch="Uniform" Data="M 9,9 H 19 V 20 H 9 Z M 5,15 V 4 H 15" Stroke="White" StrokeThickness="2" StrokeLineJoin="Round"/>
+            </Button>
+            <Button Grid.Column="5" Background="Transparent" BorderThickness="0" Padding="10" IsVisible="{Binding CanTgDelete}" Click="TgDeleteClicked">
+              <Path Width="20" Height="20" Stretch="Uniform" Data="M 4,7 H 20 M 9,7 V 4 H 15 V 7 M 6,7 L 7,21 H 17 L 18,7" Stroke="White" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+            </Button>
+            <Button Grid.Column="6" Background="Transparent" BorderThickness="0" Padding="12,6" Content="⋮" FontSize="24" FontWeight="Bold" Foreground="White">
+              <Button.Flyout>
+                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                  <MenuItem Header="Add as one audiobook" IsVisible="{Binding CanTgImportAsOne}" IsEnabled="{Binding CanAddTelegramFiles}" Click="TelegramAddAsOneClicked"/>
+                  <MenuItem Header="Add separately" IsVisible="{Binding CanAddTelegramFiles}" Click="TelegramAddEachClicked"/>
+                  <MenuItem Header="Select all" Click="TelegramSelectAllClicked"/>
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+          </Grid>
         </Grid>
       </Border>
       <Grid Grid.Row="1">
         <!-- chats and archive lists -->
-        <ScrollViewer IsVisible="{Binding !IsTgChatScreen}">
+        <ScrollViewer x:Name="TgListScroll" IsVisible="{Binding IsTgListScreen}">
           <StackPanel>
             <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsTgLoading}"/>
             <TextBlock Text="{Binding TgStatus}" IsVisible="{Binding HasTgStatus}" Foreground="#707579" FontSize="13" Margin="16,12" TextWrapping="Wrap"/>
-            <!-- matching messages and files -->
             <ItemsControl ItemsSource="{Binding TelegramFileHits}" IsVisible="{Binding HasTelegramFileHits}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -1502,8 +1543,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <!-- Archived Chats row -->
-            <Border IsVisible="{Binding HasTgArchive}" Padding="16,10" Background="Transparent" PointerReleased="TgArchiveRowReleased">
+            <Border Tag="tg-archive" IsVisible="{Binding HasTgArchive}" Padding="16,10" Background="Transparent">
               <Grid ColumnDefinitions="52,*" ColumnSpacing="12">
                 <Border Width="52" Height="52" CornerRadius="26" Background="#9EAAB5">
                   <TextBlock Text="▣" FontSize="22" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -1517,7 +1557,7 @@
             <ItemsControl ItemsSource="{Binding TgChats}" IsVisible="{Binding IsTgChatsScreen}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Border Background="Transparent" Padding="16,9" PointerPressed="TgRowPressed" PointerReleased="TgRowReleased">
+                  <Border Background="Transparent" Padding="16,9">
                     <Grid ColumnDefinitions="52,*,Auto" ColumnSpacing="12">
                       <Border Width="52" Height="52" CornerRadius="26" ClipToBounds="True" Background="#6CA0CF">
                         <Grid>
@@ -1543,7 +1583,7 @@
             <ItemsControl ItemsSource="{Binding TgArchivedChats}" IsVisible="{Binding IsTgArchiveScreen}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Border Background="Transparent" Padding="16,9" PointerPressed="TgRowPressed" PointerReleased="TgRowReleased">
+                  <Border Background="Transparent" Padding="16,9">
                     <Grid ColumnDefinitions="52,*,Auto" ColumnSpacing="12">
                       <Border Width="52" Height="52" CornerRadius="26" ClipToBounds="True" Background="#6CA0CF">
                         <Grid>
@@ -1563,51 +1603,107 @@
             </ItemsControl>
           </StackPanel>
         </ScrollViewer>
-        <!-- one chat (interim layout; restyled as bubbles in the next step) -->
-        <Grid IsVisible="{Binding IsTgChatScreen}" RowDefinitions="*,Auto" Background="#DCE6EE">
-          <ScrollViewer x:Name="TgChatScroll" Grid.Row="0">
-            <StackPanel Spacing="8" Margin="10">
-              <Border IsVisible="{Binding HasFocusedTelegramSearchHit}" CornerRadius="10" Padding="10" Background="#FFFFFF">
-                <TextBlock Text="{Binding FocusedTelegramSearchHit.Name}" FontSize="14" Foreground="#000000" TextWrapping="Wrap"/>
-              </Border>
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Text="{Binding TelegramChannelSelectionLabel}" FontSize="13" Foreground="#4C7DA8" VerticalAlignment="Center"/>
-                <Button Grid.Column="1" Content="Select all" Padding="12,6" Click="TelegramSelectAllClicked"/>
-              </Grid>
-              <TextBlock Text="{Binding TelegramChannelStatus}" FontSize="12" Foreground="#707579" TextWrapping="Wrap"/>
-              <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding HasTelegramSelection}">
-                <Button Grid.Column="0" Content="Import as one audiobook" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                        Padding="8,12" IsEnabled="{Binding CanAddTelegramFiles}" Click="TelegramAddAsOneClicked"/>
-                <Button Grid.Column="1" Content="Import separately" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                        Padding="8,12" IsEnabled="{Binding CanAddTelegramFiles}" Click="TelegramAddEachClicked"/>
-              </Grid>
-              <ItemsControl ItemsSource="{Binding TelegramChannelFiles}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Button HorizontalAlignment="{Binding Align}" HorizontalContentAlignment="Stretch" Padding="12,8" Margin="0,0,0,4" MaxWidth="320"
-                            Background="#FFFFFF" BorderThickness="0" CornerRadius="14" Click="TelegramFileToggleClicked">
-                      <StackPanel Spacing="3">
-                        <TextBlock Text="{Binding Sender}" IsVisible="{Binding HasSender}" FontSize="12" FontWeight="SemiBold" Foreground="#4C7DA8"/>
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" IsVisible="{Binding IsFile}">
-                          <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock Text="{Binding FileName}" FontSize="14" FontWeight="SemiBold" Foreground="#000000" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding Details}" FontSize="11" Foreground="#707579"/>
-                          </StackPanel>
-                          <TextBlock Grid.Column="1" Text="{Binding SelectionMark}" FontSize="20" Foreground="#4C7DA8" VerticalAlignment="Center"/>
-                        </Grid>
-                        <TextBlock Text="{Binding Text}" IsVisible="{Binding HasText}" FontSize="14" Foreground="#000000" TextWrapping="Wrap"/>
-                        <TextBlock Text="{Binding Time}" FontSize="10" Foreground="#707579" HorizontalAlignment="Right"/>
+        <!-- forward: pick where to send the selected messages -->
+        <ScrollViewer IsVisible="{Binding IsTgForwardScreen}">
+          <ItemsControl ItemsSource="{Binding TgForwardTargets}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="16,9" Background="Transparent" BorderThickness="0" Click="TgForwardTargetClicked">
+                  <Grid ColumnDefinitions="44,*" ColumnSpacing="12">
+                    <Border Width="44" Height="44" CornerRadius="22" ClipToBounds="True" Background="#6CA0CF">
+                      <Grid>
+                        <TextBlock Text="{Binding Initial}" FontSize="18" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding NoAvatar}"/>
+                        <ctl:AsyncCoverImage CoverPath="{Binding AvatarPath}" Stretch="UniformToFill" IsVisible="{Binding HasAvatar}"/>
+                      </Grid>
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" Foreground="#000000" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+        <!-- one chat -->
+        <Grid IsVisible="{Binding IsTgChatScreen}" RowDefinitions="*,Auto" Background="#CFDDC9">
+          <Grid Grid.Row="0">
+            <ScrollViewer x:Name="TgChatScroll">
+              <StackPanel Margin="6,6,6,10">
+                <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsTelegramChannelLoading}"/>
+                <TextBlock Text="{Binding TelegramChannelStatus}" IsVisible="{Binding HasTelegramChannelStatus}" FontSize="13" Foreground="#4A5A4A"
+                           HorizontalAlignment="Center" TextWrapping="Wrap" Margin="10"/>
+                <ItemsControl ItemsSource="{Binding TelegramChannelFiles}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel>
+                        <Border IsVisible="{Binding ShowDate}" Background="#8A9D8A" CornerRadius="12" Padding="10,3" Margin="0,10,0,6" HorizontalAlignment="Center">
+                          <TextBlock Text="{Binding DateHeader}" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                        </Border>
+                        <Border Background="{Binding RowFill}" Padding="2,2">
+                          <Grid ColumnDefinitions="Auto,*">
+                            <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11" Margin="4,0,6,0" VerticalAlignment="Center"
+                                    IsVisible="{Binding SelectMode}" Background="{Binding RowFill}" BorderBrush="#FFFFFF" BorderThickness="2">
+                              <TextBlock Text="✓" FontSize="13" FontWeight="Bold" Foreground="#4C7DA8" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsSelected}"/>
+                            </Border>
+                            <Border Grid.Column="1" HorizontalAlignment="{Binding Align}" MaxWidth="300" CornerRadius="14" Background="{Binding Fill}" Padding="9,6,9,5">
+                              <StackPanel Spacing="3">
+                                <TextBlock Text="{Binding Sender}" IsVisible="{Binding HasSender}" FontSize="13" FontWeight="SemiBold" Foreground="{Binding SenderBrush}"/>
+                                <Grid ColumnDefinitions="3,*" IsVisible="{Binding HasReply}">
+                                  <Border Background="#4C7DA8" CornerRadius="2"/>
+                                  <TextBlock Grid.Column="1" Text="{Binding ReplyText}" FontSize="13" Foreground="#4C7DA8" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="6,0,0,0"/>
+                                </Grid>
+                                <Border IsVisible="{Binding IsPhoto}" Width="{Binding PhotoWidth}" Height="{Binding PhotoHeight}" CornerRadius="8" ClipToBounds="True" Background="#C9D4DD">
+                                  <ctl:AsyncCoverImage CoverPath="{Binding PreviewPath}" DecodeWidth="520" Stretch="UniformToFill" IsVisible="{Binding HasPreview}"/>
+                                </Border>
+                                <Grid ColumnDefinitions="48,*" ColumnSpacing="10" IsVisible="{Binding HasFileCard}" MinWidth="220">
+                                  <Border Width="48" Height="48" CornerRadius="24" ClipToBounds="True" Background="#4C7DA8">
+                                    <Grid>
+                                      <TextBlock Text="{Binding FileGlyph}" FontSize="16" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding NoPreview}"/>
+                                      <ctl:AsyncCoverImage CoverPath="{Binding PreviewPath}" Stretch="UniformToFill" IsVisible="{Binding HasPreview}"/>
+                                    </Grid>
+                                  </Border>
+                                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                    <TextBlock Text="{Binding FileName}" FontSize="15" FontWeight="SemiBold" Foreground="#000000" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Details}" FontSize="13" Foreground="#707579"/>
+                                  </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{Binding Text}" IsVisible="{Binding HasText}" FontSize="16" Foreground="#000000" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding Time}" FontSize="11" Foreground="#8A9AA6" HorizontalAlignment="Right"/>
+                              </StackPanel>
+                            </Border>
+                          </Grid>
+                        </Border>
                       </StackPanel>
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </ScrollViewer>
-          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="8" Background="#FFFFFF">
-            <TextBox Grid.Column="0" PlaceholderText="Message" AcceptsReturn="False" Text="{Binding TelegramCompose, UpdateSourceTrigger=PropertyChanged}"/>
-            <Button Grid.Column="1" Content="Send" Padding="14,8" Click="TelegramSendTextClicked"/>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </ScrollViewer>
+            <Button x:Name="TgToBottomButton" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,14"
+                    Width="44" Height="44" Padding="0" CornerRadius="22" Background="#FFFFFF" BorderBrush="#D0D7DD" BorderThickness="1"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="TgToBottomClicked">
+              <Path Width="18" Height="18" Stretch="Uniform" Data="M 5,9 L 12,16 L 19,9" Stroke="#707579" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
+            </Button>
           </Grid>
+          <StackPanel Grid.Row="1" Background="#FFFFFF">
+            <Grid ColumnDefinitions="3,*,Auto" IsVisible="{Binding HasTgReply}" Margin="12,8,4,0">
+              <Border Background="#4C7DA8" CornerRadius="2"/>
+              <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                <TextBlock Text="{Binding TgReplyTitle}" FontSize="13" FontWeight="SemiBold" Foreground="#4C7DA8" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding TgReplyText}" FontSize="13" Foreground="#707579" MaxLines="1" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+              <Button Grid.Column="2" Background="Transparent" BorderThickness="0" Padding="10" Click="TgReplyCancelClicked">
+                <Path Width="14" Height="14" Stretch="Uniform" Data="M 5,5 L 19,19 M 19,5 L 5,19" Stroke="#707579" StrokeThickness="2.4" StrokeLineCap="Round"/>
+              </Button>
+            </Grid>
+            <Grid ColumnDefinitions="*,Auto" Margin="8,4">
+              <TextBox Grid.Column="0" PlaceholderText="Message" AcceptsReturn="False" Background="#FFFFFF" Foreground="#000000" BorderThickness="0"
+                       Text="{Binding TelegramCompose, UpdateSourceTrigger=PropertyChanged}"/>
+              <Button Grid.Column="1" Width="44" Height="44" Padding="0" CornerRadius="22" Background="#4C7DA8" IsEnabled="{Binding CanSendTelegramText}"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="TelegramSendTextClicked">
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M 3,3 L 21,12 L 3,21 L 6,12 Z" Fill="White"/>
+              </Button>
+            </Grid>
+          </StackPanel>
         </Grid>
       </Grid>
     </Grid>

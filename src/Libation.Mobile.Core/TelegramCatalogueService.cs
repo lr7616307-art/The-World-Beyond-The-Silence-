@@ -26,7 +26,8 @@ public sealed record TelegramSearchHit(
     bool IsProtected = false);
 
 /// <summary>One message as Telegram shows it: plain text and/or one audio or archive file.</summary>
-public sealed record TelegramChatMessage(long Id, DateTimeOffset Date, bool Outgoing, string Sender, string Text, TelegramMediaItem? File);
+public sealed record TelegramChatMessage(long Id, DateTimeOffset Date, bool Outgoing, string Sender, string Text, TelegramMediaItem? File,
+    long ReplyToId = 0, bool IsPhoto = false, int PhotoWidth = 0, int PhotoHeight = 0);
 
 public sealed record TelegramMessagePage(IReadOnlyList<TelegramChatMessage> Messages, long NewestId, int Read);
 
@@ -66,8 +67,20 @@ public interface ITelegramMessageSource
         => throw new NotSupportedException();
 
     /// <summary>Sends a plain text message. Nothing else can be sent from the chat view.</summary>
-    Task SendTextAsync(long chatId, string text, CancellationToken cancellationToken = default)
+    Task SendTextAsync(long chatId, string text, long replyToMessageId = 0, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
+
+    /// <summary>Deletes your own messages for everyone.</summary>
+    Task DeleteMessagesAsync(long chatId, IReadOnlyList<long> messageIds, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    /// <summary>Forwards messages to another chat.</summary>
+    Task ForwardMessagesAsync(long fromChatId, IReadOnlyList<long> messageIds, long toChatId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException();
+
+    /// <summary>A small preview picture of a message (a photo, or a file's cover thumbnail), or null. Never downloads the file itself.</summary>
+    Task<byte[]?> DownloadMessagePreviewAsync(long chatId, long messageId, CancellationToken cancellationToken = default)
+        => Task.FromResult<byte[]?>(null);
 
     /// <summary>Audio and archive files whose name or caption matches the text, across all chats.</summary>
     Task<IReadOnlyList<TelegramFileHit>> SearchFilesAsync(string query, int limit, CancellationToken cancellationToken = default)
@@ -309,8 +322,52 @@ public sealed class TelegramCatalogueService(
         return page;
     }
 
-    public Task SendTextAsync(long chatId, string text, CancellationToken cancellationToken = default)
-        => source.SendTextAsync(chatId, text, cancellationToken);
+    public Task SendTextAsync(long chatId, string text, long replyToMessageId = 0, CancellationToken cancellationToken = default)
+        => source.SendTextAsync(chatId, text, replyToMessageId, cancellationToken);
+
+    public Task DeleteMessagesAsync(long chatId, IReadOnlyList<long> messageIds, CancellationToken cancellationToken = default)
+        => source.DeleteMessagesAsync(chatId, messageIds, cancellationToken);
+
+    public Task ForwardMessagesAsync(long fromChatId, IReadOnlyList<long> messageIds, long toChatId, CancellationToken cancellationToken = default)
+        => source.ForwardMessagesAsync(fromChatId, messageIds, toChatId, cancellationToken);
+
+    /// <summary>Cached preview picture of one message; the path is reused on later visits.</summary>
+    public async Task<string?> GetMessagePreviewAsync(long chatId, long messageId, string directory, CancellationToken cancellationToken = default)
+    {
+        var file = Path.Combine(directory, $"msg-{chatId}-{messageId}.jpg");
+        try
+        {
+            if (File.Exists(file)) return file;
+            var bytes = await source.DownloadMessagePreviewAsync(chatId, messageId, cancellationToken);
+            if (bytes is not { Length: > 0 }) return null;
+            Directory.CreateDirectory(directory);
+            await File.WriteAllBytesAsync(file, bytes, cancellationToken);
+            return file;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>One page of a chat ending at <paramref name="beforeId"/> (0 = the newest), oldest first. Files are remembered so they can be added as books.</summary>
+    public async Task<TelegramMessagePage> LoadChatMessagesBackwardAsync(long chatId, string title, string kind, long beforeId, int limit = 30,
+        CancellationToken cancellationToken = default)
+    {
+        var data = await store.LoadAsync(cancellationToken);
+        if (!data.Chats.TryGetValue(chatId, out var state)) data.Chats[chatId] = state = new TelegramChatState();
+        state.Title = title;
+        state.Kind = kind;
+        TelegramMessagePage page;
+        for (var attempt = 0; ; attempt++)
+        {
+            try { page = await source.ReadMessagesBackwardAsync(chatId, beforeId, limit, cancellationToken); break; }
+            catch (TelegramFloodWaitException flood) when (attempt < 3 && TimeSpan.FromSeconds(flood.Seconds) <= MaxInlineFloodWait)
+            { await Delay(TimeSpan.FromSeconds(flood.Seconds + 1), cancellationToken); }
+        }
+        var known = state.Items.Select(i => i.MessageId).ToHashSet();
+        state.Items.AddRange(page.Messages.Where(m => m.File is not null).Select(m => m.File!).Where(i => known.Add(i.MessageId)));
+        await store.SaveAsync(data, cancellationToken);
+        return page;
+    }
 
     /// <summary>Finds audio and archive files by name or caption across all chats.</summary>
     public async Task<IReadOnlyList<TelegramFileHit>> SearchFilesAsync(string query, int limit = 30, CancellationToken cancellationToken = default)
