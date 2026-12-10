@@ -19,10 +19,12 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
             Series = string.IsNullOrWhiteSpace(Result.Series) ? better.Series : Result.Series,
             Narrator = string.IsNullOrWhiteSpace(Result.Narrator) ? better.Narrator : Result.Narrator,
             Length = string.IsNullOrWhiteSpace(Result.Length) ? better.Length : Result.Length,
-            InMembership = Result.InMembership ?? better.InMembership
+            InMembership = Result.InMembership ?? better.InMembership,
+            Language = string.IsNullOrWhiteSpace(Result.Language) ? better.Language : Result.Language,
+            IsPodcast = Result.IsPodcast || better.IsPodcast
         };
         Raise(nameof(Description)); Raise(nameof(Narrator)); Raise(nameof(Length)); Raise(nameof(SeriesLabel)); Raise(nameof(HasSeries));
-        Raise(nameof(IsAvailable)); Raise(nameof(IsUnavailable)); Raise(nameof(CanAdd)); Raise(nameof(AvailabilityNote));
+        Raise(nameof(IsAvailable)); Raise(nameof(IsUnavailable)); Raise(nameof(CanAdd)); Raise(nameof(AvailabilityNote)); Raise(nameof(DetailLine)); Raise(nameof(IsPodcast));
     }
     public string Title => Result.Title;
     public string Author => Result.Author;
@@ -30,7 +32,7 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
     public string Length => Result.Length;
     public string? CoverPath { get => _coverPath; set { if (_coverPath == value) return; _coverPath = value; Raise(); Raise(nameof(HasNoCover)); } }
     public bool HasNoCover => string.IsNullOrEmpty(_coverPath);
-    public bool IsAdded { get => _isAdded; set { if (_isAdded == value) return; _isAdded = value; Raise(); Raise(nameof(CanAdd)); Raise(nameof(AddLabel)); } }
+    public bool IsAdded { get => _isAdded; set { if (_isAdded == value) return; _isAdded = value; Raise(); Raise(nameof(CanAdd)); Raise(nameof(AddLabel)); Raise(nameof(AvailabilityNote)); } }
     private bool _isAdding;
     public bool IsAdding { get => _isAdding; set { if (_isAdding == value) return; _isAdding = value; Raise(); Raise(nameof(CanAdd)); Raise(nameof(AddLabel)); } }
     /// <summary>Whether Audible explicitly includes the title with the current membership.</summary>
@@ -44,7 +46,19 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
     public bool CanAdd => !_isAdded && !_isAdding;
 
     public string AddLabel => _isAdded ? "Added" : _isAdding ? "Opening…" : "Add";
-    public string AvailabilityNote => IsAvailable ? "Included in membership" : "Buy";
+    /// <summary>Owned beats everything; then Audible's own word on membership; unknown stays unknown instead of "Buy".</summary>
+    public string AvailabilityNote => _isAdded ? "Owned"
+        : Result.InMembership switch { true => "Included in membership", false => "Buy", _ => "Unknown" };
+    public bool IsPodcast => Result.IsPodcast;
+    /// <summary>"Series: X, Podcast, Language: English" — the pieces that exist, kept together.</summary>
+    public string DetailLine => DetailLineFor(Result.Series, Result.IsPodcast, Result.Language);
+    public static string DetailLineFor(string? series, bool podcast, string? language)
+        => string.Join(", ", new[]
+        {
+            "Series: " + (string.IsNullOrWhiteSpace(series) ? "N/A" : series.Trim()),
+            podcast ? "Podcast" : null,
+            "Language: " + (string.IsNullOrWhiteSpace(language) ? "N/A" : language.Trim())
+        }.Where(x => x is not null));
     private bool _isExpanded;
     public bool IsExpanded { get => _isExpanded; set { if (_isExpanded == value) return; _isExpanded = value; Raise(); } }
     public string Description => string.IsNullOrWhiteSpace(Result.Description) ? "Loading description from Audible…" : Result.Description;

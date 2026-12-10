@@ -506,7 +506,7 @@ public sealed partial class MainViewModel
                 }
                 catch (Exception ex)
                 {
-                    Report("Upload failed: " + TelegramErrorMessages.Describe(ex.Message), false);
+                    Report("Upload failed: " + TelegramErrorMessages.DescribeUpload(ex), false);
                 }
             }
             catch (Exception) { }

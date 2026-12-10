@@ -106,6 +106,34 @@ public static class TelegramErrorMessages
         return Fallback;
     }
 
+    /// <summary>The real reason an upload failed, in words a user can act on (never the sign-in fallback).</summary>
+    public static string DescribeUpload(Exception exception)
+    {
+        switch (exception)
+        {
+            case OperationCanceledException: return "Upload interrupted.";
+            case UnauthorizedAccessException: return "Permission denied while reading the audiobook file. Choose the download folder again in Settings and retry.";
+            case FileNotFoundException or DirectoryNotFoundException: return "The audiobook file is no longer available on this device.";
+        }
+        var text = exception.Message;
+        if (exception is TelegramFloodWaitException flood) return $"Telegram asked to wait {FormatWait(flood.Seconds)} before the next upload.";
+        if (text.Contains("CHAT_WRITE_FORBIDDEN", StringComparison.OrdinalIgnoreCase) || text.Contains("CHAT_SEND", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("not enough rights", StringComparison.OrdinalIgnoreCase) || text.Contains("USER_BANNED_IN_CHANNEL", StringComparison.OrdinalIgnoreCase))
+            return "Telegram rejected the upload: you are not allowed to post in this chat.";
+        if (text.Contains("FILE_PARTS_INVALID", StringComparison.OrdinalIgnoreCase) || text.Contains("too big", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("FILE_SIZE", StringComparison.OrdinalIgnoreCase) || text.Contains("413", StringComparison.Ordinal))
+            return "Telegram rejected the upload: the file is too large (the limit is 2 GB, or 4 GB with Telegram Premium).";
+        if (text.Contains("FLOOD", StringComparison.OrdinalIgnoreCase)) return Describe(text);
+        if (text.Contains("no longer have access", StringComparison.OrdinalIgnoreCase)) return text;
+        if (text.Contains("network", StringComparison.OrdinalIgnoreCase) || text.Contains("socket", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("timed out", StringComparison.OrdinalIgnoreCase) || text.Contains("Could not reach", StringComparison.OrdinalIgnoreCase))
+            return "Network error while uploading. Check your connection and try again.";
+        if (text.Contains("AUTH_KEY", StringComparison.OrdinalIgnoreCase) || text.Contains("SESSION_REVOKED", StringComparison.OrdinalIgnoreCase))
+            return "Telegram is not accepting this device's login. Connect Telegram again in Account.";
+        if (exception is IOException and not TelegramDownloadException) return "Could not read the audiobook file: " + Trim(text);
+        return "Telegram rejected the upload (" + Trim(text) + ").";
+    }
+
     private static string FormatWait(int seconds)
         => seconds >= 3600 ? $"{(seconds + 3599) / 3600} h"
          : seconds >= 60 ? $"{(seconds + 59) / 60} min"

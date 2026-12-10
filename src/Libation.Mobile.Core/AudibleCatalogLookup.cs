@@ -13,7 +13,9 @@ public sealed record AudibleSearchResult(
     string Series,
     string CoverUrl,
     string Length,
-    bool? InMembership = null);
+    bool? InMembership = null,
+    string Language = "",
+    bool IsPodcast = false);
 
 public sealed record AudibleSearchPage(IReadOnlyList<AudibleSearchResult> Results, int Market, bool HasMore);
 
@@ -196,7 +198,7 @@ public sealed class AudibleCatalogLookup(HttpClient http)
             if (p.TryGetProperty("runtime_length_min", out var rt) && rt.ValueKind == JsonValueKind.Number && rt.TryGetInt32(out var minutes) && minutes > 0)
                 length = minutes >= 60 ? $"{minutes / 60}h {minutes % 60}m" : $"{minutes}m";
             results.Add(new AudibleSearchResult(asin, title, Names(p, "authors"), Names(p, "narrators"),
-                CleanHtml(Summary(p)), series, cover, length, InMembership(p)));
+                CleanHtml(Summary(p)), series, cover, length, InMembership(p), Language(p), IsPodcast(p)));
         }
         return results;
     }
@@ -244,10 +246,24 @@ public sealed class AudibleCatalogLookup(HttpClient http)
             // "AccessViaMusic" and "KindleUnlimited" appear on titles that still have to be bought; only the
             // Audible Plus catalogue ("… Minerva") and free titles are included with a membership.
             if (name.Contains("Minerva", StringComparison.OrdinalIgnoreCase) || name.Contains("Free Tier", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("AYCE", StringComparison.OrdinalIgnoreCase))
+                || name.Contains("AYCE", StringComparison.OrdinalIgnoreCase) || name.Contains("AllYouCanEat", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Free Access", StringComparison.OrdinalIgnoreCase))
                 return true;
         }
         return false;
+    }
+
+    private static string Language(JsonElement p)
+    {
+        var raw = Str(p, "language");
+        return raw.Length == 0 ? string.Empty : char.ToUpperInvariant(raw[0]) + raw[1..];
+    }
+
+    private static bool IsPodcast(JsonElement p)
+    {
+        var type = Str(p, "content_type");
+        var delivery = Str(p, "content_delivery_type");
+        return type.Contains("Podcast", StringComparison.OrdinalIgnoreCase) || delivery.Contains("Podcast", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The long summary when Audible has one, else the short marketing blurb.</summary>

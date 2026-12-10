@@ -417,6 +417,38 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string AudiobookBayPassword { get => _audiobookBayPassword; set { if (_audiobookBayPassword == value) return; _audiobookBayPassword = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanConnectAudiobookBay)); } }
     public bool IsAudiobookBayConnected => _audiobookBayConnected;
     public bool IsAudiobookBayNotConnected => !_audiobookBayConnected;
+    private bool _audiobookBaySignInShown;
+    public bool ShowAudiobookBaySignIn => !_audiobookBayConnected && _audiobookBaySignInShown;
+    public bool CanOfferAudiobookBaySignIn => !_audiobookBayConnected && !_audiobookBaySignInShown && !_audiobookBayBusy;
+    public void ShowAudiobookBaySignInForm()
+    {
+        _audiobookBaySignInShown = true;
+        OnPropertyChanged(nameof(ShowAudiobookBaySignIn));
+        OnPropertyChanged(nameof(CanOfferAudiobookBaySignIn));
+    }
+
+    /// <summary>The sync icon: renews the saved Audiobook Bay login (using the securely stored sign-in when needed).</summary>
+    public async Task SyncAudiobookBayAsync(CancellationToken cancellationToken = default)
+    {
+        if (_audiobookBayAccountService is null || _audiobookBayBusy) return;
+        _audiobookBayBusy = true;
+        _audiobookBayAccountStatus = "Syncing…";
+        RaiseAudiobookBayAccountState();
+        OnPropertyChanged(nameof(IsAudiobookBayBusy)); OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+        try { ApplyAudiobookBayAccountState(await _audiobookBayAccountService.RefreshAsync(true, cancellationToken)); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            _audiobookBayConnected = false;
+            _audiobookBayAccountStatus = "Audiobook Bay sign-in failed: " + ex.Message;
+        }
+        finally
+        {
+            _audiobookBayBusy = false;
+            RaiseAudiobookBayAccountState();
+            OnPropertyChanged(nameof(IsAudiobookBayBusy)); OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+        }
+    }
     public bool CanConnectAudiobookBay => !_audiobookBayBusy && !string.IsNullOrWhiteSpace(_audiobookBayUsername) && !string.IsNullOrWhiteSpace(_audiobookBayPassword);
     public bool AudiobookBayControlsEnabled => !_audiobookBayBusy;
     public bool IsAudiobookBayBusy => _audiobookBayBusy;
@@ -456,7 +488,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (_audiobookBayAccountService is null) return;
         try
         {
-            var state = await _audiobookBayAccountService.GetStateAsync(cancellationToken);
+            var state = await _audiobookBayAccountService.RefreshAsync(false, cancellationToken);
             ApplyAudiobookBayAccountState(state);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -536,8 +568,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void ApplyAudiobookBayAccountState(AudiobookBayAccountState state)
     {
         _audiobookBayConnected = state.IsConnected;
+        if (state.IsConnected) _audiobookBaySignInShown = false;
         if (!string.IsNullOrWhiteSpace(state.Username)) _audiobookBayUsername = state.Username;
-        _audiobookBayAccountStatus = state.Message ?? (state.IsConnected ? "Connected" : "Not connected");
+        _audiobookBayAccountStatus = state.IsConnected ? "Connected" : state.Message ?? "Not connected";
         RaiseAudiobookBayAccountState();
     }
 
@@ -546,6 +579,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(AudiobookBayUsername));
         OnPropertyChanged(nameof(IsAudiobookBayConnected));
         OnPropertyChanged(nameof(IsAudiobookBayNotConnected));
+        OnPropertyChanged(nameof(ShowAudiobookBaySignIn));
+        OnPropertyChanged(nameof(CanOfferAudiobookBaySignIn));
         OnPropertyChanged(nameof(AudiobookBayAccountStatus));
         OnPropertyChanged(nameof(CanSearchAudiobookBay));
     }

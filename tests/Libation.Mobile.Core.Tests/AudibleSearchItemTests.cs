@@ -17,7 +17,7 @@ public sealed class AudibleSearchItemTests
         var item = new AudibleSearchItem(result, isAdded: false);
 
         Assert.True(item.CanAdd);
-        Assert.Equal(inMembership == true ? "Included in membership" : "Buy", item.AvailabilityNote);
+        Assert.Equal(inMembership switch { true => "Included in membership", false => "Buy", _ => "Unknown" }, item.AvailabilityNote);
     }
 
     [Fact]
@@ -29,6 +29,7 @@ public sealed class AudibleSearchItemTests
 
         Assert.False(item.CanAdd);
         Assert.Equal("Added", item.AddLabel);
+        Assert.Equal("Owned", item.AvailabilityNote);
     }
 
     [Fact]
@@ -41,4 +42,12 @@ public sealed class AudibleSearchItemTests
         Assert.False(item.CanAdd);
         Assert.Equal("Opening…", item.AddLabel);
     }
+
+    [Theory]
+    [InlineData("The Example Series", true, "English", "Series: The Example Series, Podcast, Language: English")]
+    [InlineData("", true, "English", "Series: N/A, Podcast, Language: English")]
+    [InlineData("The Example Series", false, "English", "Series: The Example Series, Language: English")]
+    [InlineData("", false, "", "Series: N/A, Language: N/A")]
+    public void DetailLineKeepsSeriesPodcastAndLanguageTogether(string series, bool podcast, string language, string expected)
+        => Assert.Equal(expected, AudibleSearchItem.DetailLineFor(series, podcast, language));
 }

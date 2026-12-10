@@ -47,6 +47,6 @@ public sealed class ExpandableText : UserControl
         _text.MaxLines = isLong && !_expanded ? CollapsedLines : 0;
         _text.TextTrimming = isLong && !_expanded ? TextTrimming.CharacterEllipsis : TextTrimming.None;
         _toggle.IsVisible = isLong;
-        _toggle.Content = _expanded ? "▴  Show less" : "▾  Show full summary";
+        _toggle.Content = _expanded ? "▴  Less" : "▾  Full";
     }
 }

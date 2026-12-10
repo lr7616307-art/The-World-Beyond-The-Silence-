@@ -13,6 +13,9 @@ public interface IAudiobookBayAccountService : IAudiobookBayCatalogue
     Task<AudiobookBayAccountState> GetStateAsync(CancellationToken cancellationToken = default);
     Task<AudiobookBayAccountState> SignInAsync(string username, string password, CancellationToken cancellationToken = default);
     Task<AudiobookBayAccountState> SignOutAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Renews the login: restores the saved session, and signs in again with the securely stored sign-in when it is missing or no longer accepted.</summary>
+    Task<AudiobookBayAccountState> RefreshAsync(bool force = false, CancellationToken cancellationToken = default) => GetStateAsync(cancellationToken);
 }
 
 /// <summary>
@@ -26,6 +29,8 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
     private static readonly Uri SiteRoot = new("https://audiobookbay.lu/");
     private const string CookiesKey = "audiobookbay.session.cookies.v1";
     private const string UsernameKey = "audiobookbay.account.username.v1";
+    // Kept only in the Android Keystore-encrypted secret store (never in the APK or the repository) so the site can be signed in to again automatically.
+    private const string PasswordKey = "audiobookbay.account.password.v1";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly ISecretStore _secrets;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -138,7 +143,8 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
             await _secrets.SetAsync(CookiesKey, JsonSerializer.Serialize(cookieList, JsonOptions), cancellationToken);
             await _secrets.SetAsync(UsernameKey, username.Trim(), cancellationToken);
-            return new AudiobookBayAccountState(true, username.Trim(), "Audiobook Bay connected successfully.");
+            await _secrets.SetAsync(PasswordKey, password, cancellationToken);
+            return new AudiobookBayAccountState(true, username.Trim(), "Connected");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (HttpRequestException ex)
@@ -178,6 +184,20 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
     {
         await _secrets.RemoveAsync(CookiesKey, cancellationToken);
         await _secrets.RemoveAsync(UsernameKey, cancellationToken);
+        await _secrets.RemoveAsync(PasswordKey, cancellationToken);
+    }
+
+    public async Task<AudiobookBayAccountState> RefreshAsync(bool force = false, CancellationToken cancellationToken = default)
+    {
+        var state = await GetStateAsync(cancellationToken);
+        if (state.IsConnected && !force) return state;
+        var username = await _secrets.GetAsync(UsernameKey, cancellationToken);
+        var password = await _secrets.GetAsync(PasswordKey, cancellationToken);
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+            return state;
+        // A stored sign-in exists: renew the session so an expired login never leaves the account looking connected.
+        var renewed = await SignInAsync(username, password, cancellationToken);
+        return renewed.IsConnected ? renewed : new AudiobookBayAccountState(false, username, "Audiobook Bay sign-in failed: " + renewed.Message);
     }
 
     private static HttpClient CreateClient(CookieContainer cookies)

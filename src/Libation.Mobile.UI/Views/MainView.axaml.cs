@@ -1830,6 +1830,8 @@ public partial class MainView : UserControl
     private void LibrarySourceTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SelectLibrarySourceAtTop(1);
     private void LibrarySourceTorrentClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SelectLibrarySourceAtTop(2);
     private async void AudiobookBayConnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConnectAudiobookBayAsync();
+    private async void AudiobookBaySyncClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SyncAudiobookBayAsync();
+    private void AudiobookBayShowSignInClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ShowAudiobookBaySignInForm();
     private async void AudiobookBayDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.DisconnectAudiobookBayAsync();
     private async void AudiobookBaySearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
