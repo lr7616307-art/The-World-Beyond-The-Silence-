@@ -1,7 +1,6 @@
 name: Telegram X add-on
 
-# Builds the real Telegram X (flavor qrs = Android 10-12, minSdk 29) (GPLv3, https://github.com/TGX-Android/Telegram-X) as a separate,
-# optional APK. Nothing from it is added to the main app. Run manually; it is slow.
+# Builds Telegram X QRS for Android 10-12 as a separate optional APK.
 on:
   workflow_dispatch:
     inputs:
@@ -21,8 +20,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: ARMv7, abi: arm32 }
-          - { name: ARM64, abi: arm64 }
+          - { name: ARMv7, abi: arm32, native_abi: armeabi-v7a }
+          - { name: ARM64, abi: arm64, native_abi: arm64-v8a }
     env:
       STORE_PASSWORD: vorath-lab-store
       KEY_PASSWORD: vorath-lab-key
@@ -47,7 +46,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 25
-      - name: Install Android SDK, NDK and Rust (versions from Telegram X)
+      - name: Install Android SDK, NDK and Rust
         working-directory: ${{ runner.temp }}/tgx
         run: |
           export ANDROID_SDK_ROOT="$HOME/android-sdk"
@@ -81,25 +80,39 @@ jobs:
         run: ./gradlew :app:assembleQrsRelease -Pabi=${{ matrix.abi }} --no-daemon --stacktrace
       - name: Restore lab signing key
         uses: actions/cache/restore@v4
-        id: key-cache
         with:
           path: ${{ runner.temp }}/lab.jks
           key: lab-signing-key-v1
-      - name: Sign with the lab key and verify
+      - name: Align, sign with legacy-compatible schemes, and validate APK
         run: |
-          [ -f "$RUNNER_TEMP/lab.jks" ] || { echo "Lab signing key missing; run the Android lab build first."; exit 1; }
+          set -euo pipefail
+          [ -f "$RUNNER_TEMP/lab.jks" ] || { echo "Lab signing key missing."; exit 1; }
           bt="$ANDROID_SDK_ROOT/build-tools/$(ls "$ANDROID_SDK_ROOT/build-tools" | sort -V | tail -1)"
-          apk="$(find "$RUNNER_TEMP/tgx/app/build/outputs/apk" -name '*.apk' | head -1)"
-          echo "Built: $apk"
+          apk="$RUNNER_TEMP/tgx/app/build/outputs/apk/qrs/release/Telegram-X-0.29.3.1838-QRS-${{ matrix.native_abi }}.apk"
+          [ -f "$apk" ] || { echo "Expected QRS APK not found: $apk"; find "$RUNNER_TEMP/tgx/app/build/outputs/apk" -type f -maxdepth 5; exit 1; }
           mkdir -p out
           "$bt/zipalign" -f -p 4 "$apk" aligned.apk
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/lab.jks" --ks-key-alias lab \
-            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "out/telegram-x-${{ matrix.name }}.apk" aligned.apk
+          "$bt/apksigner" sign \
+            --ks "$RUNNER_TEMP/lab.jks" --ks-key-alias lab \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+            --min-sdk-version 29 \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --v4-signing-enabled false \
+            --out "out/telegram-x-${{ matrix.name }}.apk" aligned.apk
+          "$bt/zipalign" -c -v 4 "out/telegram-x-${{ matrix.name }}.apk"
           "$bt/apksigner" verify --verbose --print-certs "out/telegram-x-${{ matrix.name }}.apk" | tee apksigner.txt
-          "$bt/aapt2" dump badging "out/telegram-x-${{ matrix.name }}.apk" | grep -E "^package:|[sS]dkVersion:|native-code" | tee badging.txt || true
-          { echo '```'; cat badging.txt; grep -E "certificate SHA-256" apksigner.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          ls -l out
+          grep -q "Verified using v1 scheme (JAR signing): true" apksigner.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" apksigner.txt
+          grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" apksigner.txt
+          "$bt/aapt2" dump badging "out/telegram-x-${{ matrix.name }}.apk" | tee badging.txt
+          grep -q "package: name='$APP_ID'" badging.txt
+          grep -q "minSdkVersion:'29'" badging.txt
+          grep -q "native-code: '${{ matrix.native_abi }}'" badging.txt
+          { echo '### APK install compatibility checks'; echo 'All required signature schemes verified.'; echo ' ```'; grep -E "^package:|sdkVersion:|native-code" badging.txt; echo '```'; grep -E "Verified using v[123] scheme" apksigner.txt; } >> "$GITHUB_STEP_SUMMARY"
+          ls -lh out
       - uses: actions/upload-artifact@v4
         with:
           name: telegram-x-${{ matrix.name }}-signed-apk
-          path: out/*.apk
+          path: out/telegram-x-${{ matrix.name }}.apk
