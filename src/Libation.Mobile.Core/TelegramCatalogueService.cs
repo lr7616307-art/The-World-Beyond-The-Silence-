@@ -411,8 +411,8 @@ public sealed class TelegramCatalogueService(
         // A file belongs to one hand-made book only; drop it from older ones first.
         foreach (var group in state.ManualGroups) group.RemoveAll(chosen.Contains);
         state.ManualGroups.RemoveAll(g => g.Count == 0);
-        if (asOneBook) state.ManualGroups.Add(messageIds.Distinct().OrderBy(x => x).ToList());
-        else foreach (var id in messageIds.Distinct().OrderBy(x => x)) state.ManualGroups.Add([id]);
+        if (asOneBook) state.ManualGroups.Add(messageIds.Distinct().ToList()); // selection order, not message order
+        else foreach (var id in messageIds.Distinct()) state.ManualGroups.Add([id]);
         await store.SaveAsync(data, cancellationToken);
         var books = await PublishAsync(data, cancellationToken);
         return asOneBook ? 1 : chosen.Count;

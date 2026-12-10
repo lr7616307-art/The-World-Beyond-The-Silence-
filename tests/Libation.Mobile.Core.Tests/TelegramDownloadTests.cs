@@ -73,6 +73,24 @@ public sealed class TelegramDownloadTests : IDisposable
     }
 
     [Fact]
+    public async Task HandMadeBook_DownloadsEverySelectedFile_InSelectionOrder_WithCombinedProgress()
+    {
+        var store = new Store(File_(20, "Part A.mp3", size: 600), File_(21, "Part B.mp3", size: 400), File_(22, "Part C.mp3", size: 200));
+        store.Data.Chats[7].ManualGroups.Add([21, 20]); // picked B first, then A
+        var files = new FakeFiles();
+        var progress = new Capture();
+        var path = await Transport(store, files).FetchAsync(Item(20), progress);
+        Assert.Equal([21L, 20L], files.Downloaded);
+        var names = (Directory.Exists(path) ? Directory.GetFiles(path, "*", SearchOption.AllDirectories) : [path]).Select(Path.GetFileName).OrderBy(x => x).ToArray();
+        Assert.Equal(["001 - Part B.mp3", "002 - Part A.mp3"], names);
+        var last = progress.Items.Last(p => p.Stage == DownloadStages.Downloading);
+        Assert.Equal(1000, last.BytesReceived);
+        Assert.Equal(1000, last.TotalBytes);
+        // Progress carries on from the first part's bytes instead of restarting.
+        Assert.Contains(progress.Items, p => p.Stage == DownloadStages.Downloading && p.BytesReceived == 400);
+    }
+
+    [Fact]
     public async Task InterruptedDownload_ResumesAtLastWholeChunk()
     {
         var files = new FakeFiles { CrashMidway = true };
@@ -91,7 +109,7 @@ public sealed class TelegramDownloadTests : IDisposable
         var store = new Store(File_(11, "Dune 01.mp3", group: 9), File_(12, "Dune 02.mp3", group: 9), File_(13, "Dune 03.mp3", group: 9));
         var path = await Transport(store, new FakeFiles()).FetchAsync(Item(11), new Capture());
         Assert.True(Directory.Exists(path));
-        var names = Directory.GetFiles(path).Select(Path.GetFileName).OrderBy(x => x).ToArray();
+        var names = (Directory.Exists(path) ? Directory.GetFiles(path, "*", SearchOption.AllDirectories) : [path]).Select(Path.GetFileName).OrderBy(x => x).ToArray();
         Assert.Equal(["001 - Dune 01.mp3", "002 - Dune 02.mp3", "003 - Dune 03.mp3"], names);
     }
 

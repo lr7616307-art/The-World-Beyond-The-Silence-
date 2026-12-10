@@ -122,7 +122,7 @@ public sealed class TelegramDownloadTransport(
         foreach (var (chatId, state) in data.Chats)
         {
             if (!id.StartsWith($"{AudiobookIds.TelegramPrefix}{chatId}:", StringComparison.Ordinal)) continue;
-            var book = TelegramCatalogueBuilder.Build(chatId, state.Title, state.Items).FirstOrDefault(b => b.Id == id);
+            var book = TelegramCatalogueBuilder.Build(chatId, state.Title, state.Items, state.ManualGroups).FirstOrDefault(b => b.Id == id);
             if (book is not null) return book;
         }
         throw new TelegramDownloadException("This Telegram book is no longer in the catalogue. Scan the chat again.");

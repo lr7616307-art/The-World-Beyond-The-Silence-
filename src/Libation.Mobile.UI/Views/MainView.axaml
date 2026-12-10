@@ -368,6 +368,7 @@
             <Border CornerRadius="18" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="8">
                 <TextBlock Text="ABOUT THIS AUDIOBOOK" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
+                <TextBlock Text="{Binding DetailMetaLine}" FontSize="13" Foreground="#C4B5FD" TextWrapping="Wrap"/>
                 <ctl:ExpandableText Text="{Binding DetailBookDescription}"/>
               </StackPanel>
             </Border>

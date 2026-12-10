@@ -202,16 +202,19 @@ public sealed partial class MainViewModel
     private async Task FillMissingDescriptionAsync()
     {
         var book = _detailBook;
-        if (book is null || !AudiobookIds.IsAudible(book.Id) || !string.IsNullOrWhiteSpace(book.Description)) return;
+        if (book is null || !AudiobookIds.IsAudible(book.Id)
+            || (!string.IsNullOrWhiteSpace(book.Description) && !string.IsNullOrWhiteSpace(book.Language))) return;
         try
         {
             var asin = book.Id[(book.Id.IndexOf(':') + 1)..];
             var info = await new AudibleCatalogLookup(PodcastHttp).GetByAsinAsync(asin);
-            if (info is null || string.IsNullOrWhiteSpace(info.Description)) return;
+            if (info is null) return;
             var current = _allBooks.FirstOrDefault(b => b.Id == book.Id) ?? book;
             await _repository.UpsertAsync(current with
             {
-                Description = info.Description,
+                Description = string.IsNullOrWhiteSpace(current.Description) ? info.Description : current.Description,
+                Language = string.IsNullOrWhiteSpace(current.Language) ? info.Language : current.Language,
+                ContentKind = string.IsNullOrWhiteSpace(current.ContentKind) && info.IsPodcast ? "Podcast" : current.ContentKind,
                 Series = string.IsNullOrWhiteSpace(current.Series) ? info.Series : current.Series,
                 Narrator = string.IsNullOrWhiteSpace(current.Narrator) ? info.Narrator : current.Narrator
             });

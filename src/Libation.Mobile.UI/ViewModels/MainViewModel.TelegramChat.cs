@@ -17,6 +17,7 @@ public sealed partial class MainViewModel
     private long _localMessageId;
     private string _telegramCompose = string.Empty;
     private List<long> _forwardIds = [];
+    private int _tgSelectionCounter;
 
     public event Action? TgScrollToBottomRequested;
 
@@ -62,18 +63,20 @@ public sealed partial class MainViewModel
     public void ToggleTgSelect(TelegramMessageRow row)
     {
         row.IsSelected = !row.IsSelected;
+        if (row.IsSelected) row.SelectionOrder = ++_tgSelectionCounter;
         RaiseTgSelection();
     }
 
     public void ClearTgSelection()
     {
         foreach (var r in TelegramChannelFiles) r.IsSelected = false;
+        _tgSelectionCounter = 0;
         RaiseTgSelection();
     }
 
     public void SelectAllTgMessages()
     {
-        foreach (var r in TelegramChannelFiles) r.IsSelected = true;
+        foreach (var r in TelegramChannelFiles.Where(r => !r.IsSelected)) { r.IsSelected = true; r.SelectionOrder = ++_tgSelectionCounter; }
         RaiseTgSelection();
     }
 
@@ -280,7 +283,7 @@ public sealed partial class MainViewModel
     public async Task AddTelegramFilesAsync(bool asOneBook)
     {
         if (_telegramCatalogue is null || _channelChat is null || !CanAddTelegramFiles) return;
-        var ids = TelegramChannelFiles.Where(f => f.IsSelected && f.IsImportable).OrderBy(f => f.MessageId).Select(f => f.MessageId).ToList();
+        var ids = TelegramChannelFiles.Where(f => f.IsSelected && f.IsImportable).OrderBy(f => f.SelectionOrder).Select(f => f.MessageId).ToList();
         var chatId = _channelChat.Id;
         _chatLoading = true;
         OnPropertyChanged(nameof(IsTelegramChannelLoading));

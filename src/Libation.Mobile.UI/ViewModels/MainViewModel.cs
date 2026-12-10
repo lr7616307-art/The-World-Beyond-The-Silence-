@@ -1101,16 +1101,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         // Refreshes can arrive from worker threads at the same time; one at a time, and never the same book twice.
-        lock (TorrentBooks)
+        wanted = wanted.DistinctBy(b => b.Id).ToArray();
+        // Lists bound to the screen change only on the UI thread; refreshes from worker threads could otherwise show a book twice.
+        OnUi(() =>
         {
-            wanted = wanted.DistinctBy(b => b.Id).ToArray();
             var same = TorrentBooks.Count == wanted.Length && TorrentBooks.Select((b, i) => b == wanted[i]).All(x => x);
-            if (!same)
-            {
-                TorrentBooks.Clear();
-                foreach (var book in wanted) TorrentBooks.Add(book);
-            }
-        }
+            if (same) return;
+            TorrentBooks.Clear();
+            foreach (var book in wanted) TorrentBooks.Add(book);
+        });
         OnPropertyChanged(nameof(HasNoTorrentBooks));
         OnPropertyChanged(nameof(TorrentLibraryEmptyMessage));
         OnPropertyChanged(nameof(CanSyncActiveSource));
@@ -1502,6 +1501,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         else IsLibrarySearchOpen = true;
     }
 
+    private static void OnUi(Action action)
+    {
+        if (Avalonia.Application.Current is null || Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) action();
+        else Avalonia.Threading.Dispatcher.UIThread.Post(action);
+    }
+
     private void RefreshTelegramBooks(IReadOnlyList<Audiobook> source)
     {
         var query = _telegramSearchText.Trim();
@@ -1512,16 +1517,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 || book.Author.Contains(query, StringComparison.OrdinalIgnoreCase))
             .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        lock (TelegramBooks)
+        wanted = wanted.DistinctBy(b => b.Id).ToArray();
+        // Lists bound to the screen change only on the UI thread; refreshes from worker threads could otherwise show a book twice.
+        OnUi(() =>
         {
-            wanted = wanted.DistinctBy(b => b.Id).ToArray();
             var same = TelegramBooks.Count == wanted.Length && TelegramBooks.Select((b, i) => b == wanted[i]).All(x => x);
-            if (!same)
-            {
-                TelegramBooks.Clear();
-                foreach (var book in wanted) TelegramBooks.Add(book);
-            }
-        }
+            if (same) return;
+            TelegramBooks.Clear();
+            foreach (var book in wanted) TelegramBooks.Add(book);
+        });
         OnPropertyChanged(nameof(HasNoTelegramBooks));
         OnPropertyChanged(nameof(TelegramLibraryEmptyMessage));
     }
@@ -1592,6 +1596,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool HasPlayableDetailAudio => IsDetailProviderBook && !string.IsNullOrWhiteSpace(_detailBook?.AudioFilePath);
     public bool HasProtectedDetailDownload => IsDetailProviderBook &&
         (_detailBook?.IsWidevineOfflineAvailable == true || !string.IsNullOrWhiteSpace(_detailBook?.ProtectedAudioFileName));
+    /// <summary>"Series: X, Podcast, Language: English" for the details page.</summary>
+    public string DetailMetaLine => AudibleSearchItem.DetailLineFor(_detailBook?.Series, _detailBook?.IsPodcastItem ?? false, _detailBook?.Language);
     public string DetailBookDescription
     {
         get
@@ -3925,6 +3931,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        if (propertyName == nameof(DetailBook))
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DetailMetaLine)));
         if (propertyName == nameof(IsHomeTab))
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsImportFabVisible)));
         if (propertyName is nameof(IsHomeTab) or nameof(IsNotSelectionMode))

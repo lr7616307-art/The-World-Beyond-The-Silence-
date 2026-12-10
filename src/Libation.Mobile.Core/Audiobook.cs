@@ -123,6 +123,7 @@ public sealed record Audiobook(
 
     /// <summary>"Podcast" for an Audible podcast parent, "Book" for an ordinary title, empty until checked.</summary>
     public string ContentKind { get; init; } = string.Empty;
+    public string Language { get; init; } = string.Empty;
 
     /// <summary>For a downloaded podcast episode: the ASIN of the podcast it belongs to.</summary>
     public string ParentAsin { get; init; } = string.Empty;

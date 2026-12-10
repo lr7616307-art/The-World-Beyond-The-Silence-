@@ -54,6 +54,8 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
     public bool NoPreview => !HasPreview;
     public bool NeedsPreview => IsPhoto || Message.File is { HasThumbnail: true };
 
+    /// <summary>The order this message was picked in; imports keep it.</summary>
+    public int SelectionOrder { get; set; }
     public bool ShowDate { get => _showDate; set { if (_showDate == value) return; _showDate = value; Raise(); } }
     public bool SelectMode { get => _selectMode; set { if (_selectMode == value) return; _selectMode = value; Raise(); } }
     public bool IsSelected

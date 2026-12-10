@@ -80,7 +80,9 @@ public static partial class TelegramCatalogueBuilder
         // 0. Books the user assembled by hand always win over automatic grouping.
         foreach (var manual in manualGroups ?? [])
         {
-            var files = Order(usable.Where(i => manual.Contains(i.MessageId)).ToList());
+            // Hand-made books keep exactly the order the user selected the files in.
+            var byId = usable.ToDictionary(i => i.MessageId);
+            var files = manual.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
             if (files.Count == 0) continue;
             foreach (var f in files) consumed.Add(f.MessageId);
             books.Add(Make(chatId, chatTitle, files, needsReview: false, reason: null));
