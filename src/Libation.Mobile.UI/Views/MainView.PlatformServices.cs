@@ -90,6 +90,9 @@ public partial class MainView
     /// <summary>Legacy external title launcher, retained for non-download navigation only.</summary>
     public static Func<string, Task>? PlatformOpenAudibleTitleFactory { get; set; }
 
+    /// <summary>Optional Telegram X add-on (separate app). Null on platforms without one.</summary>
+    public static ITelegramXAddon? PlatformTelegramXAddon { get; set; }
+
     /// <summary>The user's Telegram account service; null on platforms without Telegram support.</summary>
     public static Func<ITelegramAccountService?>? PlatformTelegramAccountServiceFactory { get; set; }
 

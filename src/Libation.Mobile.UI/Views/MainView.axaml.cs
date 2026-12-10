@@ -230,6 +230,12 @@ public partial class MainView : UserControl
 
     private void MainViewLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        RefreshTelegramXAddon();
+        if (this.FindControl<Avalonia.Controls.StackPanel>("AccountContentPanel") is { } accountPanel)
+            accountPanel.PropertyChanged += (_, args) =>
+            {
+                if (args.Property == Avalonia.Visual.IsVisibleProperty && accountPanel.IsVisible) RefreshTelegramXAddon();
+            };
         _playbackProgressTimer.Tick -= PlaybackProgressTimerTick;
         _playbackProgressTimer.Tick += PlaybackProgressTimerTick;
         _playbackCheckpointTimer.Tick -= PlaybackCheckpointTimerTick;
@@ -3507,4 +3513,31 @@ public partial class MainView : UserControl
         => _viewModel.CancelPendingRemoval();
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
+
+    // ---- Telegram X add-on (separate, optional app) ----
+    private void RefreshTelegramXAddon()
+    {
+        var addon = PlatformTelegramXAddon;
+        var card = this.FindControl<Avalonia.Controls.Border>("TelegramXAddonCard");
+        if (card is null) return;
+        card.IsVisible = addon is not null;
+        if (addon is null) return;
+        var status = this.FindControl<Avalonia.Controls.TextBlock>("TelegramXAddonStatus");
+        var button = this.FindControl<Avalonia.Controls.Button>("TelegramXAddonButton");
+        var installed = addon.IsInstalled;
+        if (status is not null) status.Text = installed
+            ? "Connected. Opens the full Telegram X app."
+            : "Optional add-on. Download it once to use the full Telegram X app.";
+        if (button is not null) button.Content = installed ? "Open Telegram X" : "Get Telegram X add-on";
+    }
+
+    private void TelegramXAddonClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var addon = PlatformTelegramXAddon;
+        if (addon is null) return;
+        var ok = addon.IsInstalled ? addon.TryOpen() : addon.TryOpenDownloadPage();
+        var status = this.FindControl<Avalonia.Controls.TextBlock>("TelegramXAddonStatus");
+        if (!ok && status is not null) status.Text = "Could not open it. Try again or install the add-on manually.";
+        else RefreshTelegramXAddon();
+    }
 }

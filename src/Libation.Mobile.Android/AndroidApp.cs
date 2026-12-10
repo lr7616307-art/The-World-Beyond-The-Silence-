@@ -104,6 +104,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             () => new AndroidAudibleLibraryAddPage(this, () => signInViewModel.Marketplace);
         MainView.PlatformAudiobookDetailsProviderFactory =
             () => new SavedIdentityAudibleBookDetailsProvider(snapshots);
+        MainView.PlatformTelegramXAddon = new AndroidTelegramXAddon(this);
         MainView.PlatformOpenAudibleTitleFactory =
             asin => AndroidAudibleBookLauncher.OpenAsync(this, asin, signInViewModel.Marketplace);
         var audibleDownloadDirectory = Path.Combine(

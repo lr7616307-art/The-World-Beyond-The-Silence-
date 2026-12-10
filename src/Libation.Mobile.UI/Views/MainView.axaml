@@ -883,6 +883,14 @@
                            FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
               </StackPanel>
             </Border>
+            <Border x:Name="TelegramXAddonCard" CornerRadius="16" Padding="14,10" Background="#171321" BorderBrush="#51416F" BorderThickness="1" IsVisible="False">
+              <StackPanel Spacing="8">
+                <TextBlock Text="Telegram X" FontSize="18" FontWeight="Bold"/>
+                <TextBlock x:Name="TelegramXAddonStatus" FontSize="13" Foreground="#C4B5FD" TextWrapping="Wrap"/>
+                <Button x:Name="TelegramXAddonButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        Click="TelegramXAddonClicked"/>
+              </StackPanel>
+            </Border>
             <Border x:Name="AudiobookBayAccountCard" CornerRadius="16" Padding="14,10" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="8">
                 <Grid ColumnDefinitions="*,Auto">
