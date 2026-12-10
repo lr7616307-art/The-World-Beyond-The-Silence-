@@ -1,0 +1,102 @@
+name: Telegram X add-on
+
+# Builds the real Telegram X (GPLv3, https://github.com/TGX-Android/Telegram-X) as a separate,
+# optional APK. Nothing from it is added to the main app. Run manually; it is slow.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Telegram X git ref (branch, tag or commit)
+        default: main
+  push:
+    branches: [ claude/telegram-audiobook-bay ]
+    paths: [ .github/workflows/telegram-x-addon.yml ]
+
+jobs:
+  build:
+    name: Telegram X (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ARMv7, abi: arm32 }
+          - { name: ARM64, abi: arm64 }
+    env:
+      STORE_PASSWORD: vorath-lab-store
+      KEY_PASSWORD: vorath-lab-key
+      APP_ID: org.libationmobile.tgx
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY/CodeQL" || true
+          df -h /
+      - name: Fetch Telegram X with submodules and LFS
+        run: |
+          git lfs install
+          git clone --depth 1 --branch "${{ inputs.ref || 'main' }}" https://github.com/TGX-Android/Telegram-X.git "$RUNNER_TEMP/tgx" \
+            || git clone https://github.com/TGX-Android/Telegram-X.git "$RUNNER_TEMP/tgx"
+          cd "$RUNNER_TEMP/tgx"
+          git submodule update --init --recursive --depth 1 --jobs 4
+          git rev-parse HEAD
+          df -h /
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Install Android SDK, NDK and Rust (versions from Telegram X)
+        working-directory: ${{ runner.temp }}/tgx
+        run: |
+          export ANDROID_SDK_ROOT="$HOME/android-sdk"
+          scripts/setup-sdk.sh
+          scripts/setup-rust.sh | tee "$RUNNER_TEMP/rust.txt"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+      - name: Configure Telegram X
+        working-directory: ${{ runner.temp }}/tgx
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          RUST_DIR="$(rustup show home 2>/dev/null || echo "$HOME/.rustup")"
+          {
+            echo "sdk.dir=$ANDROID_SDK_ROOT"
+            echo "rust.dir=$RUST_DIR"
+            echo "app.id=$APP_ID"
+            echo "app.name=Telegram X"
+            echo "app.download_url=https://github.com/lr7616307-art/The-World-Beyond-The-Silence-/releases"
+            echo "app.sources_url=https://github.com/TGX-Android/Telegram-X"
+            echo "telegram.api_id=$TELEGRAM_API_ID"
+            echo "telegram.api_hash=$TELEGRAM_API_HASH"
+          } > local.properties
+      - name: Check git setup
+        working-directory: ${{ runner.temp }}/tgx
+        run: ./gradlew :app:validateGitSetup --no-daemon
+      - name: Build (${{ matrix.abi }})
+        working-directory: ${{ runner.temp }}/tgx
+        run: ./gradlew :app:assembleLatestRelease -Pabi=${{ matrix.abi }} --no-daemon --stacktrace
+      - name: Restore lab signing key
+        uses: actions/cache/restore@v4
+        id: key-cache
+        with:
+          path: ${{ runner.temp }}/lab.jks
+          key: lab-signing-key-v1
+      - name: Sign with the lab key and verify
+        run: |
+          [ -f "$RUNNER_TEMP/lab.jks" ] || { echo "Lab signing key missing; run the Android lab build first."; exit 1; }
+          bt="$ANDROID_SDK_ROOT/build-tools/$(ls "$ANDROID_SDK_ROOT/build-tools" | sort -V | tail -1)"
+          apk="$(find "$RUNNER_TEMP/tgx/app/build/outputs/apk" -name '*.apk' | head -1)"
+          echo "Built: $apk"
+          mkdir -p out
+          "$bt/zipalign" -f -p 4 "$apk" aligned.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/lab.jks" --ks-key-alias lab \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "out/telegram-x-${{ matrix.name }}.apk" aligned.apk
+          "$bt/apksigner" verify --verbose --print-certs "out/telegram-x-${{ matrix.name }}.apk" | tee apksigner.txt
+          "$bt/aapt2" dump badging "out/telegram-x-${{ matrix.name }}.apk" | grep -E "^package:|sdkVersion|native-code" | tee badging.txt || true
+          { echo '```'; cat badging.txt; grep -E "certificate SHA-256" apksigner.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telegram-x-${{ matrix.name }}-signed-apk
+          path: out/*.apk
