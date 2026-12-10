@@ -479,9 +479,18 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
 
             var books = ParseSearchResults(html);
             var next = FindNextPage(html, pageNumber);
-            return new AudiobookBaySearchPage(books, pageNumber, next);
+            return new AudiobookBaySearchPage(books, pageNumber, next, FindLastPage(html, pageNumber, next));
         }
         finally { _gate.Release(); }
+    }
+
+    /// <summary>The highest page number the site's pagination links mention (so numbered pages can be shown up front).</summary>
+    private static int? FindLastPage(string html, int currentPage, int? next)
+    {
+        var last = Math.Max(currentPage, next ?? 0);
+        foreach (Match match in Regex.Matches(html, @"(?:/page/|[?&]paged=)(?<page>\d+)", RegexOptions.IgnoreCase))
+            if (int.TryParse(match.Groups["page"].Value, out var page) && page <= 100 && page > last) last = page;
+        return last > 1 ? last : null;
     }
 
     private static int? FindNextPage(string html, int currentPage)

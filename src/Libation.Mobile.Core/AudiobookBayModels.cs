@@ -61,7 +61,8 @@ public sealed record AudiobookBayBook(
 public sealed record AudiobookBaySearchPage(
     IReadOnlyList<AudiobookBayBook> Books,
     int PageNumber,
-    int? NextPageNumber);
+    int? NextPageNumber,
+    int? LastPageNumber = null);
 
 public interface IAudiobookBayCatalogue
 {

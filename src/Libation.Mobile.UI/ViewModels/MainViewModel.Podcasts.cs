@@ -4,9 +4,17 @@ using Libation.Mobile.Core;
 namespace Libation.Mobile.UI.ViewModels;
 
 /// <summary>One episode line on the podcast episodes page and the details page.</summary>
-public sealed class PodcastEpisodeRow(PodcastEpisode episode, string? coverPath = null)
+public sealed class PodcastEpisodeRow(PodcastEpisode episode, string? coverPath = null) : System.ComponentModel.INotifyPropertyChanged
 {
-    public string? CoverPath { get; } = coverPath;
+    private string? _coverPath = coverPath;
+    /// <summary>The episode's own artwork once downloaded; the podcast's cover until then (or when the episode has none).</summary>
+    public string? CoverPath
+    {
+        get => _coverPath;
+        set { if (_coverPath == value) return; _coverPath = value; PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CoverPath))); }
+    }
+    public bool HasOwnCover { get; set; }
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
     public PodcastEpisode Episode { get; } = episode;
     public string Title => Episode.Title;
     public string Meta => string.Join(" • ", new[] { Episode.Released, Episode.Length }.Where(s => !string.IsNullOrWhiteSpace(s)));
@@ -74,7 +82,14 @@ public sealed partial class MainViewModel
             var asin = parent.Id[(parent.Id.IndexOf(':') + 1)..];
             var episodes = await new AudiblePodcastCatalog(PodcastHttp).GetEpisodesAsync(asin);
             if (_podcastParent?.Id != parent.Id) return;
-            foreach (var episode in episodes) PodcastEpisodes.Add(new PodcastEpisodeRow(episode, parent.CoverImagePath));
+            var rows = new List<PodcastEpisodeRow>();
+            foreach (var episode in episodes)
+            {
+                var row = new PodcastEpisodeRow(episode, parent.CoverImagePath);
+                PodcastEpisodes.Add(row);
+                rows.Add(row);
+            }
+            _ = LoadEpisodeCoversAsync(rows, parent.Id);
             if (episodes.Count == 0) _podcastStatus = "No episodes were found for this podcast.";
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -86,6 +101,32 @@ public sealed partial class MainViewModel
             _podcastBusy = false;
             RaisePodcastState();
         }
+    }
+
+    /// <summary>Each episode gets its own artwork (cached under the episode's own ASIN); the podcast cover stays as the fallback.</summary>
+    private async Task LoadEpisodeCoversAsync(IReadOnlyList<PodcastEpisodeRow> rows, string parentId)
+    {
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "podcast-episodes");
+        try
+        {
+            Directory.CreateDirectory(directory);
+            foreach (var row in rows.Take(60))
+            {
+                if (_podcastParent?.Id != parentId) return;
+                var url = row.Episode.CoverUrl;
+                if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
+                var path = Path.Combine(directory, row.Episode.Asin + ".jpg");
+                if (!File.Exists(path))
+                {
+                    var bytes = await PodcastHttp.GetByteArrayAsync(url);
+                    if (bytes.Length == 0) continue;
+                    await File.WriteAllBytesAsync(path, bytes);
+                }
+                row.HasOwnCover = true;
+                row.CoverPath = path;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
     }
 
     public void OpenPodcastEpisodesPage(Audiobook parent)
@@ -145,8 +186,8 @@ public sealed partial class MainViewModel
         {
             ParentAsin = parentAsin,
             ContentKind = "Episode",
-            CoverImagePath = parent?.CoverImagePath,
-            CoverImageUrl = parent?.CoverImageUrl ?? string.Empty,
+            CoverImagePath = row.HasOwnCover ? row.CoverPath : parent?.CoverImagePath,
+            CoverImageUrl = !string.IsNullOrWhiteSpace(row.Episode.CoverUrl) ? row.Episode.CoverUrl : parent?.CoverImageUrl ?? string.Empty,
             Series = parent?.Title ?? string.Empty
         };
         await _repository.UpsertAsync(card);

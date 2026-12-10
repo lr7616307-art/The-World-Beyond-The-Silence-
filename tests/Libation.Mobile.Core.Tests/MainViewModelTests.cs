@@ -1303,7 +1303,7 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
-    public async Task AudiobookBaySearchLoadsNextPageAndEnrichesVisibleCardsAutomatically()
+    public async Task AudiobookBaySearchShowsNumberedPagesAndEnrichesVisibleCardsAutomatically()
     {
         using var directory = new TemporaryDirectory();
         var first = new AudiobookBayBook(
@@ -1351,11 +1351,14 @@ public sealed class MainViewModelTests
         await vm.SearchAudiobookBayAsync();
 
         Assert.Single(vm.AudiobookBaySearchResults);
-        Assert.True(vm.CanLoadMoreAudiobookBay);
+        Assert.True(vm.ShowAudiobookBayPagination);
+        Assert.Equal(["1", "2"], vm.AudiobookBayPageButtons.Select(b => b.Label).ToArray());
 
-        await vm.LoadMoreAudiobookBayAsync();
+        await vm.GoToAudiobookBayPageAsync(2);
 
-        Assert.Equal(2, vm.AudiobookBaySearchResults.Count);
+        // Page 2 replaces page 1 (no repeats, same search).
+        Assert.Single(vm.AudiobookBaySearchResults);
+        Assert.Equal("The Odyssey", vm.AudiobookBaySearchResults[0].Title);
         Assert.False(vm.CanLoadMoreAudiobookBay);
 
         // Full-detail requests begin in the background after the cards appear;

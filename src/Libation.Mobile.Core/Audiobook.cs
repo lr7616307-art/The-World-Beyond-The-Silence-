@@ -129,6 +129,8 @@ public sealed record Audiobook(
 
     [JsonIgnore] public bool IsPodcast => ContentKind == "Podcast";
     [JsonIgnore] public bool IsNotPodcast => !IsPodcast;
+    /// <summary>A podcast or one of its episodes: both are labelled "Podcast" on cards.</summary>
+    [JsonIgnore] public bool IsPodcastItem => ContentKind is "Podcast" or "Episode";
 
     /// <summary>When the audio was downloaded (UTC ticks); 0 when unknown. Newest downloads are listed first.</summary>
     public long DownloadedUtcTicks { get; init; }

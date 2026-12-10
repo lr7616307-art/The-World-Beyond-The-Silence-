@@ -456,8 +456,38 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string AudiobookBayAccountStatus => _audiobookBayAccountStatus;
     public string AudiobookBaySearchStatus => _audiobookBaySearchStatus;
     public bool HasAudiobookBaySearchStatus => !string.IsNullOrWhiteSpace(_audiobookBaySearchStatus);
-    public bool CanLoadMoreAudiobookBay => _audiobookBayConnected && !_audiobookBayBusy
-        && _audiobookBayNextPageNumber.HasValue;
+    /// <summary>Audiobook Bay is browsed in numbered pages; results no longer load as an endless list.</summary>
+    public bool CanLoadMoreAudiobookBay => false;
+    private int _audiobookBayCurrentPage = 1;
+    private int _audiobookBayLastPage = 1;
+    public ObservableCollection<AudiobookBayPageButton> AudiobookBayPageButtons { get; } = [];
+    public bool ShowAudiobookBayPagination => AudiobookBaySearchResults.Count > 0 && AudiobookBayPageButtons.Count > 1;
+    public event Action? AudiobookBayPageLoaded;
+
+    /// <summary>1 … 4 5 6 … 20: always the first and last page, with the current page and its neighbours between.</summary>
+    private void RebuildAudiobookBayPageButtons(int current, int last)
+    {
+        AudiobookBayPageButtons.Clear();
+        if (last > 1)
+        {
+            var numbers = new SortedSet<int> { 1, last, current, current - 1, current + 1 };
+            var previous = 0;
+            foreach (var n in numbers.Where(n => n >= 1 && n <= last))
+            {
+                if (previous != 0 && n - previous > 1) AudiobookBayPageButtons.Add(new AudiobookBayPageButton("…", 0, false));
+                AudiobookBayPageButtons.Add(new AudiobookBayPageButton(n.ToString(), n, n == current));
+                previous = n;
+            }
+        }
+        OnPropertyChanged(nameof(ShowAudiobookBayPagination));
+    }
+
+    public async Task GoToAudiobookBayPageAsync(int number, CancellationToken cancellationToken = default)
+    {
+        if (_audiobookBayBusy || number < 1 || number == _audiobookBayCurrentPage) return;
+        var token = _audiobookBayBrowseCts?.Token ?? cancellationToken;
+        await LoadAudiobookBayPageAsync(number, append: false, token);
+    }
     public string AudiobookBaySearchText { get => _audiobookBaySearchText; set { if (_audiobookBaySearchText == value) return; _audiobookBaySearchText = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanSearchAudiobookBay)); } }
     public bool CanSearchAudiobookBay => _audiobookBayConnected && !_audiobookBayBusy && _audiobookBaySearchText.Trim().Length >= 2;
     public bool HasNoTorrentBooks => TorrentBooks.Count == 0;
@@ -600,8 +630,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
         _audiobookBayActiveQuery = query;
         _audiobookBayNextPageNumber = null;
+        _audiobookBayCurrentPage = 1;
+        _audiobookBayLastPage = 1;
         AudiobookBaySearchResults.Clear();
-        OnPropertyChanged(nameof(CanLoadMoreAudiobookBay));
+        AudiobookBayPageButtons.Clear();
+        OnPropertyChanged(nameof(ShowAudiobookBayPagination));
         await LoadAudiobookBayPageAsync(1, append: false, _audiobookBayBrowseCts.Token);
     }
 
@@ -639,8 +672,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             RefreshTorrentBooks(_allBooks);
-            var existing = new HashSet<string>(AudiobookBaySearchResults.Select(book => book.DetailsUrl),
-                StringComparer.OrdinalIgnoreCase);
+            // Each page replaces the one before it (nine cards per page), never appends to it.
+            AudiobookBaySearchResults.Clear();
+            var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var added = 0;
             foreach (var result in page.Books)
             {
@@ -662,13 +696,16 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _audiobookBayNextPageNumber = added > 0 && page.NextPageNumber is int next && next > pageNumber
                 ? next
                 : null;
+            _audiobookBayCurrentPage = pageNumber;
+            _audiobookBayLastPage = Math.Max(pageNumber, Math.Max(page.LastPageNumber ?? 1, _audiobookBayNextPageNumber ?? 1));
+            RebuildAudiobookBayPageButtons(_audiobookBayCurrentPage, added > 0 ? _audiobookBayLastPage : 1);
             _audiobookBaySearchStatus = AudiobookBaySearchResults.Count == 0
                 ? (_audiobookBayActiveQuery.Length == 0
                     ? "No recent releases were found."
                     : "No matching audiobooks found. Try another title or author.")
-                : _audiobookBayNextPageNumber.HasValue
-                    ? $"Showing {AudiobookBaySearchResults.Count} audiobook(s). Scroll down for more."
-                    : $"Showing {AudiobookBaySearchResults.Count} audiobook(s). You have reached the end of the results.";
+                : _audiobookBayLastPage > 1
+                    ? $"Page {_audiobookBayCurrentPage} of {_audiobookBayLastPage} · {AudiobookBaySearchResults.Count} per page"
+                    : $"Showing {AudiobookBaySearchResults.Count} audiobook(s).";
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)
@@ -687,6 +724,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(CanSearchAudiobookBay));
             OnPropertyChanged(nameof(CanLoadMoreAudiobookBay));
             OnPropertyChanged(nameof(AudiobookBaySearchStatus));
+            OnPropertyChanged(nameof(ShowAudiobookBayPagination));
+            AudiobookBayPageLoaded?.Invoke();
         }
     }
 
@@ -1443,6 +1482,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         index = Math.Clamp(index, 0, 2);
         if (_librarySourceIndex == index) return;
         _librarySourceIndex = index;
+        _fabScrolledAway = false; // Audible, Telegram and Audiobook Bay each start with the button showing
+        RaiseFabState();
         OnPropertyChanged(nameof(IsAudibleSourceSelected));
         OnPropertyChanged(nameof(IsTelegramSourceSelected));
         OnPropertyChanged(nameof(IsAudiobookBaySourceSelected));
@@ -1823,8 +1864,17 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         if (_fabScrolledAway == away) return;
         _fabScrolledAway = away;
-        OnPropertyChanged(nameof(IsImportFabVisible));
-        OnPropertyChanged(nameof(IsLibraryFabVisible));
+        RaiseFabState();
+    }
+
+    /// <summary>
+    /// The plus button is derived from the screen that is showing right now (Home, or the Library tab);
+    /// it is re-evaluated on every navigation change so it never keeps the previous screen's answer.
+    /// </summary>
+    private void RaiseFabState()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsImportFabVisible)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsLibraryFabVisible)));
     }
     public bool IsStatusPickerVisible => _isStatusPickerVisible;
     public bool IsRemovalConfirmationVisible => _isRemovalConfirmationVisible;
@@ -2117,6 +2167,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _isBookDetailsVisible = false;
         _isInfoVisible = false;
         _isBookMenuVisible = false;
+        _fabScrolledAway = false; // a new section always starts with the button showing
         RaiseNavigationState();
         OnPropertyChanged(nameof(IsInfoVisible));
         OnPropertyChanged(nameof(IsBookMenuVisible));
@@ -2226,6 +2277,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsEditVisible));
         OnPropertyChanged(nameof(IsSelectionBarVisible));
         RaiseLibraryPageState();
+        RaiseFabState();
         // Selecting only makes sense on the Home list; leaving it (tab, player, details) cancels it.
         if (_isSelectionMode && !IsHomeTab) ExitSelectionMode();
     }

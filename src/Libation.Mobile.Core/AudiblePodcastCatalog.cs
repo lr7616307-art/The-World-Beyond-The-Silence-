@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Libation.Mobile.Core;
 
 /// <summary>One episode of an Audible podcast.</summary>
-public sealed record PodcastEpisode(string Asin, string Title, string Length, string Released, int Number);
+public sealed record PodcastEpisode(string Asin, string Title, string Length, string Released, int Number, string CoverUrl = "");
 
 /// <summary>
 /// Reads Audible's public catalogue to tell podcasts from audiobooks and to list a podcast's episodes.
@@ -85,7 +85,12 @@ public sealed class AudiblePodcastCatalog(HttpClient http)
                             length = min >= 60 ? $"{min / 60}h {min % 60}m" : $"{min}m";
                         var released = Str(p, "release_date");
                         if (released.Length == 0) released = Str(p, "issue_date");
-                        episodes.Add(new PodcastEpisode(asin, title, length, released, order.GetValueOrDefault(asin, int.MaxValue)));
+                        var cover = string.Empty;
+                        if (p.TryGetProperty("product_images", out var images) && images.ValueKind == JsonValueKind.Object)
+                            foreach (var size in new[] { "252", "500", "1024" })
+                                if (images.TryGetProperty(size, out var img) && img.ValueKind == JsonValueKind.String)
+                                { cover = img.GetString() ?? string.Empty; break; }
+                        episodes.Add(new PodcastEpisode(asin, title, length, released, order.GetValueOrDefault(asin, int.MaxValue), cover));
                     }
                 }
                 if (episodes.Count > 0)

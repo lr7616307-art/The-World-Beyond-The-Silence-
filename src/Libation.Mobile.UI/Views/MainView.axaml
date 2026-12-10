@@ -46,6 +46,7 @@
                           </Border>
                           <StackPanel Grid.Column="1" Margin="12,0,8,0" Spacing="3" VerticalAlignment="Center" HorizontalAlignment="Stretch">
                             <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Left" HorizontalAlignment="Left"/>
+                            <TextBlock Text="Podcast" FontSize="10" FontWeight="SemiBold" Foreground="#C4B5FD" HorizontalAlignment="Left" IsVisible="{Binding IsPodcastItem}"/>
                             <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.78" TextAlignment="Left" HorizontalAlignment="Left"/>
                             <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.68" TextAlignment="Left" HorizontalAlignment="Left"/>
                             <TextBlock Text="{Binding Length}" FontSize="11" Opacity="0.6" TextAlignment="Left" HorizontalAlignment="Left"/>
@@ -529,6 +530,7 @@
                       </Border>
                       <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" TextWrapping="Wrap"/>
+                        <TextBlock Text="Podcast" FontSize="10" FontWeight="SemiBold" Foreground="#C4B5FD" IsVisible="{Binding IsPodcast}"/>
                         <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.78"/>
                         <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.68"/>
                         <TextBlock Text="{Binding Length}" FontSize="11" Opacity="0.6"/>
@@ -566,6 +568,15 @@
             </Grid>
             <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsAudiobookBayBusy}"/>
             <TextBlock Text="{Binding AudiobookBaySearchStatus}" IsVisible="{Binding HasAudiobookBaySearchStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
+            <ItemsControl ItemsSource="{Binding AudiobookBayPageButtons}" IsVisible="{Binding ShowAudiobookBayPagination}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Content="{Binding Label}" MinWidth="40" Padding="10,6" Margin="0,0,6,6" HorizontalContentAlignment="Center"
+                          IsEnabled="{Binding IsClickable}" Click="AudiobookBayPageClicked"/>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <ItemsControl ItemsSource="{Binding AudiobookBaySearchResults}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -639,6 +650,15 @@
             </Grid>
             <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsAudiobookBayBusy}"/>
             <TextBlock Text="{Binding AudiobookBaySearchStatus}" IsVisible="{Binding HasAudiobookBaySearchStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
+            <ItemsControl ItemsSource="{Binding AudiobookBayPageButtons}" IsVisible="{Binding ShowAudiobookBayPagination}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Content="{Binding Label}" MinWidth="40" Padding="10,6" Margin="0,0,6,6" HorizontalContentAlignment="Center"
+                          IsEnabled="{Binding IsClickable}" Click="AudiobookBayPageClicked"/>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <ItemsControl ItemsSource="{Binding AudiobookBaySearchResults}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>

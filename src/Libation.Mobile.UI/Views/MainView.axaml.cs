@@ -1288,6 +1288,8 @@ public partial class MainView : UserControl
             if (!_scrollSettling) _currentScrollOffset = scroller.Offset.Y;
             TryLoadMoreAudiobookBayFromScroll(scroller);
         };
+        _viewModel.AudiobookBayPageLoaded += () =>
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => scroller.Offset = new Avalonia.Vector(0, 0));
         _viewModel.PropertyChanged += (_, args) =>
         {
             var key = ScrollPageKey();
@@ -1321,6 +1323,9 @@ public partial class MainView : UserControl
 
     private void TryLoadMoreAudiobookBayFromScroll(ScrollViewer scroller)
     {
+        return; // numbered pages replaced endless scrolling for Audiobook Bay
+#pragma warning disable CS0162
+
         if (_audiobookBayAutoLoadInFlight
             || (!_viewModel.IsAudiobookBaySearchPage && !_viewModel.IsAudiobookBayLatestPage)
             || !_viewModel.CanLoadMoreAudiobookBay)
@@ -1331,6 +1336,11 @@ public partial class MainView : UserControl
 
         _audiobookBayAutoLoadInFlight = true;
         _ = LoadNextAudiobookBayPageFromScrollAsync(scroller);
+#pragma warning restore CS0162
+    }
+    private async void AudiobookBayPageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: AudiobookBayPageButton { IsClickable: true } page }) await _viewModel.GoToAudiobookBayPageAsync(page.Number);
     }
 
     private async Task LoadNextAudiobookBayPageFromScrollAsync(ScrollViewer scroller)
