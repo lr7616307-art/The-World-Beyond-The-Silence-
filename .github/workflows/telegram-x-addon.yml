@@ -67,6 +67,7 @@ jobs:
             echo "rust.dir=$RUST_DIR"
             echo "app.id=$APP_ID"
             echo "app.name=Telegram X"
+            echo "app.experimental=true"
             echo "app.download_url=https://github.com/lr7616307-art/The-World-Beyond-The-Silence-/releases"
             echo "app.sources_url=https://github.com/TGX-Android/Telegram-X"
             echo "telegram.api_id=$TELEGRAM_API_ID"
