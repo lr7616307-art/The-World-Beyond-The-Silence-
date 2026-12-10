@@ -116,10 +116,10 @@ jobs:
           bt=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
           echo "build-tools: $bt"
           "$bt/apksigner" verify --verbose --print-certs "$apk" | tee apksigner.txt || { echo "apksigner verify FAILED"; exit 1; }
-          "$bt/aapt2" dump badging "$apk" | grep -E "^package:|sdkVersion|native-code|application-label:" | tee badging.txt
+          "$bt/aapt2" dump badging "$apk" | grep -E "^package:|sdkVersion|native-code|application-label:" | tee badging.txt || true
           {
             echo "### ${{ matrix.name }} APK";
-            echo '```'; cat badging.txt; grep -E "Signer #1 certificate SHA-256" apksigner.txt; echo '```';
+            echo '```'; cat badging.txt; grep -E "certificate SHA-256" apksigner.txt || true; echo '```';
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
