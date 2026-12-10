@@ -143,19 +143,19 @@ public partial class MainView : UserControl
         // Resolve the controls from the live visual tree so player updates still reach them.
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
             ?.AddHandler(
-                Avalonia.Input.Avalonia.Input.InputElement.PointerPressedEvent,
+                Avalonia.Input.InputElement.PointerPressedEvent,
                 PlaybackSeekSliderPointerPressed,
                 Avalonia.Interactivity.RoutingStrategies.Bubble,
                 handledEventsToo: true);
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
             ?.AddHandler(
-                Avalonia.Input.Avalonia.Input.InputElement.PointerReleasedEvent,
+                Avalonia.Input.InputElement.PointerReleasedEvent,
                 PlaybackSeekSliderPointerReleased,
                 Avalonia.Interactivity.RoutingStrategies.Bubble,
                 handledEventsToo: true);
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
             ?.AddHandler(
-                Avalonia.Input.Avalonia.Input.InputElement.PointerCaptureLostEvent,
+                Avalonia.Input.InputElement.PointerCaptureLostEvent,
                 PlaybackSeekSliderPointerCaptureLost,
                 Avalonia.Interactivity.RoutingStrategies.Bubble,
                 handledEventsToo: true);
@@ -346,10 +346,10 @@ public partial class MainView : UserControl
     {
         var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
         if (scroller is null) return;
-        scroller.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerPressedEvent, ScrollerPointerPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
-        scroller.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerMovedEvent, ScrollerPointerMoved, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
-        scroller.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerReleasedEvent, (_, _) => CancelLongPress(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
-        scroller.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerCaptureLostEvent, (_, _) => CancelLongPress(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        scroller.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, ScrollerPointerPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        scroller.AddHandler(Avalonia.Input.InputElement.PointerMovedEvent, ScrollerPointerMoved, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        scroller.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, (_, _) => CancelLongPress(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+        scroller.AddHandler(Avalonia.Input.InputElement.PointerCaptureLostEvent, (_, _) => CancelLongPress(), Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
     }
 
     private static Control? FindBookCard(object? source)
@@ -739,11 +739,11 @@ public partial class MainView : UserControl
         _playbackCheckpointTimer.Stop();
         _sleepTimer.Stop();
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
-            ?.RemoveHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerPressedEvent, PlaybackSeekSliderPointerPressed);
+            ?.RemoveHandler(Avalonia.Input.InputElement.PointerPressedEvent, PlaybackSeekSliderPointerPressed);
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
-            ?.RemoveHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerReleasedEvent, PlaybackSeekSliderPointerReleased);
+            ?.RemoveHandler(Avalonia.Input.InputElement.PointerReleasedEvent, PlaybackSeekSliderPointerReleased);
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
-            ?.RemoveHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerCaptureLostEvent, PlaybackSeekSliderPointerCaptureLost);
+            ?.RemoveHandler(Avalonia.Input.InputElement.PointerCaptureLostEvent, PlaybackSeekSliderPointerCaptureLost);
         _isSeekingPlaybackSlider = false;
         if (_localAudioPlayer is ILocalAudioPlayerStateNotifier notifier)
             notifier.PlaybackStateChanged -= LocalAudioPlayerStateChanged;
@@ -1187,13 +1187,13 @@ public partial class MainView : UserControl
         var root = ResolveControl(FullPlayerRoot, "FullPlayerRoot");
         if (root is null) return;
         root.RenderTransform = new Avalonia.Media.TranslateTransform();
-        root.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerPressedEvent, SwipePressed,
+        root.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, SwipePressed,
             Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-        root.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerMovedEvent, SwipeMoved,
+        root.AddHandler(Avalonia.Input.InputElement.PointerMovedEvent, SwipeMoved,
             Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-        root.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerReleasedEvent, SwipeReleased,
+        root.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, SwipeReleased,
             Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-        root.AddHandler(Avalonia.Input.Avalonia.Input.InputElement.PointerCaptureLostEvent, SwipeCaptureLost,
+        root.AddHandler(Avalonia.Input.InputElement.PointerCaptureLostEvent, SwipeCaptureLost,
             Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
