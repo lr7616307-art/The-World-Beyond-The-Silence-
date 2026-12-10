@@ -1,0 +1,43 @@
+name: Telegram X add-on release
+
+# Publishes the signed Telegram X add-on APKs from a finished "Telegram X add-on" run
+# to a public GitHub release, so the app's "Get Telegram X add-on" button has a download.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Run id of a successful "Telegram X add-on" workflow
+        required: true
+  push:
+    branches: [ claude/telegram-audiobook-bay ]
+    paths: [ .github/workflows/telegram-x-release.yml ]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN: ${{ inputs.run_id || '48530891471' }}
+      TAG: telegram-x-addon
+    steps:
+      - name: Download the built APKs
+        run: |
+          mkdir -p apks
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --pattern 'telegram-x-*-signed-apk' --dir apks
+          find apks -name '*.apk' -exec mv {} apks/ \;
+          ls -l apks/*.apk
+      - name: Create or update the release
+        run: |
+          notes="Optional Telegram X add-on for Libation Mobile (package org.libationmobile.tgx).
+          Install the ARMv7 file on 32-bit phones (such as the Redmi 9i) and the ARM64 file on 64-bit phones.
+          Telegram X is GPLv3 software from https://github.com/TGX-Android/Telegram-X, built unmodified.
+          Built from workflow run $SOURCE_RUN."
+          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" apks/telegram-x-ARMv7.apk apks/telegram-x-ARM64.apk \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Telegram X add-on" --notes "$notes"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[]|[.name,.size]|@tsv' >> "$GITHUB_STEP_SUMMARY"
