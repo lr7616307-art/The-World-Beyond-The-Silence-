@@ -10,7 +10,7 @@ internal sealed class AndroidTelegramXAddon(Application application) : ITelegram
     /// <summary>Package id the add-on is built with. Change here (and in the manifest queries) to switch.</summary>
     public const string AddonPackage = "org.libationmobile.tgx";
     /// <summary>Where the add-on file is published.</summary>
-    public const string DownloadPage = "https://github.com/lr7616307-art/The-World-Beyond-The-Silence-/releases";
+    public const string DownloadPage = "https://github.com/lr7616307-art/The-World-Beyond-The-Silence-/releases/tag/telegram-x-addon";
 
     public string PackageName => AddonPackage;
 
