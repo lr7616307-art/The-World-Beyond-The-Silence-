@@ -1077,6 +1077,38 @@
                 </ItemsControl>
               </StackPanel>
             </Border>
+            <Border CornerRadius="20" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1" IsVisible="{Binding HasTelegramDownloads}">
+              <StackPanel Spacing="12">
+                <TextBlock Text="Telegram files" FontSize="21" FontWeight="Bold"/>
+                <TextBlock Text="Saved in the Telegram folder inside your download folder. They are never added to the audiobook library." FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
+                <ItemsControl ItemsSource="{Binding TelegramDownloads}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border CornerRadius="14" Padding="14" Margin="0,4" Background="#1E1830" BorderBrush="#3D3157" BorderThickness="1">
+                        <StackPanel Spacing="8">
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <Border Grid.Column="1" CornerRadius="10" Padding="8,2" Background="#33285A" VerticalAlignment="Top">
+                              <TextBlock Text="{Binding StatusLabel}" FontSize="11" Foreground="#D8C7FF"/>
+                            </Border>
+                          </Grid>
+                          <TextBlock Text="{Binding Error}" FontSize="11" Foreground="#E89A9A" TextWrapping="Wrap" IsVisible="{Binding HasError}"/>
+                          <StackPanel Spacing="4" IsVisible="{Binding HasProgress}">
+                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}" Height="6"/>
+                            <TextBlock Text="{Binding ProgressLabel}" FontSize="11" Opacity="0.72"/>
+                          </StackPanel>
+                          <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                            <Button Grid.Column="0" Content="Pause" Padding="8,8" IsVisible="{Binding CanPause}" Click="TgDownloadPauseClicked"/>
+                            <Button Grid.Column="0" Content="{Binding ResumeLabel}" Padding="8,8" IsVisible="{Binding CanResume}" Click="TgDownloadResumeClicked"/>
+                            <Button Grid.Column="1" Content="Remove" Padding="8,8" Click="TgDownloadRemoveClicked"/>
+                          </Grid>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
             <Border CornerRadius="20" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="12">
                 <TextBlock Text="{Binding DownloadedCountLabel}" FontSize="21" FontWeight="Bold"/>
@@ -1705,6 +1737,22 @@
                                 <Border IsVisible="{Binding IsPhoto}" Width="{Binding PhotoWidth}" Height="{Binding PhotoHeight}" CornerRadius="8" ClipToBounds="True" Background="#C9D4DD">
                                   <ctl:AsyncCoverImage CoverPath="{Binding PreviewPath}" DecodeWidth="520" Stretch="UniformToFill" IsVisible="{Binding HasPreview}"/>
                                 </Border>
+                                <Button IsVisible="{Binding IsVideo}" Padding="0" Background="#1F2A33" BorderThickness="0" CornerRadius="{Binding VideoCorners}" ClipToBounds="True"
+                                        Width="{Binding VideoWidth}" Height="{Binding VideoHeight}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                        IsEnabled="{Binding CanDownloadFile}" Click="TgFileDownloadClicked">
+                                  <Grid>
+                                    <ctl:AsyncCoverImage CoverPath="{Binding PreviewPath}" DecodeWidth="520" Stretch="UniformToFill" IsVisible="{Binding HasPreview}"/>
+                                    <Border Width="54" Height="54" CornerRadius="27" Background="#99000000" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                      <Path Width="22" Height="22" Stretch="Uniform" Data="M 6,3 L 20,12 L 6,21 Z" Fill="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <Border IsVisible="{Binding HasDurationBadge}" Background="#99000000" CornerRadius="10" Padding="7,2" Margin="8" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                      <TextBlock Text="{Binding DurationBadge}" FontSize="12" Foreground="White"/>
+                                    </Border>
+                                    <Border Background="#99000000" CornerRadius="10" Padding="7,2" Margin="8" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                                      <TextBlock Text="{Binding VideoSize}" FontSize="12" Foreground="White"/>
+                                    </Border>
+                                  </Grid>
+                                </Button>
                                 <Grid ColumnDefinitions="48,*" ColumnSpacing="10" IsVisible="{Binding HasFileCard}" MinWidth="220">
                                   <Button Width="48" Height="48" Padding="0" CornerRadius="24" ClipToBounds="True" Background="#4C7DA8"
                                           IsEnabled="{Binding CanDownloadFile}" Click="TgFileDownloadClicked"
@@ -1750,14 +1798,29 @@
                 <Path Width="14" Height="14" Stretch="Uniform" Data="M 5,5 L 19,19 M 19,5 L 5,19" Stroke="#707579" StrokeThickness="2.4" StrokeLineCap="Round"/>
               </Button>
             </Grid>
-            <Grid ColumnDefinitions="Auto,*,Auto" Margin="8,4">
-              <Button Grid.Column="0" Width="44" Height="44" Padding="0" CornerRadius="22" Background="Transparent" BorderThickness="0"
-                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="TgAttachClicked" ToolTip.Tip="Send a file">
-                <Path Width="22" Height="22" Stretch="Uniform" Data="M 16,7 L 8,15 C 6.5,16.5 8.5,18.5 10,17 L 19,8 C 21.5,5.5 17.5,1.5 15,4 L 6,13 C 2.5,16.5 8,22 11.5,18.5 L 18,12" Stroke="#8A9AA6" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
-              </Button>
-              <TextBox Grid.Column="1" PlaceholderText="Message" AcceptsReturn="False" Background="#FFFFFF" Foreground="#000000" BorderThickness="0"
-                       Text="{Binding TelegramCompose, UpdateSourceTrigger=PropertyChanged}"/>
-              <Button Grid.Column="2" Width="44" Height="44" Padding="0" CornerRadius="22" Background="#4C7DA8" IsEnabled="{Binding CanSendTelegramText}"
+            <Grid ColumnDefinitions="*,Auto" Margin="8,6,8,8" ColumnSpacing="6">
+              <Border Grid.Column="0" Background="#F1F4F7" CornerRadius="24" MinHeight="48">
+                <Border.Styles>
+                  <Style Selector="TextBox /template/ Border#PART_BorderElement"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/></Style>
+                  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/></Style>
+                  <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement"><Setter Property="Background" Value="Transparent"/></Style>
+                </Border.Styles>
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <Button Grid.Column="0" Width="44" Height="44" Padding="0" CornerRadius="22" Background="Transparent" BorderThickness="0"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center" VerticalAlignment="Bottom" Click="TgFocusComposeClicked">
+                    <TextBlock Text="☺" FontSize="24" Foreground="#8A9AA6" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Button>
+                  <TextBox x:Name="TgComposeBox" Grid.Column="1" PlaceholderText="Message" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="132"
+                           Background="Transparent" Foreground="#000000" BorderThickness="0" VerticalAlignment="Center" MinHeight="44"
+                           Text="{Binding TelegramCompose, UpdateSourceTrigger=PropertyChanged}"/>
+                  <Button Grid.Column="2" Width="44" Height="44" Padding="0" CornerRadius="22" Background="Transparent" BorderThickness="0" VerticalAlignment="Bottom"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="TgAttachClicked" ToolTip.Tip="Send a file">
+                    <Path Width="22" Height="22" Stretch="Uniform" Data="M 16,7 L 8,15 C 6.5,16.5 8.5,18.5 10,17 L 19,8 C 21.5,5.5 17.5,1.5 15,4 L 6,13 C 2.5,16.5 8,22 11.5,18.5 L 18,12" Stroke="#8A9AA6" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                  </Button>
+                </Grid>
+              </Border>
+              <Button Grid.Column="1" Width="48" Height="48" Padding="0" CornerRadius="24" Background="#4C7DA8" VerticalAlignment="Bottom"
+                      IsVisible="{Binding CanSendTelegramText}"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="TelegramSendTextClicked">
                 <Path Width="20" Height="20" Stretch="Uniform" Data="M 3,3 L 21,12 L 3,21 L 6,12 Z" Fill="White"/>
               </Button>

@@ -28,6 +28,7 @@ internal static class AndroidUploadNotifier
                 .SetSmallIcon(Resource.Drawable.vorath_notification)
                 .SetContentTitle(title)
                 .SetContentText(text)
+                .SetStyle(new Notification.BigTextStyle().BigText(text))
                 .SetOnlyAlertOnce(true)
                 .SetOngoing(ongoing)
                 .SetAutoCancel(!ongoing);

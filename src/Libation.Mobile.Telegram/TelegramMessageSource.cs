@@ -292,7 +292,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         {
             var server = Td.ToServerMessageId(Id(m));
             if (server > newest) newest = server;
-            var file = ToMediaItem(chatId, m, chat.Protected);
+            var file = ToMediaItem(chatId, m, chat.Protected, includeMedia: true);
             var isPhoto = Td.Type(Td.Get(m, "content")) == "messagePhoto";
             var text = MessageText(m, file is not null || isPhoto);
             if (file is null && !isPhoto && text.Length == 0) continue;
@@ -337,20 +337,56 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             "messageVideo" => "Video",
             "messageSticker" => "Sticker",
             "messageAnimation" => "GIF",
+            "messageVideoNote" => "Video message",
+            "messageContact" => "👤 Contact",
+            "messageLocation" or "messageVenue" => "📍 Location",
+            "messagePoll" => "📊 Poll",
+            "messageDice" => "🎲 Dice",
             "messageDocument" or "messageAudio" => string.Empty,
             _ => string.Empty
         };
     }
 
     /// <summary>An audio or archive file in a message, as the catalogue stores it. Null for anything else (voice notes included).</summary>
-    private static TelegramMediaItem? ToMediaItem(long chatId, JsonElement message, bool chatProtected)
+    private static TelegramMediaItem? ToMediaItem(long chatId, JsonElement message, bool chatProtected, bool includeMedia = false)
     {
         var content = Td.Get(message, "content");
         var type = Td.Type(content);
         JsonElement file, thumb = default;
         string name, mime, audioTitle = string.Empty, performer = string.Empty;
         var duration = 0;
-        if (type == "messageDocument")
+        string kind = string.Empty;
+        int width = 0, height = 0;
+        if (includeMedia && type is "messageVideo" or "messageAnimation")
+        {
+            var video = Td.Get(content, type == "messageVideo" ? "video" : "animation");
+            file = Td.Get(video, type == "messageVideo" ? "video" : "animation");
+            name = Td.Str(video, "file_name");
+            mime = Td.Str(video, "mime_type");
+            duration = Td.Int(video, "duration");
+            width = Td.Int(video, "width"); height = Td.Int(video, "height");
+            thumb = Td.Get(video, "thumbnail");
+            kind = type == "messageVideo" ? "video" : "animation";
+        }
+        else if (includeMedia && type == "messageVideoNote")
+        {
+            var note = Td.Get(content, "video_note");
+            file = Td.Get(note, "video");
+            name = "video-note.mp4"; mime = "video/mp4";
+            duration = Td.Int(note, "duration");
+            width = height = Td.Int(note, "length");
+            thumb = Td.Get(note, "thumbnail");
+            kind = "videonote";
+        }
+        else if (includeMedia && type == "messageVoiceNote")
+        {
+            var voice = Td.Get(content, "voice_note");
+            file = Td.Get(voice, "voice");
+            name = "voice-message.ogg"; mime = Td.Str(voice, "mime_type");
+            duration = Td.Int(voice, "duration");
+            kind = "voice";
+        }
+        else if (type == "messageDocument")
         {
             var doc = Td.Get(content, "document");
             file = Td.Get(doc, "document");
@@ -378,7 +414,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             chatId, Td.ToServerMessageId(Id(message)), Td.Long(message, "media_album_id"),
             DateTimeOffset.FromUnixTimeSeconds(Td.Long(message, "date")),
             name, mime, size, duration, audioTitle, performer,
-            Td.Str(Td.Get(content, "caption"), "text"), isProtected, Td.Has(thumb, "file"));
+            Td.Str(Td.Get(content, "caption"), "text"), isProtected, Td.Has(thumb, "file"), kind, width, height);
     }
 
     public async Task SendTextAsync(long chatId, string text, long replyToMessageId = 0, CancellationToken cancellationToken = default)
@@ -443,6 +479,9 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
                 break;
             case "messageAudio": fileRef = Td.Get(Td.Get(Td.Get(content, "audio"), "album_cover_thumbnail"), "file"); break;
             case "messageDocument": fileRef = Td.Get(Td.Get(Td.Get(content, "document"), "thumbnail"), "file"); break;
+            case "messageVideo": fileRef = Td.Get(Td.Get(Td.Get(content, "video"), "thumbnail"), "file"); break;
+            case "messageAnimation": fileRef = Td.Get(Td.Get(Td.Get(content, "animation"), "thumbnail"), "file"); break;
+            case "messageVideoNote": fileRef = Td.Get(Td.Get(Td.Get(content, "video_note"), "thumbnail"), "file"); break;
         }
         var fileId = Td.Int(fileRef, "id");
         if (fileId == 0) return null;
@@ -540,6 +579,10 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         {
             "messageDocument" => Td.Get(Td.Get(Td.Get(content, "document"), "document"), "id"),
             "messageAudio" => Td.Get(Td.Get(Td.Get(content, "audio"), "audio"), "id"),
+            "messageVideo" => Td.Get(Td.Get(Td.Get(content, "video"), "video"), "id"),
+            "messageAnimation" => Td.Get(Td.Get(Td.Get(content, "animation"), "animation"), "id"),
+            "messageVideoNote" => Td.Get(Td.Get(Td.Get(content, "video_note"), "video"), "id"),
+            "messageVoiceNote" => Td.Get(Td.Get(Td.Get(content, "voice_note"), "voice"), "id"),
             _ => default
         };
         if (file.ValueKind == JsonValueKind.Undefined)
@@ -654,7 +697,9 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
                 var label = total == 1 ? "Uploading" : $"Uploading {i + 1} of {total}";
                 status.Report(label + "…");
                 await CopyOutAsync(path, local, cancellationToken);
-                var content = Td.Obj("inputMessageDocument", ("document", Td.Obj("inputFileLocal", ("path", local))));
+                var content = request.PlainFile
+                    ? Td.Obj("inputMessageDocument", ("document", Td.Obj("inputFileLocal", ("path", local))), ("disable_content_type_detection", true))
+                    : Td.Obj("inputMessageDocument", ("document", Td.Obj("inputFileLocal", ("path", local))));
                 await SendAndWaitAsync(client, chat, content,
                     new ImmediateProgress(sent => status.Report(sent > 0 ? $"{label}: {sent / (1024 * 1024)} MB sent" : label)), cancellationToken);
                 try { File.Delete(local); } catch (IOException) { }

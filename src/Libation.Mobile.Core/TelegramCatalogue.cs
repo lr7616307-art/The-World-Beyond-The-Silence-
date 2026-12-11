@@ -20,8 +20,14 @@ public sealed record TelegramMediaItem(
     string Performer,
     string Caption,
     bool IsProtected,
-    bool HasThumbnail = false)
+    bool HasThumbnail = false,
+    string MediaKind = "",
+    int Width = 0,
+    int Height = 0)
 {
+    /// <summary>Video, GIF or round video: shown with a picture and a play button.</summary>
+    public bool IsVideo => MediaKind is "video" or "animation" or "videonote";
+    public bool IsVoice => MediaKind == "voice";
     public bool IsArchive => ArchiveNames.IsArchive(FileName, MimeType);
     public bool IsAudio => !IsArchive && (MimeType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase)
         || new[] { ".mp3", ".m4b", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wav" }

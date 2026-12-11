@@ -359,7 +359,11 @@ public sealed partial class MainViewModel
                 await uploader.UploadAsync(chat.Id, request, new DirectProgress(text => notify?.Invoke(id, title, text, true)), CancellationToken.None);
                 notify?.Invoke(id, title, $"Sent to {destination}.", false);
             }
-            catch (Exception ex) { notify?.Invoke(id, title, "Send failed: " + TelegramErrorMessages.DescribeUpload(ex), false); }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Write("Telegram send failed: " + ex.GetType().Name + ": " + ex.Message);
+                notify?.Invoke(id, title, "Send failed: " + TelegramErrorMessages.DescribeUpload(ex), false);
+            }
             finally
             {
                 if (deleteAfter) foreach (var p in paths) { try { System.IO.File.Delete(p); } catch (Exception) { } }
@@ -369,45 +373,120 @@ public sealed partial class MainViewModel
     }
 
     // ---- download any file straight to the phone -----------------------------------------------------------------
-    private readonly HashSet<long> _tgDownloading = [];
+    public System.Collections.ObjectModel.ObservableCollection<TelegramDownloadRow> TelegramDownloads { get; } = [];
+    public bool HasTelegramDownloads => TelegramDownloads.Count > 0;
 
-    /// <summary>Downloads one chat file to the Downloads folder only. Nothing is added to the audiobook library.</summary>
+    /// <summary>Set by the view: copies a finished file into the selected download folder (Telegram sub-folder) and returns its uri.</summary>
+    public Func<string, string, string, Task<string?>>? SaveTelegramFileFunc { get; set; }
+
+    /// <summary>Queues a direct download from the chat. Nothing is added to the audiobook library.</summary>
     public Task DownloadTelegramFileAsync(TelegramMessageRow row)
     {
-        if (TelegramUploader is not ITelegramFileSource files || row.Message.File is not { IsProtected: false } file) return Task.CompletedTask;
-        if (!_tgDownloading.Add(row.MessageId)) return Task.CompletedTask;
-        var id = ++_uploadNotificationCounter;
+        if (TelegramUploader is not ITelegramFileSource || row.Message.File is not { IsProtected: false } file) return Task.CompletedTask;
+        var existing = TelegramDownloads.FirstOrDefault(d => d.MessageId == row.MessageId && d.File.ChatId == file.ChatId);
+        if (existing is not null)
+        {
+            if (existing.CanResume) StartTelegramDownload(existing);
+            return Task.CompletedTask;
+        }
         var name = string.IsNullOrWhiteSpace(file.FileName) ? $"telegram-{row.MessageId}" : System.IO.Path.GetFileName(file.FileName);
+        var item = new TelegramDownloadRow(row.MessageId, file, name, ++_uploadNotificationCounter);
+        TelegramDownloads.Add(item);
+        OnPropertyChanged(nameof(HasTelegramDownloads));
+        StartTelegramDownload(item);
+        return Task.CompletedTask;
+    }
+
+    public void PauseTelegramDownload(TelegramDownloadRow row)
+    {
+        if (!row.CanPause) return;
+        row.State = TelegramDownloadState.Paused;
+        row.Speed = string.Empty;
+        try { row.Cts?.Cancel(); } catch (ObjectDisposedException) { }
+        TelegramDownloadNotify(row, "Paused", false);
+    }
+
+    public void ResumeTelegramDownload(TelegramDownloadRow row)
+    {
+        if (row.CanResume) StartTelegramDownload(row);
+    }
+
+    public void RemoveTelegramDownload(TelegramDownloadRow row)
+    {
+        try { row.Cts?.Cancel(); } catch (ObjectDisposedException) { }
+        TelegramDownloads.Remove(row);
+        OnPropertyChanged(nameof(HasTelegramDownloads));
+        Views.MainView.PlatformCancelNotificationAction?.Invoke(row.NotificationId);
+    }
+
+    private void TelegramDownloadNotify(TelegramDownloadRow row, string text, bool ongoing)
+    {
         var notify = Views.MainView.PlatformDownloadNotificationAction ?? ((i, t, x, o, _, _) => Views.MainView.PlatformUploadNotificationAction?.Invoke(i, t, x, o));
-        var save = Views.MainView.PlatformSaveToDownloadsFunc;
-        notify(id, name, "Downloading… 0%", true, null, null);
+        notify(row.NotificationId, row.Name, text, ongoing, ongoing ? null : row.SavedUri, string.IsNullOrWhiteSpace(row.File.MimeType) ? "*/*" : row.File.MimeType);
+    }
+
+    private void StartTelegramDownload(TelegramDownloadRow row)
+    {
+        if (TelegramUploader is not ITelegramFileSource files) return;
+        var cts = new CancellationTokenSource();
+        row.Cts = cts;
+        row.Error = string.Empty;
+        row.State = TelegramDownloadState.Downloading;
+        TelegramDownloadNotify(row, "Downloading… 0%", true);
+        var file = row.File;
         _ = Task.Run(async () =>
         {
-            var temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "vorath-dl-" + Guid.NewGuid().ToString("N"));
+            var temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "vorath-dl-" + Guid.NewGuid().ToString("N") + System.IO.Path.GetExtension(row.Name));
             try
             {
                 var lastPercent = -1;
+                var started = System.Diagnostics.Stopwatch.StartNew();
+                var lastTick = 0L;
+                var lastBytes = 0L;
                 var progress = new DirectProgressLong(done =>
                 {
+                    var now = started.ElapsedMilliseconds;
+                    var speed = string.Empty;
+                    if (now - lastTick >= 1000)
+                    {
+                        speed = $"{(done - lastBytes) / 1024d / 1024d / Math.Max(0.001, (now - lastTick) / 1000d):0.0} MB/s";
+                        lastTick = now; lastBytes = done;
+                    }
                     var percent = file.SizeBytes > 0 ? (int)Math.Min(99, done * 100 / file.SizeBytes) : 0;
+                    OnUi(() =>
+                    {
+                        row.BytesDone = done;
+                        if (speed.Length > 0) row.Speed = speed;
+                    });
                     if (percent == lastPercent) return;
                     lastPercent = percent;
-                    notify(id, name, $"Downloading… {percent}%", true, null, null);
+                    TelegramDownloadNotify(row, $"Downloading… {percent}%", true);
                 });
                 await using (var output = new System.IO.FileStream(temp, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None, 256 * 1024, true))
-                    await files.DownloadAsync(file, output, 0, progress, CancellationToken.None);
-                var saved = save?.Invoke(temp, name, string.IsNullOrWhiteSpace(file.MimeType) ? "application/octet-stream" : file.MimeType);
-                notify(id, name, saved is null ? "Download finished, but it could not be saved to Downloads." : "Saved to Downloads. Tap to open.", false,
-                    saved, string.IsNullOrWhiteSpace(file.MimeType) ? "*/*" : file.MimeType);
+                    await files.DownloadAsync(file, output, 0, progress, cts.Token);
+                OnUi(() => row.State = TelegramDownloadState.Saving);
+                var mime = string.IsNullOrWhiteSpace(file.MimeType) ? "application/octet-stream" : file.MimeType;
+                var save = SaveTelegramFileFunc;
+                var saved = save is null ? null : await save(temp, row.Name, mime);
+                saved ??= Views.MainView.PlatformSaveToDownloadsFunc?.Invoke(temp, row.Name, mime);
+                if (saved is null) throw new System.IO.IOException("The file could not be saved. Choose a download folder in Settings.");
+                row.SavedUri = saved;
+                OnUi(() => { row.BytesDone = file.SizeBytes; row.State = TelegramDownloadState.Done; });
+                TelegramDownloadNotify(row, "Saved to the Telegram folder. Tap to open.", false);
             }
-            catch (Exception ex) { notify(id, name, "Download failed: " + TelegramErrorMessages.Describe(ex.Message), false, null, null); }
-            finally
+            catch (OperationCanceledException)
             {
-                try { System.IO.File.Delete(temp); } catch (Exception) { }
-                lock (_tgDownloading) _tgDownloading.Remove(row.MessageId);
+                // Pause or remove: the row already shows its state.
             }
+            catch (Exception ex)
+            {
+                var reason = TelegramErrorMessages.Describe(ex.Message);
+                DiagnosticLog.Write("Telegram download failed: " + ex.GetType().Name + ": " + ex.Message);
+                OnUi(() => { row.Error = reason; row.State = TelegramDownloadState.Failed; });
+                TelegramDownloadNotify(row, "Download failed: " + reason, false);
+            }
+            finally { try { System.IO.File.Delete(temp); } catch (Exception) { } }
         });
-        return Task.CompletedTask;
     }
 }
 

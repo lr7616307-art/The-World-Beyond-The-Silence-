@@ -80,6 +80,7 @@ public partial class MainView
     /// <summary>(id, title, text, ongoing, openUri, mimeType) → a notification that can open the saved file.</summary>
     public static Action<int, string, string, bool, string?, string?>? PlatformDownloadNotificationAction { get; set; }
     /// <summary>(temp file, display name, mime type) → copies the file into the phone's Downloads folder; returns its content uri.</summary>
+    public static Action<int>? PlatformCancelNotificationAction { get; set; }
     public static Func<string, string, string, string?>? PlatformSaveToDownloadsFunc { get; set; }
 
     /// <summary>Creates an on-demand provider metadata reader for book details.</summary>

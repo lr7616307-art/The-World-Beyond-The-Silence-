@@ -2043,6 +2043,7 @@ public partial class MainView : UserControl
 
     private void AttachTelegramGestures()
     {
+        _viewModel.SaveTelegramFileFunc = SaveTelegramFileToSelectedFolderAsync;
         if (this.FindControl<ScrollViewer>("TgListScroll") is { } list)
         {
             list.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_, e) =>
@@ -2138,6 +2139,49 @@ public partial class MainView : UserControl
     private void TgReplyClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.StartTgReply();
     private void TgReplyCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ClearTgReply();
     private void TgForwardClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.StartTgForward();
+    private void TgFocusComposeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => this.FindControl<TextBox>("TgComposeBox")?.Focus();
+    private async void TgDownloadPauseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { await Task.Yield(); if (sender is Button { DataContext: TelegramDownloadRow r }) _viewModel.PauseTelegramDownload(r); }
+    private async void TgDownloadResumeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { await Task.Yield(); if (sender is Button { DataContext: TelegramDownloadRow r }) _viewModel.ResumeTelegramDownload(r); }
+    private async void TgDownloadRemoveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { await Task.Yield(); if (sender is Button { DataContext: TelegramDownloadRow r }) _viewModel.RemoveTelegramDownload(r); }
+
+    /// <summary>Copies a finished chat download into the folder chosen for audiobooks, inside a "Telegram" sub-folder.</summary>
+    private async Task<string?> SaveTelegramFileToSelectedFolderAsync(string tempPath, string fileName, string mime)
+    {
+        var bookmark = _viewModel.CurrentDownloadSettings.DirectoryBookmark;
+        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (string.IsNullOrWhiteSpace(bookmark) || provider is null) return null;
+        try
+        {
+            using var root = await provider.OpenFolderBookmarkAsync(bookmark);
+            if (root is null) return null;
+            using var folder = await root.GetFolderAsync("Telegram") ?? await root.CreateFolderAsync("Telegram");
+            if (folder is null) return null;
+            var stem = System.IO.Path.GetFileNameWithoutExtension(fileName);
+            var ext = System.IO.Path.GetExtension(fileName);
+            foreach (var c in System.IO.Path.GetInvalidFileNameChars()) stem = stem.Replace(c, '_');
+            if (stem.Length == 0) stem = "telegram-file";
+            var target = stem + ext;
+            for (var n = 1; n < 200 && await folder.GetFileAsync(target) is { } existing; n++) { existing.Dispose(); target = $"{stem} ({n}){ext}"; }
+            using var file = await folder.CreateFileAsync(target);
+            if (file is null) return null;
+            await using (var input = new System.IO.FileStream(tempPath, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read, 256 * 1024, true))
+            await using (var output = await file.OpenWriteAsync())
+            {
+                await input.CopyToAsync(output, 256 * 1024);
+                await output.FlushAsync();
+            }
+            return file.Path.AbsoluteUri;
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("Saving Telegram file to the chosen folder failed: " + ex.GetType().Name);
+            return null;
+        }
+    }
+
     private void TgDeleteClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.AskTgDelete();
     private void TgDeleteCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CancelTgDelete();
     private async void TgDeleteConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConfirmTgDeleteAsync();

@@ -131,7 +131,7 @@ public static class TelegramErrorMessages
         if (text.Contains("AUTH_KEY", StringComparison.OrdinalIgnoreCase) || text.Contains("SESSION_REVOKED", StringComparison.OrdinalIgnoreCase))
             return "Telegram is not accepting this device's login. Connect Telegram again in Account.";
         if (exception is IOException and not TelegramDownloadException) return "Could not read the audiobook file: " + Trim(text);
-        return "Telegram rejected the upload (" + Trim(text) + ").";
+        return "Telegram rejected the upload (" + text.ReplaceLineEndings(" ").Trim() + ").";
     }
 
     private static string FormatWait(int seconds)

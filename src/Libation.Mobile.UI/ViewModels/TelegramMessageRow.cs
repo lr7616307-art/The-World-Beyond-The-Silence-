@@ -22,7 +22,16 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
     public bool Outgoing => Message.Outgoing;
     public bool IsFile { get; } = message.File is not null;
     public bool IsPhoto { get; } = message.IsPhoto;
-    public bool HasFileCard => IsFile;
+    public bool IsVideo { get; } = message.File is { IsVideo: true };
+    public bool HasFileCard => IsFile && !IsVideo;
+    public bool IsRoundVideo { get; } = message.File is { MediaKind: "videonote" };
+    public double VideoWidth { get; } = message.File is { IsVideo: true } v ? (v.MediaKind == "videonote" ? 200 : ScaleW(v.Width, v.Height)) : 0;
+    public double VideoHeight { get; } = message.File is { IsVideo: true } v ? (v.MediaKind == "videonote" ? 200 : ScaleH(v.Width, v.Height)) : 0;
+    public Avalonia.CornerRadius VideoCorners { get; } = message.File is { MediaKind: "videonote" } ? new Avalonia.CornerRadius(100) : new Avalonia.CornerRadius(8);
+    public string DurationBadge { get; } = message.File is { IsVideo: true, DurationSeconds: > 0 } d
+        ? TimeSpan.FromSeconds(d.DurationSeconds).ToString(d.DurationSeconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss") : string.Empty;
+    public bool HasDurationBadge => DurationBadge.Length > 0;
+    public string VideoSize => message.File is { IsVideo: true, SizeBytes: > 0 } sz ? $"{sz.SizeBytes / (1024d * 1024):0.0} MB" : string.Empty;
     public bool IsImportable { get; } = message.File is { } f && (f.IsAudio || f.IsArchive) && !f.IsProtected;
     public string Text { get; } = message.Text;
     public bool HasText { get; } = !string.IsNullOrWhiteSpace(message.Text);

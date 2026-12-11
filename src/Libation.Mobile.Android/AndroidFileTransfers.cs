@@ -38,6 +38,12 @@ internal static class AndroidFileTransfers
         catch (Exception) { return null; }
     }
 
+    public static void Cancel(int id)
+    {
+        try { (Application.Context.GetSystemService(Context.NotificationService) as NotificationManager)?.Cancel(id); }
+        catch (Exception) { }
+    }
+
     public static void Notify(int id, string title, string text, bool ongoing, string? openUri, string? mimeType)
     {
         try
@@ -66,6 +72,7 @@ internal static class AndroidFileTransfers
                 .SetSmallIcon(Resource.Drawable.vorath_notification)
                 .SetContentTitle(title)
                 .SetContentText(text)
+                .SetStyle(new Notification.BigTextStyle().BigText(text))
                 .SetOnlyAlertOnce(true)
                 .SetOngoing(ongoing)
                 .SetAutoCancel(!ongoing);
