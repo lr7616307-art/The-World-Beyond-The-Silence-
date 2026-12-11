@@ -856,22 +856,28 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public async Task OpenAudiobookBayDetailsAsync(AudiobookBayBook result, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(result);
-        _audiobookBayBusy = true;
-        OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
-        OnPropertyChanged(nameof(IsAudiobookBayBusy));
+        // Open the page straight away with what the card already knows; the fuller details fill in as they arrive.
+        _audiobookBayReturnPage = _libraryPage is LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest
+            ? _libraryPage : LibraryPage.TorrentAdd;
+        var shown = result with { IsAdded = FindAudiobookBayEntry(_allBooks, result) is not null };
+        SelectedAudiobookBayBook = shown;
+        AudiobookBayEditedTitle = shown.Title;
+        AudiobookBayEditedAuthor = shown.Author;
+        AudiobookBayEditedDescription = shown.Description;
+        IsAudiobookBayEditMode = false;
+        _libraryPage = LibraryPage.AudiobookBayDetails;
+        RaiseNavigationState();
+        var alreadyFull = !string.IsNullOrWhiteSpace(result.Description) && !string.IsNullOrWhiteSpace(result.MagnetLink + result.InfoHash);
+        if (alreadyFull || _audiobookBayCatalogue is null) return;
+
         _audiobookBaySearchStatus = "Loading audiobook details…";
         OnPropertyChanged(nameof(AudiobookBaySearchStatus));
         try
         {
-            if (_audiobookBayCatalogue is null)
-                throw new InvalidOperationException("Audiobook Bay details are unavailable.");
-
             var details = await _audiobookBayCatalogue.GetDetailsAsync(result, cancellationToken);
             if (string.IsNullOrWhiteSpace(details.CoverPath))
                 details = await CacheAudiobookBayCoverAsync(details, cancellationToken);
-
-            _audiobookBayReturnPage = _libraryPage is LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest
-                ? _libraryPage : LibraryPage.TorrentAdd;
+            if (!string.Equals(SelectedAudiobookBayBook?.DetailsUrl, result.DetailsUrl, StringComparison.OrdinalIgnoreCase)) return;
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             RefreshTorrentBooks(_allBooks);
             details = details with { IsAdded = FindAudiobookBayEntry(_allBooks, details) is not null };
@@ -880,21 +886,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             AudiobookBayEditedTitle = details.Title;
             AudiobookBayEditedAuthor = details.Author;
             AudiobookBayEditedDescription = details.Description;
-            IsAudiobookBayEditMode = false;
-            _libraryPage = LibraryPage.AudiobookBayDetails;
-            RaiseNavigationState();
             _audiobookBaySearchStatus = string.Empty;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex) { _audiobookBaySearchStatus = "Could not load audiobook details: " + ex.Message; }
-        finally
-        {
-            _audiobookBayBusy = false;
-            OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
-            OnPropertyChanged(nameof(IsAudiobookBayBusy));
-            OnPropertyChanged(nameof(AudiobookBayConnectButtonText));
-            OnPropertyChanged(nameof(AudiobookBaySearchStatus));
-        }
+        finally { OnPropertyChanged(nameof(AudiobookBaySearchStatus)); }
     }
 
     public void BeginAudiobookBayDetailsEdit()
@@ -3641,7 +3637,16 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             .Select(item => item.AudiobookId)
             .ToHashSet(StringComparer.Ordinal);
         var activeChanged = !activeIds.SetEquals(_activeQueueIds);
+        var finishedSomething = _activeQueueIds.Any(id => !activeIds.Contains(id));
         _activeQueueIds = activeIds;
+        if (finishedSomething)
+        {
+            // A download just finished and was scanned: show its cover and details on every card straight away.
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            ApplyFilter(_allBooks);
+            RefreshTelegramBooks(_allBooks);
+            RefreshTorrentBooks(_allBooks);
+        }
         var booksById = _allBooks.ToDictionary(book => book.Id, StringComparer.Ordinal);
         QueueItems.Clear();
         foreach (var item in items)
