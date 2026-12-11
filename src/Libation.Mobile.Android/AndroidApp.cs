@@ -136,6 +136,8 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         var assemblyMetadata = System.Reflection.CustomAttributeExtensions
             .GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>(typeof(AndroidApp).Assembly)
             .ToDictionary(x => x.Key, x => x.Value);
+        AudiobookBayAccountService.BuiltInUsername = assemblyMetadata.GetValueOrDefault("AbbUsername") ?? string.Empty;
+        AudiobookBayAccountService.BuiltInPassword = assemblyMetadata.GetValueOrDefault("AbbPassword") ?? string.Empty;
         var telegramKeys = Libation.Mobile.Telegram.TelegramAppKeys.TryCreate(
             assemblyMetadata.GetValueOrDefault("TelegramApiId"), assemblyMetadata.GetValueOrDefault("TelegramApiHash"));
         var telegramAccount = new Libation.Mobile.Telegram.TelegramAccountService(secrets, telegramKeys,

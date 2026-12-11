@@ -85,6 +85,8 @@ jobs:
         shell: bash
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          ABB_USERNAME: ${{ secrets.ABB_USERNAME }}
+          ABB_PASSWORD: ${{ secrets.ABB_PASSWORD }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
           set -euo pipefail
@@ -95,7 +97,8 @@ jobs:
             -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/lab.jks" \
             -p:AndroidSigningStorePass="$STORE_PASSWORD" -p:AndroidSigningKeyAlias=lab \
             -p:AndroidSigningKeyPass="$KEY_PASSWORD" \
-            -p:TelegramApiId="$TELEGRAM_API_ID" -p:TelegramApiHash="$TELEGRAM_API_HASH"
+            -p:TelegramApiId="$TELEGRAM_API_ID" -p:TelegramApiHash="$TELEGRAM_API_HASH" \
+            -p:AbbUsername="$ABB_USERNAME" -p:AbbPassword="$ABB_PASSWORD"
       - name: Report APK
         shell: bash
         run: |

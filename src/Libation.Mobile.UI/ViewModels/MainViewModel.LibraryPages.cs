@@ -79,9 +79,9 @@ public sealed partial class MainViewModel
 
     public async Task OpenAudiobookBayLatestPageAsync()
     {
-        if (!_audiobookBayConnected)
+        if (!await EnsureAudiobookBayConnectedAsync())
         {
-            _audiobookBayAccountStatus = "Connect Audiobook Bay in Account before browsing releases.";
+            _audiobookBayAccountStatus = "Could not sign in to Audiobook Bay: " + _audiobookBayAccountStatus;
             OnPropertyChanged(nameof(AudiobookBayAccountStatus));
             SelectTab(2);
             return;

@@ -1297,7 +1297,14 @@ public partial class MainView : UserControl
             TryLoadMoreAudiobookBayFromScroll(scroller);
         };
         _viewModel.AudiobookBayPageLoaded += () =>
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => scroller.Offset = new Avalonia.Vector(0, 0));
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                scroller.Offset = new Avalonia.Vector(0, 0);
+                // Keep the current page button in view in the scrollable page row.
+                var x = Math.Max(0, (_viewModel.AudiobookBayCurrentPage - 3) * 50d);
+                foreach (var name in new[] { "AbbPageScrollA", "AbbPageScrollB" })
+                    if (this.FindControl<Avalonia.Controls.ScrollViewer>(name) is { } row) row.Offset = new Avalonia.Vector(x, 0);
+            });
         _viewModel.PropertyChanged += (_, args) =>
         {
             var key = ScrollPageKey();
@@ -1348,7 +1355,7 @@ public partial class MainView : UserControl
     }
     private async void AudiobookBayPageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: AudiobookBayPageButton { IsClickable: true } page }) await _viewModel.GoToAudiobookBayPageAsync(page.Number);
+        if (sender is Button { DataContext: AudiobookBayPageButton page }) await _viewModel.GoToAudiobookBayPageAsync(page.Number);
     }
 
     private async Task LoadNextAudiobookBayPageFromScrollAsync(ScrollViewer scroller)

@@ -34,6 +34,13 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly ISecretStore _secrets;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    // Details pages are fetched on their own gate so slow metadata requests never block search or page changes.
+    private readonly SemaphoreSlim _detailsGate = new(2, 2);
+
+    /// <summary>Login supplied at build time from repository secrets (never stored in the source). Empty when absent.</summary>
+    public static string BuiltInUsername { get; set; } = string.Empty;
+    public static string BuiltInPassword { get; set; } = string.Empty;
+    public static bool HasBuiltInLogin => !string.IsNullOrWhiteSpace(BuiltInUsername) && !string.IsNullOrWhiteSpace(BuiltInPassword);
     private CookieContainer _cookies = new();
     private HttpClient _client;
     private bool _disposed;
@@ -193,6 +200,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
         if (state.IsConnected && !force) return state;
         var username = await _secrets.GetAsync(UsernameKey, cancellationToken);
         var password = await _secrets.GetAsync(PasswordKey, cancellationToken);
+        if (HasBuiltInLogin) { username = BuiltInUsername; password = BuiltInPassword; }
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
             return state;
         // A stored sign-in exists: renew the session so an expired login never leaves the account looking connected.
@@ -520,9 +528,8 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
         if (!Uri.TryCreate(book.DetailsUrl, UriKind.Absolute, out var uri)
             || !string.Equals(uri.Host, SiteRoot.Host, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The audiobook details link is not a valid Audiobook Bay page.", nameof(book));
-        var state = await GetStateAsync(cancellationToken);
-        if (!state.IsConnected) throw new InvalidOperationException("Connect your Audiobook Bay account before opening details.");
-        await _gate.WaitAsync(cancellationToken);
+        if (_client is null) throw new InvalidOperationException("Connect your Audiobook Bay account before opening details.");
+        await _detailsGate.WaitAsync(cancellationToken);
         try
         {
             ThrowIfDisposed();
@@ -537,6 +544,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 ? "magnet:?xt=urn:btih:" + hash + "&dn=" + Uri.EscapeDataString(book.Title)
                 : string.Empty;
             var description = ExtractDescription(text);
+            if (description.Length == 0) description = ExtractMetaDescription(html);
             if (description.Length > 6000) description = description[..6000];
             var author = FirstNonEmpty(ExtractClassText(html, "author"), FirstNonEmpty(ExtractWrittenBy(text), book.Author));
             var narrator = FirstNonEmpty(ExtractClassText(html, "narrator"), ExtractReadBy(text));
@@ -556,7 +564,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 CoverImageUrl = FirstNonEmpty(ExtractCover(html), book.CoverImageUrl)
             };
         }
-        finally { _gate.Release(); }
+        finally { _detailsGate.Release(); }
     }
 
     private static IReadOnlyList<AudiobookBayBook> ParseSearchResults(string html)
@@ -587,6 +595,11 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 ExtractLabel(text, @"Shared\s+by"), ExtractLabel(text, @"Posted"),
                 format, bitrate, size));
         }
+        var shared = results.Where(r => r.CoverImageUrl.Length > 0).GroupBy(r => r.CoverImageUrl)
+            .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        if (shared.Count > 0)
+            for (var i = 0; i < results.Count; i++)
+                if (shared.Contains(results[i].CoverImageUrl)) results[i] = results[i] with { CoverImageUrl = string.Empty };
         return results;
     }
 
@@ -707,7 +720,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
         // Do not mistake generic page/footer text containing the word "Summary"
         // for the book's actual description. Audiobook Bay's book copy is labelled
         // explicitly as Publisher's Summary on supported detail pages.
-        var marker = Regex.Match(text, @"Publisher[’']?s\s+Summary\s*[:：-]?\s*", RegexOptions.IgnoreCase);
+        var marker = Regex.Match(text, @"(?:Publisher[’']?s\s+Summary|Book\s+Description|Description|Synopsis|Summary)\s*[:：-]?\s*", RegexOptions.IgnoreCase);
         if (!marker.Success) return string.Empty;
 
         var summary = text[(marker.Index + marker.Length)..];
@@ -724,6 +737,24 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
             return string.Empty;
         return summary.Length > 6000 ? summary[..6000].Trim() : summary;
     }
+
+    private static string ExtractMetaDescription(string html)
+    {
+        foreach (Match meta in Regex.Matches(html, @"<meta\b(?<attrs>[^>]*)>", RegexOptions.IgnoreCase))
+        {
+            var attrs = meta.Groups["attrs"].Value;
+            var property = ReadAttribute(attrs, "property") ?? ReadAttribute(attrs, "name") ?? string.Empty;
+            if (!property.Equals("og:description", StringComparison.OrdinalIgnoreCase)
+                && !property.Equals("description", StringComparison.OrdinalIgnoreCase)) continue;
+            var content = WebUtility.HtmlDecode(ReadAttribute(attrs, "content") ?? string.Empty).Trim();
+            if (content.Length >= 60 && !Regex.IsMatch(content, @"audiobook\s*bay|download\s+free|torrent", RegexOptions.IgnoreCase))
+                return content.Length > 6000 ? content[..6000] : content;
+        }
+        return string.Empty;
+    }
+
+    private static bool LooksLikePlaceholderCover(string url) =>
+        Regex.IsMatch(url, @"placeholder|default|blank|no-?image|no-?cover|lazy|loading|blur|1x1|spacer|pixel", RegexOptions.IgnoreCase);
 
     private static string ExtractCover(string html)
     {
@@ -755,7 +786,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                     source = srcset.Split(',')[0].Trim().Split(' ')[0];
             }
             var resolved = ResolveCoverUrl(source);
-            if (string.IsNullOrEmpty(resolved)) continue;
+            if (string.IsNullOrEmpty(resolved) || LooksLikePlaceholderCover(resolved)) continue;
 
             var className = ReadAttribute(attrs, "class") ?? string.Empty;
             var alt = ReadAttribute(attrs, "alt") ?? string.Empty;

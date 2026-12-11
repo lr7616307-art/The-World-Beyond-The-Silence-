@@ -459,34 +459,52 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// <summary>Audiobook Bay is browsed in numbered pages; results no longer load as an endless list.</summary>
     public bool CanLoadMoreAudiobookBay => false;
     private int _audiobookBayCurrentPage = 1;
+    private int _audiobookBayEnrichFailures;
     private int _audiobookBayLastPage = 1;
     public ObservableCollection<AudiobookBayPageButton> AudiobookBayPageButtons { get; } = [];
     public bool ShowAudiobookBayPagination => AudiobookBaySearchResults.Count > 0 && AudiobookBayPageButtons.Count > 1;
     public event Action? AudiobookBayPageLoaded;
 
-    /// <summary>1 … 4 5 6 … 20: always the first and last page, with the current page and its neighbours between.</summary>
+    public int AudiobookBayCurrentPage => _audiobookBayCurrentPage;
+    public bool ShowAudiobookBayAccountCard => !AudiobookBayAccountService.HasBuiltInLogin;
+
+    /// <summary>Every page as a button in one horizontally scrollable row, so any page is one tap away.</summary>
     private void RebuildAudiobookBayPageButtons(int current, int last)
     {
         AudiobookBayPageButtons.Clear();
         if (last > 1)
-        {
-            var numbers = new SortedSet<int> { 1, last, current, current - 1, current + 1 };
-            var previous = 0;
-            foreach (var n in numbers.Where(n => n >= 1 && n <= last))
-            {
-                if (previous != 0 && n - previous > 1) AudiobookBayPageButtons.Add(new AudiobookBayPageButton("…", 0, false));
-                AudiobookBayPageButtons.Add(new AudiobookBayPageButton(n.ToString(), n, n == current));
-                previous = n;
-            }
-        }
+            for (var n = 1; n <= Math.Min(last, 100); n++)
+                AudiobookBayPageButtons.Add(new AudiobookBayPageButton(n == current ? $"• {n} •" : n.ToString(), n, n == current));
         OnPropertyChanged(nameof(ShowAudiobookBayPagination));
+        OnPropertyChanged(nameof(AudiobookBayCurrentPage));
+    }
+
+    /// <summary>Signs in with the built-in or saved login when Audiobook Bay is not connected yet.</summary>
+    public async Task<bool> EnsureAudiobookBayConnectedAsync(bool force = false)
+    {
+        if (_audiobookBayConnected && !force) return true;
+        if (_audiobookBayAccountService is null) return false;
+        try
+        {
+            ApplyAudiobookBayAccountState(await _audiobookBayAccountService.RefreshAsync(force, CancellationToken.None));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _audiobookBayAccountStatus = "Audiobook Bay sign-in failed: " + ex.Message;
+            RaiseAudiobookBayAccountState();
+        }
+        return _audiobookBayConnected;
     }
 
     public async Task GoToAudiobookBayPageAsync(int number, CancellationToken cancellationToken = default)
     {
         if (_audiobookBayBusy || number < 1 || number == _audiobookBayCurrentPage) return;
-        var token = _audiobookBayBrowseCts?.Token ?? cancellationToken;
-        await LoadAudiobookBayPageAsync(number, append: false, token);
+        // Cancel metadata still loading for the old page so the new page is never queued behind it.
+        _audiobookBayBrowseCts?.Cancel();
+        _audiobookBayBrowseCts?.Dispose();
+        _audiobookBayBrowseCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Interlocked.Increment(ref _audiobookBayResultsGeneration);
+        await LoadAudiobookBayPageAsync(number, append: false, _audiobookBayBrowseCts.Token);
     }
     public string AudiobookBaySearchText { get => _audiobookBaySearchText; set { if (_audiobookBaySearchText == value) return; _audiobookBaySearchText = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanSearchAudiobookBay)); } }
     public bool CanSearchAudiobookBay => _audiobookBayConnected && !_audiobookBayBusy && _audiobookBaySearchText.Trim().Length >= 2;
@@ -617,6 +635,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     public async Task SearchAudiobookBayAsync(CancellationToken cancellationToken = default)
     {
+        if (!_audiobookBayConnected) await EnsureAudiobookBayConnectedAsync();
         if (!CanSearchAudiobookBay) return;
         await LoadAudiobookBayResultsAsync(_audiobookBaySearchText.Trim(), cancellationToken);
     }
@@ -627,6 +646,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _audiobookBayBrowseCts?.Dispose();
         _audiobookBayBrowseCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Interlocked.Increment(ref _audiobookBayResultsGeneration);
+        Interlocked.Exchange(ref _audiobookBayEnrichFailures, 0);
 
         _audiobookBayActiveQuery = query;
         _audiobookBayNextPageNumber = null;
@@ -667,7 +687,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (_audiobookBayCatalogue is null)
                 throw new InvalidOperationException("Audiobook Bay search is unavailable on this platform.");
 
-            var page = await _audiobookBayCatalogue.SearchPageAsync(_audiobookBayActiveQuery, pageNumber, cancellationToken);
+            AudiobookBaySearchPage page;
+            try { page = await _audiobookBayCatalogue.SearchPageAsync(_audiobookBayActiveQuery, pageNumber, cancellationToken); }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException && _audiobookBayAccountService is not null)
+            {
+                // The saved session may have expired: sign in again silently and retry once.
+                await EnsureAudiobookBayConnectedAsync(force: true);
+                page = await _audiobookBayCatalogue.SearchPageAsync(_audiobookBayActiveQuery, pageNumber, cancellationToken);
+            }
             if (cancellationToken.IsCancellationRequested || generation != Volatile.Read(ref _audiobookBayResultsGeneration)) return;
 
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
@@ -736,7 +763,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private async Task EnrichAudiobookBayResultAsync(
         AudiobookBayBook listing, int generation, CancellationToken cancellationToken)
     {
-        if (_audiobookBayCatalogue is null) return;
+        if (_audiobookBayCatalogue is null || Volatile.Read(ref _audiobookBayEnrichFailures) >= 6) return;
         var entered = false;
         try
         {
@@ -776,7 +803,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            DiagnosticLog.Write("Audiobook Bay metadata enrichment failed: " + ex.GetType().Name);
+            if (Interlocked.Increment(ref _audiobookBayEnrichFailures) <= 3)
+                DiagnosticLog.Write("Audiobook Bay metadata enrichment failed: " + ex.GetType().Name);
         }
         finally
         {

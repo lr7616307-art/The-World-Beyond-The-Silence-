@@ -569,15 +569,17 @@
             </Grid>
             <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsAudiobookBayBusy}"/>
             <TextBlock Text="{Binding AudiobookBaySearchStatus}" IsVisible="{Binding HasAudiobookBaySearchStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
-            <ItemsControl ItemsSource="{Binding AudiobookBayPageButtons}" IsVisible="{Binding ShowAudiobookBayPagination}">
-              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Button Content="{Binding Label}" MinWidth="40" Padding="10,6" Margin="0,0,6,6" HorizontalContentAlignment="Center"
-                          IsEnabled="{Binding IsClickable}" Click="AudiobookBayPageClicked"/>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <ScrollViewer x:Name="AbbPageScrollA" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding ShowAudiobookBayPagination}">
+              <ItemsControl ItemsSource="{Binding AudiobookBayPageButtons}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Content="{Binding Label}" MinWidth="44" Padding="10,6" Margin="0,0,6,0" HorizontalContentAlignment="Center"
+                            Click="AudiobookBayPageClicked"/>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
             <ItemsControl ItemsSource="{Binding AudiobookBaySearchResults}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -651,15 +653,17 @@
             </Grid>
             <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsAudiobookBayBusy}"/>
             <TextBlock Text="{Binding AudiobookBaySearchStatus}" IsVisible="{Binding HasAudiobookBaySearchStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
-            <ItemsControl ItemsSource="{Binding AudiobookBayPageButtons}" IsVisible="{Binding ShowAudiobookBayPagination}">
-              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Button Content="{Binding Label}" MinWidth="40" Padding="10,6" Margin="0,0,6,6" HorizontalContentAlignment="Center"
-                          IsEnabled="{Binding IsClickable}" Click="AudiobookBayPageClicked"/>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <ScrollViewer x:Name="AbbPageScrollB" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding ShowAudiobookBayPagination}">
+              <ItemsControl ItemsSource="{Binding AudiobookBayPageButtons}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Content="{Binding Label}" MinWidth="44" Padding="10,6" Margin="0,0,6,0" HorizontalContentAlignment="Center"
+                            Click="AudiobookBayPageClicked"/>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
             <ItemsControl ItemsSource="{Binding AudiobookBaySearchResults}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
@@ -891,7 +895,7 @@
                         Click="TelegramXAddonClicked"/>
               </StackPanel>
             </Border>
-            <Border x:Name="AudiobookBayAccountCard" CornerRadius="16" Padding="14,10" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+            <Border x:Name="AudiobookBayAccountCard" IsVisible="{Binding ShowAudiobookBayAccountCard}" CornerRadius="16" Padding="14,10" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="8">
                 <Grid ColumnDefinitions="*,Auto">
                   <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">

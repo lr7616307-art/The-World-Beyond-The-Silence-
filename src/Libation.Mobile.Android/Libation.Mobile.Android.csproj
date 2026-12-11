@@ -64,5 +64,13 @@
       <_Parameter1>TelegramApiHash</_Parameter1>
       <_Parameter2>$(TelegramApiHash)</_Parameter2>
     </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>AbbUsername</_Parameter1>
+      <_Parameter2>$(AbbUsername)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>AbbPassword</_Parameter1>
+      <_Parameter2>$(AbbPassword)</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
 </Project>
