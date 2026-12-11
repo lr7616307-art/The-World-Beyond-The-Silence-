@@ -2089,8 +2089,6 @@ public partial class MainView : UserControl
             }, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
             chatScroll.AddHandler(Avalonia.Input.InputElement.PointerCaptureLostEvent, (_, _) => { _tgLongTimer?.Stop(); _tgPressTarget = null; },
                 Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
-            chatScroll.AddHandler(Avalonia.Input.Gestures.ScrollGestureEvent, (_, _) => { _tgLongTimer?.Stop(); _tgPressTarget = null; },
-                Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
             chatScroll.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, (_, e) =>
             {
                 _tgLongTimer?.Stop();
