@@ -120,7 +120,9 @@ jobs:
             --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
             --out "$RUNNER_TEMP/resigned.apk" "$RUNNER_TEMP/aligned.apk"
           mv -f "$RUNNER_TEMP/resigned.apk" "$apk"
-          "$bt/apksigner" verify --verbose "$apk" | grep -E "Verified using v[123]"
+          "$bt/apksigner" verify --min-sdk-version 23 --verbose "$apk" | tee "$RUNNER_TEMP/schemes.txt" | grep -E "Verified using v[123]"
+          grep -q "v1 scheme (JAR signing): true" "$RUNNER_TEMP/schemes.txt"
+          grep -q "v2 scheme (APK Signature Scheme v2): true" "$RUNNER_TEMP/schemes.txt"
       - name: Verify APK is installable (signature, version, ABI)
         shell: bash
         run: |

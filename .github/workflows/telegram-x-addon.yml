@@ -104,7 +104,7 @@ jobs:
             --v4-signing-enabled false \
             --out "out/telegram-x-${{ matrix.name }}.apk" aligned.apk
           "$bt/zipalign" -c -v 4 "out/telegram-x-${{ matrix.name }}.apk"
-          "$bt/apksigner" verify --verbose --print-certs "out/telegram-x-${{ matrix.name }}.apk" | tee apksigner.txt
+          "$bt/apksigner" verify --min-sdk-version 23 --verbose --print-certs "out/telegram-x-${{ matrix.name }}.apk" | tee apksigner.txt
           grep -q "Verified using v1 scheme (JAR signing): true" apksigner.txt
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" apksigner.txt
           grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" apksigner.txt
