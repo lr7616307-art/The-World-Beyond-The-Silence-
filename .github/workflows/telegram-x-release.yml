@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
-      SOURCE_RUN: ${{ inputs.run_id || '48576291015' }}
+      SOURCE_RUN: ${{ inputs.run_id || '48684925289' }}
       TAG: telegram-x-addon
     steps:
       - name: Download the built APKs
