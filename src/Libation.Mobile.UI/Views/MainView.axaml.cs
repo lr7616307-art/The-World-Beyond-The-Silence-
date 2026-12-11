@@ -3526,8 +3526,8 @@ public partial class MainView : UserControl
         var button = this.FindControl<Avalonia.Controls.Button>("TelegramXAddonButton");
         var installed = addon.IsInstalled;
         if (status is not null) status.Text = installed
-            ? "Connected. Opens the full Telegram X app."
-            : "Optional add-on. Download it once to use the full Telegram X app.";
+            ? "Connected. Sign in once inside Telegram X; nothing else to log into."
+            : "Telegram runs in the Telegram X add-on. Download it once, then sign in there.";
         if (button is not null) button.Content = installed ? "Open Telegram X" : "Get Telegram X add-on";
     }
 
