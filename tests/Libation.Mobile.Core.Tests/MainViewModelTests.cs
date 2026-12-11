@@ -1352,7 +1352,7 @@ public sealed class MainViewModelTests
 
         Assert.Single(vm.AudiobookBaySearchResults);
         Assert.True(vm.ShowAudiobookBayPagination);
-        Assert.Equal(["1", "2"], vm.AudiobookBayPageButtons.Select(b => b.Label).ToArray());
+        Assert.Equal(["• 1 •", "2"], vm.AudiobookBayPageButtons.Select(b => b.Label).ToArray());
 
         await vm.GoToAudiobookBayPageAsync(2);
 
