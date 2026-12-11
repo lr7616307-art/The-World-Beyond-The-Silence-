@@ -30,6 +30,13 @@ jobs:
           gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --pattern 'telegram-x-*-signed-apk' --dir apks
           find apks -name '*.apk' -exec mv {} apks/ \;
           ls -l apks/*.apk
+      - name: Check the add-on contains the Add as audiobook menu
+        run: |
+          for f in apks/*.apk; do
+            n=$(unzip -p "$f" 'classes*.dex' | grep -a -c "vorath://telegram-add" || true)
+            echo "$f: menu link found in $n dex file(s)" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$n" -gt 0 ]
+          done
       - name: Create or update the release
         run: |
           notes="Optional Telegram X add-on for Libation Mobile (package org.libationmobile.tgx).
