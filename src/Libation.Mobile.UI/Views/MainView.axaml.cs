@@ -3514,6 +3514,8 @@ public partial class MainView : UserControl
         if (_viewModel.DetailBook is { } book) await _viewModel.ScanBookInfoAsync(book.Id);
     }
 
+    private async void ImportChaptersClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ImportChaptersForDetailBookAsync();
+
     private async void ScanMenuBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_viewModel.MenuBook is not { } book) return;

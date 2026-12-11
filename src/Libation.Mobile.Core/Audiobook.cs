@@ -115,6 +115,9 @@ public sealed record Audiobook(
     [JsonIgnore]
     public bool IsMultiTrack => Tracks.Count > 1;
 
+    /// <summary>Exact length of the audio in milliseconds when known (0 when unknown).</summary>
+    public long DurationMilliseconds { get; init; }
+
     /// <summary>Last known playback position in milliseconds for resuming local audio. For multi-track books this is the position on the whole-book timeline.</summary>
     public long PlaybackPositionMilliseconds { get; init; }
 

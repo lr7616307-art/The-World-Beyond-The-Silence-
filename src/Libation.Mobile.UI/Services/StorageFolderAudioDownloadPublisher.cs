@@ -177,6 +177,7 @@ public sealed class StorageFolderAudioDownloadPublisher : IAudioDownloadCompleti
             Tracks = imported.Tracks,
             Chapters = imported.Chapters.Count > 0 ? imported.Chapters : book.Chapters,
             FileSizeBytes = imported.FileSizeBytes,
+            DurationMilliseconds = imported.DurationMilliseconds > 0 ? imported.DurationMilliseconds : book.DurationMilliseconds,
             Length = string.IsNullOrWhiteSpace(book.Length) ? imported.Length : book.Length,
             Narrator = string.IsNullOrWhiteSpace(book.Narrator) ? imported.Narrator : book.Narrator,
             CoverImagePath = string.IsNullOrWhiteSpace(book.CoverImagePath) ? imported.CoverImagePath : book.CoverImagePath,

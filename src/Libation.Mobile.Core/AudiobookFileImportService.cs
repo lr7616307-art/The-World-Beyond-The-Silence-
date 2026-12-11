@@ -171,6 +171,7 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
             FileSizeBytes = totalSize,
             Length = total > 0 ? FormatDuration(total) : string.Empty,
             Chapters = AudioTrackTimeline.ChaptersFromTracks(tracks),
+            DurationMilliseconds = total,
             Tracks = tracks
         };
     }

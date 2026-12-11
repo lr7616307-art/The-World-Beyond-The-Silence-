@@ -3089,6 +3089,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 CoverImagePath = imported.CoverImagePath,
                 Description = imported.Description,
                 FileSizeBytes = imported.FileSizeBytes,
+                DurationMilliseconds = imported.DurationMilliseconds,
                 Chapters = imported.Chapters
             };
             if (IsAlreadyImported(fileName, imported.FileSizeBytes, reference)

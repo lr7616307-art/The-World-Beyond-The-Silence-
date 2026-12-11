@@ -351,6 +351,9 @@
                   <Button Grid.Column="1" Content="Scan" FontSize="16" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12"
                           IsVisible="{Binding DetailCanScan}" Click="ScanDetailBookClicked"/>
                 </Grid>
+                <Button Content="Import chapters from Audible" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12"
+                        IsVisible="{Binding DetailCanImportChapters}" Click="ImportChaptersClicked"/>
+                <TextBlock Text="{Binding ChapterImportStatus}" IsVisible="{Binding HasChapterImportStatus}" FontSize="12" Foreground="#C4B5FD" TextWrapping="Wrap"/>
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="10" IsVisible="{Binding CanEditDetailBook}">
                   <Button Grid.Column="0" Content="Edit information" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="EditDetailBookClicked"/>
                   <Button Grid.Column="1" Content="Change cover" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ChooseCoverFromDetailClicked"/>

@@ -47,7 +47,8 @@ public sealed class SavedIdentityAudibleBookDetailsProvider : IAudiobookDetailsP
 
         return new ProviderAudiobookDetails(
             AudiobookChapterService.Normalize(chapters),
-            Math.Max(0, metadata.ContentReference?.ContentSizeInBytes ?? 0));
+            Math.Max(0, metadata.ContentReference?.ContentSizeInBytes ?? 0),
+            Math.Max(0, metadata.ChapterInfo?.RuntimeLengthMs ?? 0));
     }
 
     private static void AppendChapter(Chapter chapter, ICollection<AudiobookChapter> destination)
