@@ -17,10 +17,14 @@ public sealed class ExpandableText : UserControl
     {
         Background = Brushes.Transparent,
         BorderThickness = new Thickness(0),
-        Padding = new Thickness(0, 6),
-        HorizontalAlignment = HorizontalAlignment.Left,
+        Padding = new Thickness(8, 0),
+        HorizontalAlignment = HorizontalAlignment.Center,
+        HorizontalContentAlignment = HorizontalAlignment.Center,
+        VerticalContentAlignment = VerticalAlignment.Center,
+        MinHeight = 44,
+        MinWidth = 64,
         Foreground = new SolidColorBrush(Color.Parse("#B9A5E8")),
-        FontSize = 13
+        FontSize = 22
     };
     private bool _expanded;
 
@@ -47,6 +51,6 @@ public sealed class ExpandableText : UserControl
         _text.MaxLines = isLong && !_expanded ? CollapsedLines : 0;
         _text.TextTrimming = isLong && !_expanded ? TextTrimming.CharacterEllipsis : TextTrimming.None;
         _toggle.IsVisible = isLong;
-        _toggle.Content = _expanded ? "▴  Less" : "▾  Full";
+        _toggle.Content = _expanded ? "⌃" : "⌄";
     }
 }

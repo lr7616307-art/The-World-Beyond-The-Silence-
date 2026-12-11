@@ -116,7 +116,7 @@ public sealed class AudibleCatalogLookup(HttpClient http)
     }
 
     public const int SearchPageSize = 30;
-    private const string SearchGroups = "contributors,media,product_desc,series,product_attrs";
+    private const string SearchGroups = "contributors,media,product_desc,series,product_attrs,price";
 
     /// <summary>One page from the selected Audible catalogue. Reuse the returned market index for later pages; -1 is reserved for legacy cross-market searches.</summary>
     public async Task<AudibleSearchPage> SearchPageAsync(string query, int page, int marketIndex = -1, CancellationToken ct = default)
@@ -235,22 +235,64 @@ public sealed class AudibleCatalogLookup(HttpClient http)
         return null;
     }
 
-    /// <summary>True when the title is included with an Audible membership (Plus catalogue); false when it has to be bought; null when unknown.</summary>
-    private static bool? InMembership(JsonElement p)
+    /// <summary>Plan names seen on the latest search (for Diagnostics); never contains personal data.</summary>
+    public static string LastPlanSample { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// True when the title can be had without a credit or payment (Audible Plus catalogue or free);
+    /// false when it needs a credit or a purchase; null when Audible gave no usable information.
+    /// </summary>
+    public static bool? InMembership(JsonElement p)
     {
         if (p.TryGetProperty("is_ayce", out var ayce) && ayce.ValueKind == JsonValueKind.True) return true;
-        if (!p.TryGetProperty("plans", out var plans) || plans.ValueKind != JsonValueKind.Array) return null;
-        foreach (var plan in plans.EnumerateArray())
+        var sawInfo = false;
+        if (p.TryGetProperty("plans", out var plans) && plans.ValueKind == JsonValueKind.Array)
         {
-            var name = Str(plan, "plan_name");
-            // "AccessViaMusic" and "KindleUnlimited" appear on titles that still have to be bought; only the
-            // Audible Plus catalogue ("… Minerva") and free titles are included with a membership.
-            if (name.Contains("Minerva", StringComparison.OrdinalIgnoreCase) || name.Contains("Free Tier", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("AYCE", StringComparison.OrdinalIgnoreCase) || name.Contains("AllYouCanEat", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("Free Access", StringComparison.OrdinalIgnoreCase))
-                return true;
+            sawInfo = true;
+            var names = new List<string>();
+            foreach (var plan in plans.EnumerateArray())
+            {
+                var name = Str(plan, "plan_name");
+                names.Add(name);
+                if (plan.TryGetProperty("is_ayce", out var planAyce) && planAyce.ValueKind == JsonValueKind.True) return true;
+                if (IncludedPlan(name)) return true;
+            }
+            if (names.Count > 0) LastPlanSample = string.Join("|", names);
         }
+        if (IsFree(p)) return true;
+        if (HasPrice(p)) return false;
+        // Plans were listed but none grants access: it has to be bought. No plans and no price: unknown.
+        return sawInfo ? false : null;
+    }
+
+    private static bool IncludedPlan(string name)
+        => name.Length > 0 && (name.Contains("Minerva", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Rodizio", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Free", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("AYCE", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("AllYouCanEat", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Plus", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Complimentary", StringComparison.OrdinalIgnoreCase));
+
+    private static bool HasPrice(JsonElement p)
+        => p.TryGetProperty("price", out var price) && price.ValueKind == JsonValueKind.Object
+           && (price.TryGetProperty("list_price", out _) || price.TryGetProperty("lowest_price", out _));
+
+    private static bool IsFree(JsonElement p)
+    {
+        if (!p.TryGetProperty("price", out var price) || price.ValueKind != JsonValueKind.Object) return false;
+        foreach (var key in new[] { "lowest_price", "list_price" })
+            if (price.TryGetProperty(key, out var entry) && entry.ValueKind == JsonValueKind.Object
+                && entry.TryGetProperty("base", out var b) && b.ValueKind == JsonValueKind.Number && b.TryGetDecimal(out var v) && v == 0m)
+                return true;
         return false;
+    }
+
+    /// <summary>Test seam: the label decision for one raw catalogue product.</summary>
+    public static bool? InMembershipFromJson(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return InMembership(doc.RootElement);
     }
 
     private static string Language(JsonElement p)

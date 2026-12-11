@@ -24,7 +24,7 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
             IsPodcast = Result.IsPodcast || better.IsPodcast
         };
         Raise(nameof(Description)); Raise(nameof(Narrator)); Raise(nameof(Length)); Raise(nameof(SeriesLabel)); Raise(nameof(HasSeries));
-        Raise(nameof(IsAvailable)); Raise(nameof(IsUnavailable)); Raise(nameof(CanAdd)); Raise(nameof(AvailabilityNote)); Raise(nameof(DetailLine)); Raise(nameof(IsPodcast));
+        Raise(nameof(IsAvailable)); Raise(nameof(IsUnavailable)); Raise(nameof(CanAdd)); Raise(nameof(AvailabilityNote)); Raise(nameof(HasAvailabilityNote)); Raise(nameof(DetailLine)); Raise(nameof(HasDetailLine)); Raise(nameof(IsPodcast));
     }
     public string Title => Result.Title;
     public string Author => Result.Author;
@@ -48,17 +48,28 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
     public string AddLabel => _isAdded ? "Added" : _isAdding ? "Opening…" : "Add";
     /// <summary>Owned beats everything; then Audible's own word on membership; unknown stays unknown instead of "Buy".</summary>
     public string AvailabilityNote => _isAdded ? "Owned"
-        : Result.InMembership switch { true => "Included in membership", false => "Buy", _ => "Unknown" };
+        : Result.InMembership switch { true => "Included in membership", false => "Buy", _ => string.Empty };
+    public bool HasAvailabilityNote => AvailabilityNote.Length > 0;
     public bool IsPodcast => Result.IsPodcast;
     /// <summary>"Series: X, Podcast, Language: English" — the pieces that exist, kept together.</summary>
-    public string DetailLine => DetailLineFor(Result.Series, Result.IsPodcast, Result.Language);
-    public static string DetailLineFor(string? series, bool podcast, string? language)
-        => string.Join(", ", new[]
-        {
-            "Series: " + (string.IsNullOrWhiteSpace(series) ? "N/A" : series.Trim()),
-            podcast ? "Podcast" : null,
-            "Language: " + (string.IsNullOrWhiteSpace(language) ? "N/A" : language.Trim())
-        }.Where(x => x is not null));
+    public string DetailLine => DetailLineFor(Result.Series, Result.IsPodcast, Result.Language, hideMissing: true);
+    public bool HasDetailLine => DetailLine.Length > 0;
+    /// <summary>
+    /// Pieces that exist, kept together. With <paramref name="hideMissing"/> (Audible search only) absent pieces vanish;
+    /// otherwise the original "N/A" wording is kept for Home and the Library.
+    /// </summary>
+    public static string DetailLineFor(string? series, bool podcast, string? language, bool hideMissing = false)
+    {
+        var hasSeries = !string.IsNullOrWhiteSpace(series);
+        var hasLanguage = !string.IsNullOrWhiteSpace(language);
+        var parts = new List<string>();
+        if (hasSeries) parts.Add("Series: " + series!.Trim());
+        else if (!hideMissing) parts.Add("Series: N/A");
+        if (podcast) parts.Add("Podcast");
+        if (hasLanguage) parts.Add("Language: " + language!.Trim());
+        else if (!hideMissing) parts.Add("Language: N/A");
+        return string.Join(", ", parts);
+    }
     private bool _isExpanded;
     public bool IsExpanded { get => _isExpanded; set { if (_isExpanded == value) return; _isExpanded = value; Raise(); } }
     public string Description => string.IsNullOrWhiteSpace(Result.Description) ? "Loading description from Audible…" : Result.Description;
