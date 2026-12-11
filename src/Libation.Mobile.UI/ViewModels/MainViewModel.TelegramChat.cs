@@ -332,4 +332,86 @@ public sealed partial class MainViewModel
         }
         RaiseTelegramScanState();
     }
+
+    // ---- delete confirmation -------------------------------------------------------------------------------
+    private bool _tgDeleteConfirm;
+    public bool IsTgDeleteConfirmVisible { get => _tgDeleteConfirm; private set { if (_tgDeleteConfirm == value) return; _tgDeleteConfirm = value; OnPropertyChanged(); } }
+    public string TgDeleteConfirmText => TgSelectedCount == 1 ? "Delete this message for everyone?" : $"Delete {TgSelectedCount} messages for everyone?";
+    public void AskTgDelete() { if (!CanTgDelete) return; OnPropertyChanged(nameof(TgDeleteConfirmText)); IsTgDeleteConfirmVisible = true; }
+    public void CancelTgDelete() => IsTgDeleteConfirmVisible = false;
+    public async Task ConfirmTgDeleteAsync() { IsTgDeleteConfirmVisible = false; await DeleteTgSelectedAsync(); }
+
+    // ---- send files from the chat ----------------------------------------------------------------------------
+    /// <summary>Sends picked files to the open chat as ordinary attachments; progress and result show as a notification.</summary>
+    public Task SendTelegramFilesAsync(IReadOnlyList<string> paths, bool deleteAfter)
+    {
+        if (TelegramUploader is not { } uploader || _channelChat is not { } chat || paths.Count == 0) return Task.CompletedTask;
+        var id = ++_uploadNotificationCounter;
+        var title = paths.Count == 1 ? System.IO.Path.GetFileName(paths[0]) : $"{paths.Count} files";
+        var destination = chat.Title;
+        var notify = Views.MainView.PlatformUploadNotificationAction;
+        var request = new TelegramUploadRequest(title, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, null, paths) { PlainFile = true };
+        notify?.Invoke(id, title, $"Sending to {destination}…", true);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await uploader.UploadAsync(chat.Id, request, new DirectProgress(text => notify?.Invoke(id, title, text, true)), CancellationToken.None);
+                notify?.Invoke(id, title, $"Sent to {destination}.", false);
+            }
+            catch (Exception ex) { notify?.Invoke(id, title, "Send failed: " + TelegramErrorMessages.DescribeUpload(ex), false); }
+            finally
+            {
+                if (deleteAfter) foreach (var p in paths) { try { System.IO.File.Delete(p); } catch (Exception) { } }
+            }
+        });
+        return Task.CompletedTask;
+    }
+
+    // ---- download any file straight to the phone -----------------------------------------------------------------
+    private readonly HashSet<long> _tgDownloading = [];
+
+    /// <summary>Downloads one chat file to the Downloads folder only. Nothing is added to the audiobook library.</summary>
+    public Task DownloadTelegramFileAsync(TelegramMessageRow row)
+    {
+        if (TelegramUploader is not ITelegramFileSource files || row.Message.File is not { IsProtected: false } file) return Task.CompletedTask;
+        if (!_tgDownloading.Add(row.MessageId)) return Task.CompletedTask;
+        var id = ++_uploadNotificationCounter;
+        var name = string.IsNullOrWhiteSpace(file.FileName) ? $"telegram-{row.MessageId}" : System.IO.Path.GetFileName(file.FileName);
+        var notify = Views.MainView.PlatformDownloadNotificationAction ?? ((i, t, x, o, _, _) => Views.MainView.PlatformUploadNotificationAction?.Invoke(i, t, x, o));
+        var save = Views.MainView.PlatformSaveToDownloadsFunc;
+        notify(id, name, "Downloading… 0%", true, null, null);
+        _ = Task.Run(async () =>
+        {
+            var temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "vorath-dl-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var lastPercent = -1;
+                var progress = new DirectProgressLong(done =>
+                {
+                    var percent = file.SizeBytes > 0 ? (int)Math.Min(99, done * 100 / file.SizeBytes) : 0;
+                    if (percent == lastPercent) return;
+                    lastPercent = percent;
+                    notify(id, name, $"Downloading… {percent}%", true, null, null);
+                });
+                await using (var output = new System.IO.FileStream(temp, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None, 256 * 1024, true))
+                    await files.DownloadAsync(file, output, 0, progress, CancellationToken.None);
+                var saved = save?.Invoke(temp, name, string.IsNullOrWhiteSpace(file.MimeType) ? "application/octet-stream" : file.MimeType);
+                notify(id, name, saved is null ? "Download finished, but it could not be saved to Downloads." : "Saved to Downloads. Tap to open.", false,
+                    saved, string.IsNullOrWhiteSpace(file.MimeType) ? "*/*" : file.MimeType);
+            }
+            catch (Exception ex) { notify(id, name, "Download failed: " + TelegramErrorMessages.Describe(ex.Message), false, null, null); }
+            finally
+            {
+                try { System.IO.File.Delete(temp); } catch (Exception) { }
+                lock (_tgDownloading) _tgDownloading.Remove(row.MessageId);
+            }
+        });
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class DirectProgressLong(Action<long> report) : IProgress<long>
+{
+    public void Report(long value) => report(value);
 }

@@ -77,6 +77,10 @@ public partial class MainView
     public static Func<IAudibleLibraryAddPage?>? PlatformAudibleLibraryAddPageFactory { get; set; }
     /// <summary>(id, title, text, ongoing) → a system notification for background Telegram uploads.</summary>
     public static Action<int, string, string, bool>? PlatformUploadNotificationAction { get; set; }
+    /// <summary>(id, title, text, ongoing, openUri, mimeType) → a notification that can open the saved file.</summary>
+    public static Action<int, string, string, bool, string?, string?>? PlatformDownloadNotificationAction { get; set; }
+    /// <summary>(temp file, display name, mime type) → copies the file into the phone's Downloads folder; returns its content uri.</summary>
+    public static Func<string, string, string, string?>? PlatformSaveToDownloadsFunc { get; set; }
 
     /// <summary>Creates an on-demand provider metadata reader for book details.</summary>
     public static Func<IAudiobookDetailsProvider>? PlatformAudiobookDetailsProviderFactory { get; set; }

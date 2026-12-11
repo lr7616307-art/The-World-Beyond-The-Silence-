@@ -621,6 +621,8 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         try
         {
             // 1. Details (with the cover when there is one) and the "about" text as a quoted block.
+            if (!request.PlainFile)
+            {
             status.Report("Sending details…");
             var caption = TelegramUploadCaption.Build(request);
             var entities = caption.QuoteLength > 0
@@ -637,6 +639,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             else
             {
                 await SendAndWaitAsync(client, chat, Td.Obj("inputMessageText", ("text", formatted)), null, cancellationToken);
+            }
             }
 
             // 2. The audio, one message per file, in order.

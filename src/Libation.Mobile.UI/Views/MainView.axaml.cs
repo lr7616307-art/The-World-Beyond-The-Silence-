@@ -2087,6 +2087,10 @@ public partial class MainView : UserControl
                 if (_tgLongTimer is { IsEnabled: true } && (e.GetPosition(null) - _tgPressPoint) is var d && (Math.Abs(d.X) > 10 || Math.Abs(d.Y) > 10))
                     _tgLongTimer.Stop();
             }, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+            chatScroll.AddHandler(Avalonia.Input.InputElement.PointerCaptureLostEvent, (_, _) => { _tgLongTimer?.Stop(); _tgPressTarget = null; },
+                Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
+            chatScroll.AddHandler(Avalonia.Input.Gestures.ScrollGestureEvent, (_, _) => { _tgLongTimer?.Stop(); _tgPressTarget = null; },
+                Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
             chatScroll.AddHandler(Avalonia.Input.InputElement.PointerReleasedEvent, (_, e) =>
             {
                 _tgLongTimer?.Stop();
@@ -2097,8 +2101,16 @@ public partial class MainView : UserControl
             }, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
 
             var toBottom = this.FindControl<Button>("TgToBottomButton");
+            var lastChatOffset = 0d;
             chatScroll.ScrollChanged += async (_, _) =>
             {
+                // Scrolling is never a tap or a long press: drop the pending press so a swipe cannot select or toggle messages.
+                if (Math.Abs(chatScroll.Offset.Y - lastChatOffset) > 2)
+                {
+                    _tgLongTimer?.Stop();
+                    _tgPressTarget = null;
+                }
+                lastChatOffset = chatScroll.Offset.Y;
                 var fromBottom = chatScroll.Extent.Height - (chatScroll.Offset.Y + chatScroll.Viewport.Height);
                 if (toBottom is not null) toBottom.IsVisible = fromBottom > 500;
                 if (chatScroll.Offset.Y < 500 && DateTime.UtcNow > _tgIgnoreOlderUntil && _viewModel.HasMoreOlderMessages)
@@ -2128,7 +2140,33 @@ public partial class MainView : UserControl
     private void TgReplyClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.StartTgReply();
     private void TgReplyCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ClearTgReply();
     private void TgForwardClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.StartTgForward();
-    private async void TgDeleteClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.DeleteTgSelectedAsync();
+    private void TgDeleteClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.AskTgDelete();
+    private void TgDeleteCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CancelTgDelete();
+    private async void TgDeleteConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConfirmTgDeleteAsync();
+    private async void TgFileDownloadClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.IsTgSelecting) return;
+        if (sender is Button { DataContext: TelegramMessageRow row }) await _viewModel.DownloadTelegramFileAsync(row);
+    }
+    private async void TgAttachClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (provider is null) return;
+        var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Send files", AllowMultiple = true });
+        if (files.Count == 0) return;
+        var temps = new List<string>();
+        foreach (var file in files)
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "vorath-send-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            var temp = Path.Combine(dir, string.IsNullOrWhiteSpace(file.Name) ? "file" : file.Name);
+            await using (var input = await file.OpenReadAsync())
+            await using (var output = File.Create(temp))
+                await input.CopyToAsync(output);
+            temps.Add(temp);
+        }
+        await _viewModel.SendTelegramFilesAsync(temps, deleteAfter: true);
+    }
     private async void TgCopyClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         var text = _viewModel.TgSelectedText();

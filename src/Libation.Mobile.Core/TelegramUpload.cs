@@ -9,7 +9,11 @@ public sealed record TelegramUploadRequest(
     string SizeLabel,
     string Description,
     string? CoverPath,
-    IReadOnlyList<string> AudioPaths);
+    IReadOnlyList<string> AudioPaths)
+{
+    /// <summary>Send the files as they are, with no details message first (a normal chat attachment).</summary>
+    public bool PlainFile { get; init; }
+}
 
 /// <summary>Sends an audiobook to a channel or group. The real one lives in Libation.Mobile.Telegram.</summary>
 public interface ITelegramUploader

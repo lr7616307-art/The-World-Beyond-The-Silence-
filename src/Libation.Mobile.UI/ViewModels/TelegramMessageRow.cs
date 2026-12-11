@@ -9,7 +9,7 @@ namespace Libation.Mobile.UI.ViewModels;
 /// <summary>One message in a chat, drawn like a Telegram X bubble: text, photo, or an audio / zip file card.</summary>
 public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSender, string replyText = "") : INotifyPropertyChanged
 {
-    private static readonly IBrush Mine = new SolidColorBrush(Color.Parse("#E3F4CC"));
+    private static readonly IBrush Mine = new SolidColorBrush(Color.Parse("#EFFDDE"));
     private static readonly IBrush Theirs = new SolidColorBrush(Color.Parse("#FFFFFF"));
     private static readonly IBrush PickedRow = new SolidColorBrush(Color.Parse("#554C7DA8"));
     private static readonly IBrush Clear = Brushes.Transparent;
@@ -43,7 +43,9 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
         message.File.SizeBytes > 0 ? $"{message.File.SizeBytes / (1024d * 1024):0.0} MB" : "",
         message.File.DurationSeconds > 0 ? TimeSpan.FromSeconds(message.File.DurationSeconds).ToString(message.File.DurationSeconds >= 3600 ? @"h\:mm\:ss" : @"m\:ss") : ""
     }.Where(x => x.Length > 0));
-    public string FileGlyph { get; } = message.File is null ? "" : message.File.IsAudio ? "♪" : message.File.IsArchive ? "ZIP" : "▤";
+    public string FileGlyph { get; } = message.File is null ? "" : "↓";
+    public bool CanDownloadFile { get; } = message.File is { IsProtected: false };
+    public Avalonia.CornerRadius BubbleCorners { get; } = message.Outgoing ? new Avalonia.CornerRadius(16, 16, 4, 16) : new Avalonia.CornerRadius(16, 16, 16, 4);
     public double PhotoWidth { get; } = ScaleW(message.PhotoWidth, message.PhotoHeight);
     public double PhotoHeight { get; } = ScaleH(message.PhotoWidth, message.PhotoHeight);
     public IBrush Fill => Outgoing ? Mine : Theirs;
