@@ -418,6 +418,40 @@ public sealed class TelegramCatalogueService(
         return asOneBook ? 1 : chosen.Count;
     }
 
+    /// <summary>
+    /// Adds files picked in another Telegram app (the Telegram X add-on) by chat and message id.
+    /// Their details are read from Telegram first when this app has not seen them yet.
+    /// </summary>
+    public async Task<int> AddFilesFromChatAsync(long chatId, IReadOnlyList<long> messageIds, bool asOneBook,
+        CancellationToken cancellationToken = default)
+    {
+        var wanted = messageIds.Distinct().ToList();
+        if (wanted.Count == 0) return 0;
+        var data = await store.LoadAsync(cancellationToken);
+        if (!data.Chats.TryGetValue(chatId, out var state))
+        {
+            data.Chats[chatId] = state = new TelegramChatState { Title = "Telegram chat", Kind = "Chat" };
+            await store.SaveAsync(data, cancellationToken);
+        }
+        var missing = wanted.Where(id => state.Items.All(i => i.MessageId != id)).ToHashSet();
+        long before = missing.Count == 0 ? 0 : wanted.Max() + 1;
+        for (var pages = 0; missing.Count > 0 && pages < 40; pages++)
+        {
+            var page = await LoadChatMessagesBackwardAsync(chatId, state.Title, state.Kind, before, 100, cancellationToken);
+            if (page.Messages.Count == 0) break;
+            missing.RemoveWhere(id => state.Items.Any(i => i.MessageId == id));
+            var oldest = page.Messages.Min(m => m.Id);
+            if (oldest >= before) break;
+            before = oldest;
+            if (oldest < missing.DefaultIfEmpty(long.MaxValue).Min()) break;
+        }
+        data = await store.LoadAsync(cancellationToken);
+        var known = data.Chats.TryGetValue(chatId, out var fresh)
+            ? wanted.Where(id => fresh.Items.Any(i => i.MessageId == id && !i.IsProtected && (i.IsAudio || i.IsArchive))).ToList()
+            : [];
+        return known.Count == 0 ? 0 : await AddFilesAsync(chatId, known, asOneBook, cancellationToken);
+    }
+
     public async Task<int> SelectedCountAsync(CancellationToken cancellationToken = default)
         => (await store.LoadAsync(cancellationToken)).Chats.Values.Count(c => c.Selected);
 

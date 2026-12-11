@@ -106,6 +106,21 @@ jobs:
           unzip -l "$apk" | grep -q "lib/${{ matrix.abi }}/librust_core.so"
           unzip -l "$apk" | grep -q "lib/${{ matrix.abi }}/libtdjson.so"
           [ "$(unzip -l "$apk" | awk '{print $4}' | grep '^lib/' | cut -d/ -f2 | sort -u | wc -l)" = 1 ]
+      - name: Re-sign with v1+v2+v3 (older Android installers reject v3-only APKs)
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=src/Libation.Mobile.Android/bin/Release/net10.0-android36.0/${{ matrix.rid }}/publish
+          apk=$(ls $out/*-Signed.apk)
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          bt=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
+          "$bt/zipalign" -f -p 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/lab.jks" --ks-key-alias lab \
+            --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --min-sdk-version 29 \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
+            --out "$RUNNER_TEMP/resigned.apk" "$RUNNER_TEMP/aligned.apk"
+          mv -f "$RUNNER_TEMP/resigned.apk" "$apk"
+          "$bt/apksigner" verify --verbose "$apk" | grep -E "Verified using v[123]"
       - name: Verify APK is installable (signature, version, ABI)
         shell: bash
         run: |
@@ -116,7 +131,7 @@ jobs:
           bt=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
           echo "build-tools: $bt"
           "$bt/apksigner" verify --verbose --print-certs "$apk" | tee apksigner.txt || { echo "apksigner verify FAILED"; exit 1; }
-          "$bt/aapt2" dump badging "$apk" | grep -E "^package:|sdkVersion|native-code|application-label:" | tee badging.txt || true
+          "$bt/aapt2" dump badging "$apk" | grep -E "^package:|[sS]dkVersion:|native-code|application-label:" | tee badging.txt || true
           {
             echo "### ${{ matrix.name }} APK";
             echo '```'; cat badging.txt; grep -E "certificate SHA-256" apksigner.txt || true; echo '```';

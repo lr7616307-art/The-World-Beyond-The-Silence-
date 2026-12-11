@@ -1,5 +1,7 @@
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
+using Android.OS;
 using Avalonia.Android;
 using Libation.Mobile.UI.Views;
 
@@ -11,9 +13,40 @@ namespace Libation.Mobile.Android;
     // theme does not satisfy AppCompatDelegate and crashes during onCreate.
     Theme = "@style/Theme.AppCompat.Light.NoActionBar",
     MainLauncher = true,
-    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode)]
+    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode,
+    LaunchMode = LaunchMode.SingleTask)]
+[IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable],
+    DataScheme = "vorath", DataHost = "telegram-add")]
 public class MainActivity : AvaloniaMainActivity
 {
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        base.OnCreate(savedInstanceState);
+        HandleAddonIntent(Intent);
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        HandleAddonIntent(intent);
+    }
+
+    /// <summary>vorath://telegram-add?chat=&lt;id&gt;&amp;mode=one|separate&amp;ids=1,2,3 from the Telegram X add-on.</summary>
+    private static void HandleAddonIntent(Intent? intent)
+    {
+        var uri = intent?.Data;
+        if (uri is null || uri.Scheme != "vorath" || uri.Host != "telegram-add") return;
+        try
+        {
+            if (!long.TryParse(uri.GetQueryParameter("chat"), out var chat)) return;
+            var ids = (uri.GetQueryParameter("ids") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => long.TryParse(x, out var id) ? id : 0).Where(id => id > 0).ToArray();
+            if (ids.Length == 0) return;
+            MainView.QueueTelegramAdd(chat, uri.GetQueryParameter("mode") != "separate", ids);
+        }
+        catch (Exception) { /* a malformed link is ignored */ }
+    }
+
     public override void OnBackPressed()
     {
         // Consume Back while an app page, overlay, search, or player screen

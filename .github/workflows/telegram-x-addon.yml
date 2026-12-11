@@ -42,6 +42,8 @@ jobs:
           git submodule update --init --recursive --depth 1 --jobs 4
           git rev-parse HEAD
           df -h /
+      - name: Add "Add as audiobook" to the selection menu
+        run: python3 scripts/telegram-x/patch_telegram_x.py "$RUNNER_TEMP/tgx"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

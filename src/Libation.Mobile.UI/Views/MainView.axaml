@@ -830,7 +830,7 @@
 
           <StackPanel x:Name="AccountContentPanel" IsVisible="{Binding IsAudibleAccountTab}" Spacing="16">
             <TextBlock Text="Accounts" FontSize="30" FontWeight="Bold"/>
-            <Border x:Name="TelegramAccountCard" IsVisible="False" CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+            <Border x:Name="TelegramAccountCard" CornerRadius="16" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="6">
                 <TextBlock Text="Telegram" FontSize="18" FontWeight="Bold"/>
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" Margin="0,6" IsVisible="{Binding IsTelegramSignedIn}">
@@ -885,7 +885,7 @@
             </Border>
             <Border x:Name="TelegramXAddonCard" CornerRadius="16" Padding="14,10" Background="#171321" BorderBrush="#51416F" BorderThickness="1" IsVisible="False">
               <StackPanel Spacing="8">
-                <TextBlock Text="Telegram" FontSize="18" FontWeight="Bold"/>
+                <TextBlock Text="Telegram X" FontSize="18" FontWeight="Bold"/>
                 <TextBlock x:Name="TelegramXAddonStatus" FontSize="13" Foreground="#C4B5FD" TextWrapping="Wrap"/>
                 <Button x:Name="TelegramXAddonButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                         Click="TelegramXAddonClicked"/>

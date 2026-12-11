@@ -93,6 +93,28 @@ public partial class MainView
     /// <summary>Optional Telegram X add-on (separate app). Null on platforms without one.</summary>
     public static ITelegramXAddon? PlatformTelegramXAddon { get; set; }
 
+    private static (long Chat, bool AsOne, long[] Ids)? _pendingTelegramAdd;
+    private static MainView? _liveInstance;
+
+    /// <summary>Called by the host when the Telegram X add-on sends picked files: vorath://telegram-add?chat=&mode=&ids=</summary>
+    public static void QueueTelegramAdd(long chat, bool asOne, long[] ids)
+    {
+        _pendingTelegramAdd = (chat, asOne, ids);
+        _liveInstance?.RunPendingTelegramAdd();
+    }
+
+    private void RunPendingTelegramAdd()
+    {
+        if (_pendingTelegramAdd is not { } job) return;
+        _pendingTelegramAdd = null;
+        Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
+        {
+            _viewModel.SelectTab(1);
+            _viewModel.SelectLibrarySource(1); // Telegram
+            await _viewModel.AddTelegramFilesFromAddonAsync(job.Chat, job.Ids, job.AsOne);
+        });
+    }
+
     /// <summary>The user's Telegram account service; null on platforms without Telegram support.</summary>
     public static Func<ITelegramAccountService?>? PlatformTelegramAccountServiceFactory { get; set; }
 

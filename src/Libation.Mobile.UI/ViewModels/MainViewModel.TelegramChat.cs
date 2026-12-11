@@ -304,4 +304,32 @@ public sealed partial class MainViewModel
         }
         finally { _chatLoading = false; OnPropertyChanged(nameof(IsTelegramChannelLoading)); OnPropertyChanged(nameof(CanAddTelegramFiles)); }
     }
+
+    /// <summary>Adds files chosen in the Telegram X add-on (by chat and message id) to the Telegram library.</summary>
+    public async Task AddTelegramFilesFromAddonAsync(long chatId, IReadOnlyList<long> messageIds, bool asOneBook)
+    {
+        if (_telegramCatalogue is null)
+        {
+            TelegramScanStatus = "Sign in to Telegram in Account first, then pick the files again.";
+            RaiseTelegramScanState();
+            return;
+        }
+        TelegramScanStatus = "Adding the files you picked in Telegram X…";
+        RaiseTelegramScanState();
+        try
+        {
+            var added = await Task.Run(() => _telegramCatalogue.AddFilesFromChatAsync(chatId, messageIds, asOneBook));
+            try { await CreateReconciler().RunAsync(CancellationToken.None, [AudiobookSource.Telegram]); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { }
+            await ReloadAsync();
+            TelegramScanStatus = added == 0
+                ? "No audio files were found in that selection."
+                : added == 1 ? "Added 1 audiobook to your Telegram library." : $"Added {added} audiobooks to your Telegram library.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            TelegramScanStatus = TelegramErrorMessages.DescribeUpload(ex);
+        }
+        RaiseTelegramScanState();
+    }
 }
