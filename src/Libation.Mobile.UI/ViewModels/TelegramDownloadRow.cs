@@ -16,9 +16,14 @@ public sealed class TelegramDownloadRow(long messageId, TelegramMediaItem file, 
     public TelegramMediaItem File { get; } = file;
     public string Name { get; } = name;
     /// <summary>What the list shows: the message's own title when it has one; the file keeps its real name.</summary>
-    public string DisplayName { get; } = string.IsNullOrWhiteSpace(title) ? name
-        : (title.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? name) is { Length: > 90 } long ? long[..90] + "…"
-        : (title.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? name);
+    public string DisplayName { get; } = TitleOrName(title, name);
+
+    private static string TitleOrName(string title, string name)
+    {
+        var first = (title ?? string.Empty).Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0);
+        if (string.IsNullOrEmpty(first)) return name;
+        return first.Length > 90 ? first[..90] + "…" : first;
+    }
     public int NotificationId { get; } = notificationId;
     public CancellationTokenSource? Cts { get; set; }
     public string? SavedUri { get => _savedUri.Length == 0 ? null : _savedUri; set => _savedUri = value ?? string.Empty; }
