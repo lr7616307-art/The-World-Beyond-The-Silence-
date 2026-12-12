@@ -2139,13 +2139,12 @@ public partial class MainView : UserControl
     private void TgReplyClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.StartTgReply();
     private void TgReplyCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ClearTgReply();
     private void TgForwardClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.StartTgForward();
-    private void TgFocusComposeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => this.FindControl<TextBox>("TgComposeBox")?.Focus();
     private async void TgDownloadPauseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     { await Task.Yield(); if (sender is Button { DataContext: TelegramDownloadRow r }) _viewModel.PauseTelegramDownload(r); }
     private async void TgDownloadResumeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     { await Task.Yield(); if (sender is Button { DataContext: TelegramDownloadRow r }) _viewModel.ResumeTelegramDownload(r); }
     private async void TgDownloadRemoveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    { await Task.Yield(); if (sender is Button { DataContext: TelegramDownloadRow r }) _viewModel.RemoveTelegramDownload(r); }
+    { await Task.Yield(); if (sender is Button { DataContext: TelegramDownloadRow r }) _viewModel.AskRemoveTelegramDownload(r); }
 
     /// <summary>Copies a finished chat download into the folder chosen for audiobooks, inside a "Telegram" sub-folder.</summary>
     private async Task<string?> SaveTelegramFileToSelectedFolderAsync(string tempPath, string fileName, string mime)
@@ -2185,10 +2184,19 @@ public partial class MainView : UserControl
     private void TgDeleteClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.AskTgDelete();
     private void TgDeleteCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CancelTgDelete();
     private async void TgDeleteConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConfirmTgDeleteAsync();
-    private async void TgFileDownloadClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void TgDownloadSelectedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.DownloadSelectedTelegramFiles();
+    private void TgDlRemoveCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CancelRemoveTelegramDownload();
+    private void TgDlRemoveConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ConfirmRemoveTelegramDownload();
+    private void TgComposeExpandClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_viewModel.IsTgSelecting) return;
-        if (sender is Button { DataContext: TelegramMessageRow row }) await _viewModel.DownloadTelegramFileAsync(row);
+        _viewModel.IsTgComposeExpanded = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => this.FindControl<TextBox>("TgComposeFullBox")?.Focus());
+    }
+    private void TgComposeCollapseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.IsTgComposeExpanded = false;
+    private async void TgComposeExpandedSendClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _viewModel.IsTgComposeExpanded = false;
+        await _viewModel.SendTelegramTextAsync();
     }
     private async void TgAttachClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

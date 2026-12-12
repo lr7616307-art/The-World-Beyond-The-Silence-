@@ -103,6 +103,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         MainView.PlatformDownloadNotificationAction = AndroidFileTransfers.Notify;
         MainView.PlatformSaveToDownloadsFunc = AndroidFileTransfers.SaveToDownloads;
         MainView.PlatformCancelNotificationAction = AndroidFileTransfers.Cancel;
+        AndroidFileTransfers.ActionReceived = (id, op) => MainView.PlatformDownloadActionReceived?.Invoke(id, op);
         MainView.PlatformAudibleLibraryAddPageFactory =
             () => new AndroidAudibleLibraryAddPage(this, () => signInViewModel.Marketplace);
         MainView.PlatformAudiobookDetailsProviderFactory =

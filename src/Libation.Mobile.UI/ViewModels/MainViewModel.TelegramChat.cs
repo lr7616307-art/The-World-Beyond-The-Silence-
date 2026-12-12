@@ -39,6 +39,38 @@ public sealed partial class MainViewModel
     public bool IsTgSelecting => TgSelectedCount > 0;
     public string TgSelectionLabel => TgSelectedCount.ToString();
     public bool CanTgReply => TgSelectedCount == 1;
+    /// <summary>Downloadable files (video, audio, documents …) among the selected messages; text and photos are not offered.</summary>
+    public bool CanTgDownloadSelected => IsTgSelecting && TelegramChannelFiles.Any(r => r.IsSelected && r.CanDownloadFile);
+
+    public void DownloadSelectedTelegramFiles()
+    {
+        foreach (var row in TelegramChannelFiles.Where(r => r.IsSelected && r.CanDownloadFile).OrderBy(r => r.MessageId).ToList())
+            _ = DownloadTelegramFileAsync(row);
+        ClearTgSelection();
+    }
+
+    // ---- writing in a full page ----
+    private bool _tgComposeExpanded;
+    public bool IsTgComposeExpanded { get => _tgComposeExpanded; set { if (_tgComposeExpanded == value) return; _tgComposeExpanded = value; OnPropertyChanged(); } }
+
+    // ---- confirm removing a finished download ----
+    private TelegramDownloadRow? _tgDlRemoveTarget;
+    public bool IsTgDownloadRemoveConfirmVisible => _tgDlRemoveTarget is not null;
+    public string TgDownloadRemoveText => _tgDlRemoveTarget is null ? string.Empty : $"Remove \u201c{_tgDlRemoveTarget.DisplayName}\u201d from this list? The saved file stays on your phone.";
+    public void AskRemoveTelegramDownload(TelegramDownloadRow row)
+    {
+        if (row.IsDone) { _tgDlRemoveTarget = row; OnPropertyChanged(nameof(IsTgDownloadRemoveConfirmVisible)); OnPropertyChanged(nameof(TgDownloadRemoveText)); }
+        else RemoveTelegramDownload(row);
+    }
+    public void CancelRemoveTelegramDownload() { _tgDlRemoveTarget = null; OnPropertyChanged(nameof(IsTgDownloadRemoveConfirmVisible)); }
+    public void ConfirmRemoveTelegramDownload()
+    {
+        var row = _tgDlRemoveTarget;
+        _tgDlRemoveTarget = null;
+        OnPropertyChanged(nameof(IsTgDownloadRemoveConfirmVisible));
+        if (row is not null) RemoveTelegramDownload(row);
+    }
+
     public bool CanTgDelete => IsTgSelecting && TelegramChannelFiles.Where(r => r.IsSelected).All(r => r.Outgoing && r.MessageId > 0);
     public bool CanAddTelegramFiles => !_chatLoading && TelegramChannelFiles.Any(r => r.IsSelected && r.IsImportable);
     public bool CanTgImportAsOne => TelegramChannelFiles.Count(r => r.IsSelected && r.IsImportable) > 1;
@@ -57,7 +89,7 @@ public sealed partial class MainViewModel
         foreach (var r in TelegramChannelFiles) r.SelectMode = on;
         OnPropertyChanged(nameof(TgSelectedCount)); OnPropertyChanged(nameof(IsTgSelecting)); OnPropertyChanged(nameof(TgSelectionLabel));
         OnPropertyChanged(nameof(CanTgReply)); OnPropertyChanged(nameof(CanTgDelete)); OnPropertyChanged(nameof(CanAddTelegramFiles));
-        OnPropertyChanged(nameof(CanTgImportAsOne)); OnPropertyChanged(nameof(ShowTgChatHeader)); OnPropertyChanged(nameof(ShowTgSelectionHeader));
+        OnPropertyChanged(nameof(CanTgImportAsOne)); OnPropertyChanged(nameof(CanTgDownloadSelected)); OnPropertyChanged(nameof(ShowTgChatHeader)); OnPropertyChanged(nameof(ShowTgSelectionHeader));
     }
 
     public void ToggleTgSelect(TelegramMessageRow row)
@@ -390,8 +422,14 @@ public sealed partial class MainViewModel
             return Task.CompletedTask;
         }
         var name = string.IsNullOrWhiteSpace(file.FileName) ? $"telegram-{row.MessageId}" : System.IO.Path.GetFileName(file.FileName);
-        var item = new TelegramDownloadRow(row.MessageId, file, name, ++_uploadNotificationCounter);
+        var item = new TelegramDownloadRow(row.MessageId, file, name, ++_uploadNotificationCounter, row.HasText ? row.Text : string.Empty);
         TelegramDownloads.Add(item);
+        Views.MainView.PlatformDownloadActionReceived = (id, op) => OnUi(() =>
+        {
+            var target = TelegramDownloads.FirstOrDefault(d => d.NotificationId == id);
+            if (target is null) return;
+            if (op == "pause") PauseTelegramDownload(target); else if (op == "resume") ResumeTelegramDownload(target);
+        });
         OnPropertyChanged(nameof(HasTelegramDownloads));
         StartTelegramDownload(item);
         return Task.CompletedTask;
@@ -422,7 +460,7 @@ public sealed partial class MainViewModel
     private void TelegramDownloadNotify(TelegramDownloadRow row, string text, bool ongoing)
     {
         var notify = Views.MainView.PlatformDownloadNotificationAction ?? ((i, t, x, o, _, _) => Views.MainView.PlatformUploadNotificationAction?.Invoke(i, t, x, o));
-        notify(row.NotificationId, row.Name, text, ongoing, ongoing ? null : row.SavedUri, string.IsNullOrWhiteSpace(row.File.MimeType) ? "*/*" : row.File.MimeType);
+        notify(row.NotificationId, row.DisplayName, text, ongoing, ongoing ? null : row.SavedUri, string.IsNullOrWhiteSpace(row.File.MimeType) ? "*/*" : row.File.MimeType);
     }
 
     private void StartTelegramDownload(TelegramDownloadRow row)

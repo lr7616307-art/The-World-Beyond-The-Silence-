@@ -433,22 +433,17 @@
             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
               <TextBlock Grid.Column="0" Text="LIBRARY" FontSize="26" FontWeight="Bold" LetterSpacing="2" VerticalAlignment="Center"/>
               <Button Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center" IsVisible="{Binding IsAudibleSourceSelected}"
+                      ToolTip.Tip="Sync" Click="SyncLibraryClicked" IsEnabled="{Binding CanSyncActiveSource}">
+                <Path Width="20" Height="20" Stretch="Uniform"
+                      Data="M 3,12 A 9,9 0,0,1 18.5,5.5 M 19,2 L 19,6.5 L 14.5,6.5 M 21,12 A 9,9 0,0,1 5.5,18.5 M 5,22 L 5,17.5 L 9.5,17.5"
+                      Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Button>
+              <Button Grid.Column="2" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                       ToolTip.Tip="Search this tab" Click="ToggleLibrarySearchClicked">
                 <Path Width="20" Height="20" Stretch="Uniform" Data="M 18,10 A 8,8 0,1,1 2,10 A 8,8 0,1,1 18,10 M 15.7,15.7 L 22,22"
                       Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round"/>
-              </Button>
-              <Button Grid.Column="2" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
-                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                      ToolTip.Tip="Sync" Click="SyncLibraryClicked" IsEnabled="{Binding CanSyncActiveSource}">
-                <Grid Width="20" Height="20">
-                <Path IsVisible="{Binding IsAudibleSourceSelected}" Width="20" Height="20" Stretch="Uniform"
-                      Data="M 3,12 A 9,9 0,0,1 18.5,5.5 M 19,2 L 19,6.5 L 14.5,6.5 M 21,12 A 9,9 0,0,1 5.5,18.5 M 5,22 L 5,17.5 L 9.5,17.5"
-                      Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
-                <Path Width="20" Height="20" Stretch="Uniform" IsVisible="{Binding !IsAudibleSourceSelected}"
-                      Data="M 18,10 A 8,8 0,1,1 2,10 A 8,8 0,1,1 18,10 M 15.7,15.7 L 22,22"
-                      Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round"/>
-                </Grid>
               </Button>
             </Grid>
             <Grid ColumnDefinitions="*,*,*" Margin="0,-2,0,0">
@@ -1082,7 +1077,7 @@
                       <Border CornerRadius="14" Padding="14" Margin="0,4" Background="#1E1830" BorderBrush="#3D3157" BorderThickness="1">
                         <StackPanel Spacing="8">
                           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                            <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock Grid.Column="0" Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
                             <Border Grid.Column="1" CornerRadius="10" Padding="8,2" Background="#33285A" VerticalAlignment="Top">
                               <TextBlock Text="{Binding StatusLabel}" FontSize="11" Foreground="#D8C7FF"/>
                             </Border>
@@ -1587,6 +1582,7 @@
                 <MenuFlyout Placement="BottomEdgeAlignedRight">
                   <MenuItem Header="Add as one audiobook" IsVisible="{Binding CanTgImportAsOne}" IsEnabled="{Binding CanAddTelegramFiles}" Click="TelegramAddAsOneClicked"/>
                   <MenuItem Header="Add separately" IsVisible="{Binding CanAddTelegramFiles}" Click="TelegramAddEachClicked"/>
+                  <MenuItem Header="Download" IsVisible="{Binding CanTgDownloadSelected}" Click="TgDownloadSelectedClicked"/>
                   <MenuItem Header="Select all" Click="TelegramSelectAllClicked"/>
                 </MenuFlyout>
               </Button.Flyout>
@@ -1734,7 +1730,7 @@
                                 </Border>
                                 <Button IsVisible="{Binding IsVideo}" Padding="0" Background="#1F2A33" BorderThickness="0" CornerRadius="{Binding VideoCorners}" ClipToBounds="True"
                                         Width="{Binding VideoWidth}" Height="{Binding VideoHeight}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
-                                        IsEnabled="{Binding CanDownloadFile}" Click="TgFileDownloadClicked">
+                                        IsHitTestVisible="False">
                                   <Grid>
                                     <ctl:AsyncCoverImage CoverPath="{Binding PreviewPath}" DecodeWidth="520" Stretch="UniformToFill" IsVisible="{Binding HasPreview}"/>
                                     <Border Width="54" Height="54" CornerRadius="27" Background="#99000000" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -1750,7 +1746,7 @@
                                 </Button>
                                 <Grid ColumnDefinitions="48,*" ColumnSpacing="10" IsVisible="{Binding HasFileCard}" MinWidth="220">
                                   <Button Width="48" Height="48" Padding="0" CornerRadius="24" ClipToBounds="True" Background="#4C7DA8"
-                                          IsEnabled="{Binding CanDownloadFile}" Click="TgFileDownloadClicked"
+                                          IsHitTestVisible="False"
                                           HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
                                     <Grid>
                                       <ctl:AsyncCoverImage CoverPath="{Binding PreviewPath}" Stretch="UniformToFill" IsVisible="{Binding HasPreview}"/>
@@ -1800,14 +1796,14 @@
                   <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/></Style>
                   <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement"><Setter Property="Background" Value="Transparent"/></Style>
                 </Border.Styles>
-                <Grid ColumnDefinitions="Auto,*,Auto">
-                  <Button Grid.Column="0" Width="44" Height="44" Padding="0" CornerRadius="22" Background="Transparent" BorderThickness="0"
-                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center" VerticalAlignment="Bottom" Click="TgFocusComposeClicked">
-                    <TextBlock Text="☺" FontSize="24" Foreground="#8A9AA6" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Button>
-                  <TextBox x:Name="TgComposeBox" Grid.Column="1" PlaceholderText="Message" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="132"
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                  <TextBox x:Name="TgComposeBox" Grid.Column="0" Margin="14,0,0,0" PlaceholderText="Message" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="132"
                            Background="Transparent" Foreground="#000000" BorderThickness="0" VerticalAlignment="Center" MinHeight="44"
                            Text="{Binding TelegramCompose, UpdateSourceTrigger=PropertyChanged}"/>
+                  <Button Grid.Column="1" Width="36" Height="44" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Bottom"
+                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="TgComposeExpandClicked" ToolTip.Tip="Write in full page">
+                    <Path Width="16" Height="16" Stretch="Uniform" Data="M 14,3 H 21 V 10 M 21,3 L 13,11 M 10,21 H 3 V 14 M 3,21 L 11,13" Stroke="#8A9AA6" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                  </Button>
                   <Button Grid.Column="2" Width="44" Height="44" Padding="0" CornerRadius="22" Background="Transparent" BorderThickness="0" VerticalAlignment="Bottom"
                           HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="TgAttachClicked" ToolTip.Tip="Send a file">
                     <Path Width="22" Height="22" Stretch="Uniform" Data="M 16,7 L 8,15 C 6.5,16.5 8.5,18.5 10,17 L 19,8 C 21.5,5.5 17.5,1.5 15,4 L 6,13 C 2.5,16.5 8,22 11.5,18.5 L 18,12" Stroke="#8A9AA6" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
@@ -1821,6 +1817,33 @@
               </Button>
             </Grid>
           </StackPanel>
+          <Grid Grid.RowSpan="2" Background="#FFFFFF" IsVisible="{Binding IsTgComposeExpanded}" RowDefinitions="Auto,*">
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Background="#F1F4F7">
+              <Button Grid.Column="0" Width="48" Height="48" Padding="0" Background="Transparent" BorderThickness="0" Click="TgComposeCollapseClicked"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                <Path Width="16" Height="16" Stretch="Uniform" Data="M 21,3 L 14,10 M 14,4 V 10 H 20 M 3,21 L 10,14 M 4,14 H 10 V 20" Stroke="#4C7DA8" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Button>
+              <TextBlock Grid.Column="1" Text="{Binding TelegramChannelTitle}" FontSize="16" FontWeight="SemiBold" Foreground="#000000" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              <Button Grid.Column="2" Width="48" Height="48" Padding="0" CornerRadius="24" Background="#4C7DA8" Margin="4" IsVisible="{Binding CanSendTelegramText}" Click="TgComposeExpandedSendClicked"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M 3,3 L 21,12 L 3,21 L 6,12 Z" Fill="White"/>
+              </Button>
+            </Grid>
+            <TextBox Grid.Row="1" x:Name="TgComposeFullBox" PlaceholderText="Message" AcceptsReturn="True" TextWrapping="Wrap" Margin="12"
+                     Background="Transparent" Foreground="#000000" BorderThickness="0" VerticalContentAlignment="Top"
+                     Text="{Binding TelegramCompose, UpdateSourceTrigger=PropertyChanged}"/>
+          </Grid>
+          <Border Grid.RowSpan="2" Background="#99000000" IsVisible="{Binding IsTgDownloadRemoveConfirmVisible}" ZIndex="20">
+            <Border Background="White" CornerRadius="14" Padding="20,18" Margin="32" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <StackPanel Spacing="14" MinWidth="240">
+                <TextBlock Text="{Binding TgDownloadRemoveText}" FontSize="15" Foreground="#000000" TextWrapping="Wrap"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                  <Button Grid.Column="0" Content="Cancel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#EEF1F4" Foreground="#4C7DA8" Click="TgDlRemoveCancelClicked"/>
+                  <Button Grid.Column="1" Content="Remove" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#E5484D" Foreground="White" Click="TgDlRemoveConfirmClicked"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </Border>
           <Border Grid.RowSpan="2" Background="#99000000" IsVisible="{Binding IsTgDeleteConfirmVisible}">
             <Border Background="White" CornerRadius="14" Padding="20,18" Margin="32" HorizontalAlignment="Center" VerticalAlignment="Center">
               <StackPanel Spacing="14" MinWidth="240">

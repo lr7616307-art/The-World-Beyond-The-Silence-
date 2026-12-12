@@ -676,8 +676,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             {
                 var coverPath = Path.Combine(temp, "cover.jpg");
                 await CopyOutAsync(request.CoverPath, coverPath, cancellationToken);
-                await SendAndWaitAsync(client, chat, Td.Obj("inputMessagePhoto", ("photo", Td.Obj("inputFileLocal", ("path", coverPath))),
-                    ("caption", formatted)), null, cancellationToken);
+                await SendFileAsync(client, chat, "photo", coverPath, formatted, false, null, cancellationToken);
             }
             else
             {
@@ -697,16 +696,56 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
                 var label = total == 1 ? "Uploading" : $"Uploading {i + 1} of {total}";
                 status.Report(label + "…");
                 await CopyOutAsync(path, local, cancellationToken);
-                var content = request.PlainFile
-                    ? Td.Obj("inputMessageDocument", ("document", Td.Obj("inputFileLocal", ("path", local))), ("disable_content_type_detection", true))
-                    : Td.Obj("inputMessageDocument", ("document", Td.Obj("inputFileLocal", ("path", local))));
-                await SendAndWaitAsync(client, chat, content,
+                await SendFileAsync(client, chat, "document", local, null, request.PlainFile,
                     new ImmediateProgress(sent => status.Report(sent > 0 ? $"{label}: {sent / (1024 * 1024)} MB sent" : label)), cancellationToken);
                 try { File.Delete(local); } catch (IOException) { }
             }
             status.Report("Sent to Telegram.");
         }
         finally { try { Directory.Delete(temp, true); } catch (Exception) { } }
+    }
+
+
+    /// <summary>
+    /// Newer TDLib versions wrap the file ("document":{"@type":"inputDocument","file":…}); older ones take the file directly.
+    /// Try the shape the library accepts, remembering which one worked.
+    /// </summary>
+    private static int _fileShape;
+
+    private static Dictionary<string, object?> FileContent(string kind, string path, int shape, Dictionary<string, object?>? caption, bool plain)
+    {
+        var local = Td.Obj("inputFileLocal", ("path", path));
+        object? inner = shape switch
+        {
+            0 => local,
+            1 => Td.Obj(kind == "photo" ? "inputPhoto" : "inputDocument", ("file", local)),
+            _ => Td.Obj(kind == "photo" ? "inputPhoto" : "inputDocument", ("photo", local), ("document", local), ("file", local))
+        };
+        var content = Td.Obj(kind == "photo" ? "inputMessagePhoto" : "inputMessageDocument", (kind == "photo" ? "photo" : "document", inner));
+        if (caption is not null) content["caption"] = caption;
+        if (kind != "photo" && plain && shape == 0) content["disable_content_type_detection"] = true;
+        return content;
+    }
+
+    private async Task SendFileAsync(TdClient client, ChatEntry chat, string kind, string path, Dictionary<string, object?>? caption, bool plain, IProgress<long>? progress, CancellationToken token)
+    {
+        Exception? last = null;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var shape = (_fileShape + attempt) % 3;
+            try
+            {
+                await SendAndWaitAsync(client, chat, FileContent(kind, path, shape, caption, plain), progress, token);
+                _fileShape = shape;
+                return;
+            }
+            catch (Exception ex) when (ex.Message.Contains("InputFile", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("not specified", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("Can't parse", StringComparison.OrdinalIgnoreCase))
+            {
+                DiagnosticLog.Write($"Telegram file shape {shape} rejected: {ex.Message}");
+                last = ex;
+            }
+        }
+        throw last ?? new TelegramDownloadException("Telegram did not accept the file.");
     }
 
     private static async Task CopyOutAsync(string source, string target, CancellationToken token)

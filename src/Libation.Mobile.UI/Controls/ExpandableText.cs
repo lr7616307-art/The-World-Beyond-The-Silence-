@@ -17,14 +17,14 @@ public sealed class ExpandableText : UserControl
     {
         Background = Brushes.Transparent,
         BorderThickness = new Thickness(0),
-        Padding = new Thickness(8, 0),
-        HorizontalAlignment = HorizontalAlignment.Center,
-        HorizontalContentAlignment = HorizontalAlignment.Center,
+        Padding = new Thickness(2, 0),
+        HorizontalAlignment = HorizontalAlignment.Left,
+        HorizontalContentAlignment = HorizontalAlignment.Left,
         VerticalContentAlignment = VerticalAlignment.Center,
-        MinHeight = 44,
-        MinWidth = 64,
+        MinHeight = 28,
+        MinWidth = 28,
         Foreground = new SolidColorBrush(Color.Parse("#B9A5E8")),
-        FontSize = 22
+        FontSize = 20
     };
     private bool _expanded;
 

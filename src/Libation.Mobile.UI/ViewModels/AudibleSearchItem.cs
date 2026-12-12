@@ -47,8 +47,8 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
 
     public string AddLabel => _isAdded ? "Added" : _isAdding ? "Opening…" : "Add";
     /// <summary>Owned beats everything; then Audible's own word on membership; unknown stays unknown instead of "Buy".</summary>
-    public string AvailabilityNote => _isAdded ? "Owned"
-        : Result.InMembership switch { true => "Included in membership", false => "Buy", _ => string.Empty };
+    public string AvailabilityNote => _isAdded ? "In library"
+        : Result.InMembership switch { true => "Available", false => "Unavailable", _ => string.Empty };
     public bool HasAvailabilityNote => AvailabilityNote.Length > 0;
     public bool IsPodcast => Result.IsPodcast;
     /// <summary>"Series: X, Podcast, Language: English" — the pieces that exist, kept together.</summary>

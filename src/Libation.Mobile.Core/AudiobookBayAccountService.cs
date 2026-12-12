@@ -571,21 +571,39 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
     {
         var results = new List<AudiobookBayBook>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (Match link in Regex.Matches(html, @"<a\b(?<attrs>[^>]*)>(?<body>[\s\S]*?)</a\s*>", RegexOptions.IgnoreCase))
+        var allLinks = new List<(int Index, string Uri)>();
+        var matches = Regex.Matches(html, @"<a\b(?<attrs>[^>]*)>(?<body>[\s\S]*?)</a\s*>", RegexOptions.IgnoreCase);
+        foreach (Match m in matches)
+        {
+            var h = ReadAttribute(m.Groups["attrs"].Value, "href");
+            if (string.IsNullOrWhiteSpace(h) || !h.Contains("/abss/", StringComparison.OrdinalIgnoreCase)) continue;
+            if (Uri.TryCreate(SiteRoot, WebUtility.HtmlDecode(h), out var u) && string.Equals(u.Host, SiteRoot.Host, StringComparison.OrdinalIgnoreCase))
+                allLinks.Add((m.Index, u.AbsoluteUri));
+        }
+        foreach (Match link in matches)
         {
             var href = ReadAttribute(link.Groups["attrs"].Value, "href");
             if (string.IsNullOrWhiteSpace(href) || !href.Contains("/abss/", StringComparison.OrdinalIgnoreCase)) continue;
             if (!Uri.TryCreate(SiteRoot, WebUtility.HtmlDecode(href), out var detailsUri)
                 || !string.Equals(detailsUri.Host, SiteRoot.Host, StringComparison.OrdinalIgnoreCase)) continue;
-            if (!seen.Add(detailsUri.AbsoluteUri)) continue;
             var title = HtmlToText(link.Groups["body"].Value);
+            // A cover-only link to the same page has no text; the titled link is the card.
             if (string.IsNullOrWhiteSpace(title) || title.Equals("Audiobook Details", StringComparison.OrdinalIgnoreCase)) continue;
-            var cardHtml = ExtractPostCard(html, link.Index);
+            if (!seen.Add(detailsUri.AbsoluteUri)) continue;
+            var firstIndex = allLinks.Where(l => l.Uri == detailsUri.AbsoluteUri).Select(l => l.Index).DefaultIfEmpty(link.Index).Min();
+            var nextIndex = allLinks.Where(l => l.Index > link.Index && l.Uri != detailsUri.AbsoluteUri).Select(l => l.Index).DefaultIfEmpty(-1).Min();
+            var prevIndex = allLinks.Where(l => l.Index < firstIndex && l.Uri != detailsUri.AbsoluteUri).Select(l => l.Index).DefaultIfEmpty(0).Max();
+            string cardHtml;
+            if (Regex.IsMatch(html, @"<(?:div|article)\b[^>]*\bclass\s*=\s*['""][^'""]*\bpost\b", RegexOptions.IgnoreCase))
+                cardHtml = ExtractPostCard(html, link.Index);
+            else
+                cardHtml = html[Math.Min(firstIndex, link.Index)..(nextIndex > link.Index ? nextIndex : Math.Min(html.Length, link.Index + 4000))];
             var text = HtmlToText(cardHtml);
             var author = string.Empty;
             var split = title.LastIndexOf(" - ", StringComparison.Ordinal);
             if (split > 0 && split < title.Length - 3) { author = title[(split + 3)..].Trim(); title = title[..split].Trim(); }
             var cover = ExtractCover(cardHtml);
+            if (cover.Length == 0 && firstIndex > prevIndex) cover = ExtractCover(html[prevIndex..firstIndex]);
             var size = ParseFileSize(ExtractLabel(text, @"File\s+Size"));
             var format = ExtractKnownFormats(ExtractLabel(text, @"Format"));
             var bitrate = ExtractLabel(text, @"Bitrate");

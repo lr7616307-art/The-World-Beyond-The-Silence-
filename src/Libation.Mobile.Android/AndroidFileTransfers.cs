@@ -9,6 +9,39 @@ namespace Libation.Mobile.Android;
 internal static class AndroidFileTransfers
 {
     private const string ChannelId = "vorath_downloads";
+    private const string ActionName = "org.libationmobile.lab.TELEGRAM_DOWNLOAD_ACTION";
+    private static bool _receiverRegistered;
+
+    /// <summary>(notification id, "pause" | "resume") raised when a notification button is tapped.</summary>
+    public static Action<int, string>? ActionReceived { get; set; }
+
+    internal sealed class ActionReceiver : BroadcastReceiver
+    {
+        public override void OnReceive(Context? context, Intent? intent)
+        {
+            if (intent is null) return;
+            var op = intent.GetStringExtra("op");
+            var id = intent.GetIntExtra("id", -1);
+            if (op is not null && id >= 0) ActionReceived?.Invoke(id, op);
+        }
+    }
+
+    private static void EnsureReceiver(Context context)
+    {
+        if (_receiverRegistered) return;
+        _receiverRegistered = true;
+        try { context.RegisterReceiver(new ActionReceiver(), new IntentFilter(ActionName)); }
+        catch (Exception) { _receiverRegistered = false; }
+    }
+
+    private static Notification.Action ActionButton(Context context, int id, string op, string label)
+    {
+        var intent = new Intent(ActionName).SetPackage(context.PackageName);
+        intent.PutExtra("id", id);
+        intent.PutExtra("op", op);
+        var pending = PendingIntent.GetBroadcast(context, id * 4 + (op == "pause" ? 1 : 2), intent, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)!;
+        return new Notification.Action.Builder(null, label, pending).Build();
+    }
 
     /// <summary>Copies the file to Downloads/Telegram (shown in the Files app and "recent downloads"); returns its uri.</summary>
     public static string? SaveToDownloads(string tempPath, string fileName, string mimeType)
@@ -83,6 +116,8 @@ internal static class AndroidFileTransfers
                 else builder.SetProgress(0, 0, true);
             }
             if (open is not null) builder.SetContentIntent(open);
+            if (ongoing && text.StartsWith("Downloading", StringComparison.Ordinal)) { EnsureReceiver(context); builder.AddAction(ActionButton(context, id, "pause", "Pause")); }
+            else if (!ongoing && text == "Paused") { EnsureReceiver(context); builder.AddAction(ActionButton(context, id, "resume", "Resume")); }
             manager.Notify(id, builder.Build());
         }
         catch (Exception) { }

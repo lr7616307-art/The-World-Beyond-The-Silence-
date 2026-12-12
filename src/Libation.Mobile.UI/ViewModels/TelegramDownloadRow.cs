@@ -7,7 +7,7 @@ namespace Libation.Mobile.UI.ViewModels;
 public enum TelegramDownloadState { Queued, Downloading, Paused, Saving, Done, Failed }
 
 /// <summary>One file downloaded straight from a Telegram chat (never added to the audiobook library).</summary>
-public sealed class TelegramDownloadRow(long messageId, TelegramMediaItem file, string name, int notificationId) : INotifyPropertyChanged
+public sealed class TelegramDownloadRow(long messageId, TelegramMediaItem file, string name, int notificationId, string title = "") : INotifyPropertyChanged
 {
     private TelegramDownloadState _state = TelegramDownloadState.Queued;
     private long _done;
@@ -15,6 +15,10 @@ public sealed class TelegramDownloadRow(long messageId, TelegramMediaItem file, 
     public long MessageId { get; } = messageId;
     public TelegramMediaItem File { get; } = file;
     public string Name { get; } = name;
+    /// <summary>What the list shows: the message's own title when it has one; the file keeps its real name.</summary>
+    public string DisplayName { get; } = string.IsNullOrWhiteSpace(title) ? name
+        : (title.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? name) is { Length: > 90 } long ? long[..90] + "…"
+        : (title.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? name);
     public int NotificationId { get; } = notificationId;
     public CancellationTokenSource? Cts { get; set; }
     public string? SavedUri { get => _savedUri.Length == 0 ? null : _savedUri; set => _savedUri = value ?? string.Empty; }
