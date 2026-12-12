@@ -1290,6 +1290,7 @@ public sealed class MainViewModelTests
 
         var restarted = new MainViewModel(new JsonLibraryRepository(libraryPath), new JsonDownloadQueue(queuePath),
             torrentLibrary: torrentLibrary, audiobookBayAccountService: catalogue);
+        restarted.RequireAudiobookBayCovers = false;
         await restarted.InitializeAsync();
         await restarted.InitializeAudiobookBayAccountAsync();
         restarted.AudiobookBaySearchText = "Moby";
