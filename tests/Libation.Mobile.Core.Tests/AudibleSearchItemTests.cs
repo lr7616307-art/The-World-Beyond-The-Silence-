@@ -17,7 +17,7 @@ public sealed class AudibleSearchItemTests
         var item = new AudibleSearchItem(result, isAdded: false);
 
         Assert.True(item.CanAdd);
-        Assert.Equal(inMembership switch { true => "Included in membership", false => "Buy", _ => string.Empty }, item.AvailabilityNote);
+        Assert.Equal(inMembership switch { true => "Available", false => "Unavailable", _ => string.Empty }, item.AvailabilityNote);
     }
 
     [Fact]
@@ -29,7 +29,7 @@ public sealed class AudibleSearchItemTests
 
         Assert.False(item.CanAdd);
         Assert.Equal("Added", item.AddLabel);
-        Assert.Equal("Owned", item.AvailabilityNote);
+        Assert.Equal("In library", item.AvailabilityNote);
     }
 
     [Fact]
