@@ -1262,6 +1262,7 @@ public sealed class MainViewModelTests
 
         var vm = new MainViewModel(new JsonLibraryRepository(libraryPath), new JsonDownloadQueue(queuePath),
             torrentLibrary: torrentLibrary, audiobookBayAccountService: catalogue);
+        vm.RequireAudiobookBayCovers = false;
         await vm.InitializeAsync();
         await vm.InitializeAudiobookBayAccountAsync();
         vm.AudiobookBaySearchText = "Moby";
@@ -1345,6 +1346,7 @@ public sealed class MainViewModelTests
             new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")),
             audiobookBayAccountService: catalogue);
 
+        vm.RequireAudiobookBayCovers = false;
         await vm.InitializeAsync();
         await vm.InitializeAudiobookBayAccountAsync();
         vm.AudiobookBaySearchText = "MOBY";

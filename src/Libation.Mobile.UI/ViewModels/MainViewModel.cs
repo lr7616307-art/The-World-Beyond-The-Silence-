@@ -762,6 +762,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>When true (the app default) a search card only appears once its cover is ready.</summary>
+    public bool RequireAudiobookBayCovers { get; set; } = true;
+
     /// <summary>Full details and a validated cover for one listing; null when the cover cannot be had (the card is then skipped).</summary>
     private async Task<AudiobookBayBook?> LoadAudiobookBayCardAsync(AudiobookBayBook listing, CancellationToken cancellationToken)
     {
@@ -773,9 +776,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             try
             {
                 var details = await _audiobookBayCatalogue.GetDetailsAsync(listing, limit.Token);
-                if (string.IsNullOrWhiteSpace(details.CoverPath) || !File.Exists(details.CoverPath))
+                if (RequireAudiobookBayCovers && (string.IsNullOrWhiteSpace(details.CoverPath) || !File.Exists(details.CoverPath)))
                     details = await CacheAudiobookBayCoverAsync(details, limit.Token);
-                if (!string.IsNullOrWhiteSpace(details.CoverPath) && File.Exists(details.CoverPath)) return details;
+                if (!RequireAudiobookBayCovers || (!string.IsNullOrWhiteSpace(details.CoverPath) && File.Exists(details.CoverPath))) return details;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception ex)
