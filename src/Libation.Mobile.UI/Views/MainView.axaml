@@ -441,12 +441,14 @@
               <Button Grid.Column="2" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                       ToolTip.Tip="Sync" Click="SyncLibraryClicked" IsEnabled="{Binding CanSyncActiveSource}">
+                <Grid Width="20" Height="20">
                 <Path IsVisible="{Binding IsAudibleSourceSelected}" Width="20" Height="20" Stretch="Uniform"
                       Data="M 3,12 A 9,9 0,0,1 18.5,5.5 M 19,2 L 19,6.5 L 14.5,6.5 M 21,12 A 9,9 0,0,1 5.5,18.5 M 5,22 L 5,17.5 L 9.5,17.5"
                       Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
                 <Path Width="20" Height="20" Stretch="Uniform" IsVisible="{Binding !IsAudibleSourceSelected}"
                       Data="M 18,10 A 8,8 0,1,1 2,10 A 8,8 0,1,1 18,10 M 15.7,15.7 L 22,22"
                       Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round"/>
+                </Grid>
               </Button>
             </Grid>
             <Grid ColumnDefinitions="*,*,*" Margin="0,-2,0,0">
