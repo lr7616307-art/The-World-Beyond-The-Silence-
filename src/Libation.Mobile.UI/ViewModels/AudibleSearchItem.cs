@@ -26,6 +26,11 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
         Raise(nameof(Description)); Raise(nameof(Narrator)); Raise(nameof(Length)); Raise(nameof(SeriesLabel)); Raise(nameof(HasSeries));
         Raise(nameof(IsAvailable)); Raise(nameof(IsUnavailable)); Raise(nameof(CanAdd)); Raise(nameof(AvailabilityNote)); Raise(nameof(HasAvailabilityNote)); Raise(nameof(DetailLine)); Raise(nameof(HasDetailLine)); Raise(nameof(IsPodcast));
     }
+    public void SetMembership(bool? value)
+    {
+        Result = Result with { InMembership = value };
+        Raise(nameof(IsAvailable)); Raise(nameof(IsUnavailable)); Raise(nameof(AvailabilityNote)); Raise(nameof(HasAvailabilityNote));
+    }
     public string Title => Result.Title;
     public string Author => Result.Author;
     public string Narrator => string.IsNullOrWhiteSpace(Result.Narrator) ? string.Empty : "Narrated by " + Result.Narrator;

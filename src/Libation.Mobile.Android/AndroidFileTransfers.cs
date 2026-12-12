@@ -71,6 +71,20 @@ internal static class AndroidFileTransfers
         catch (Exception) { return null; }
     }
 
+    public static void Open(string uri, string mime)
+    {
+        try
+        {
+            var view = new Intent(Intent.ActionView);
+            view.SetDataAndType(global::Android.Net.Uri.Parse(uri), string.IsNullOrWhiteSpace(mime) ? "*/*" : mime);
+            view.AddFlags(ActivityFlags.GrantReadUriPermission | ActivityFlags.NewTask);
+            var chooser = Intent.CreateChooser(view, "Open with")!;
+            chooser.AddFlags(ActivityFlags.NewTask);
+            Application.Context.StartActivity(chooser);
+        }
+        catch (Exception) { }
+    }
+
     public static void Cancel(int id)
     {
         try { (Application.Context.GetSystemService(Context.NotificationService) as NotificationManager)?.Cancel(id); }

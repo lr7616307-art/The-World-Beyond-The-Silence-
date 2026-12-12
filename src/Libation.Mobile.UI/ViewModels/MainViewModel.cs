@@ -704,19 +704,20 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             AudiobookBaySearchResults.Clear();
             var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var added = 0;
+            const int CardsPerPage = 9;
+            // One card at a time, and a card only appears once its cover is ready. Slow networks just take longer.
             foreach (var result in page.Books)
             {
+                if (added >= CardsPerPage) break;
+                if (cancellationToken.IsCancellationRequested || generation != Volatile.Read(ref _audiobookBayResultsGeneration)) return;
                 if (!existing.Add(result.DetailsUrl)) continue;
-
-                // Render the listing immediately. Covers and full metadata are fetched
-                // after the card is visible, so one slow details page cannot stall a result page.
-                var visible = result with
-                {
-                    IsAdded = FindAudiobookBayEntry(_allBooks, result) is not null
-                };
-                AudiobookBaySearchResults.Add(visible);
+                _audiobookBaySearchStatus = $"Loading audiobook {added + 1} of {CardsPerPage}…";
+                OnPropertyChanged(nameof(AudiobookBaySearchStatus));
+                var ready = await LoadAudiobookBayCardAsync(result, cancellationToken);
+                if (ready is null) continue;
+                if (cancellationToken.IsCancellationRequested || generation != Volatile.Read(ref _audiobookBayResultsGeneration)) return;
+                AudiobookBaySearchResults.Add(ready with { IsAdded = FindAudiobookBayEntry(_allBooks, ready) is not null });
                 added++;
-                _ = EnrichAudiobookBayResultAsync(visible, generation, cancellationToken);
             }
 
             // If a page produces no new cards, stop. This prevents infinite scrolling
@@ -759,6 +760,30 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 AudiobookBayPageLoaded?.Invoke();
             }
         }
+    }
+
+    /// <summary>Full details and a validated cover for one listing; null when the cover cannot be had (the card is then skipped).</summary>
+    private async Task<AudiobookBayBook?> LoadAudiobookBayCardAsync(AudiobookBayBook listing, CancellationToken cancellationToken)
+    {
+        if (_audiobookBayCatalogue is null) return null;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(TimeSpan.FromSeconds(60));
+            try
+            {
+                var details = await _audiobookBayCatalogue.GetDetailsAsync(listing, limit.Token);
+                if (string.IsNullOrWhiteSpace(details.CoverPath) || !File.Exists(details.CoverPath))
+                    details = await CacheAudiobookBayCoverAsync(details, limit.Token);
+                if (!string.IsNullOrWhiteSpace(details.CoverPath) && File.Exists(details.CoverPath)) return details;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception ex)
+            {
+                if (attempt == 1) DiagnosticLog.Write("Audiobook Bay card skipped: " + ex.GetType().Name);
+            }
+        }
+        return null;
     }
 
     /// <summary>

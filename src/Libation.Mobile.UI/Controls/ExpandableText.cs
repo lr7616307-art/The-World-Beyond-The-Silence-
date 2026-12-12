@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -12,27 +13,31 @@ public sealed class ExpandableText : UserControl
     private const int CollapsedLines = 4;
     private const int LongTextLength = 200;
 
-    private readonly TextBlock _text = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 22 };
-    private readonly Button _toggle = new()
-    {
-        Background = Brushes.Transparent,
-        BorderThickness = new Thickness(0),
-        Padding = new Thickness(2, 0),
-        HorizontalAlignment = HorizontalAlignment.Left,
-        HorizontalContentAlignment = HorizontalAlignment.Left,
-        VerticalContentAlignment = VerticalAlignment.Center,
-        MinHeight = 28,
-        MinWidth = 28,
-        Foreground = new SolidColorBrush(Color.Parse("#B9A5E8")),
-        FontSize = 20
-    };
+    private readonly TextBlock _text = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 25, FontSize = 15, Opacity = 0.92 };
     private bool _expanded;
 
     public ExpandableText()
     {
-        _toggle.Click += (_, _) => { _expanded = !_expanded; Refresh(); };
-        Content = new StackPanel { Spacing = 0, Children = { _text, _toggle } };
+        var card = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#1B1530")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#3D3157")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(16, 14),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = _text
+        };
+        // Tap the text to read all of it; tap it again to fold it back.
+        card.Tapped += (_, _) => { if (IsLong()) { _expanded = !_expanded; Refresh(); } };
+        Content = card;
         Refresh();
+    }
+
+    private bool IsLong()
+    {
+        var value = Text ?? string.Empty;
+        return value.Length > LongTextLength || value.Count(c => c == '\n') >= CollapsedLines;
     }
 
     public string? Text { get => GetValue(TextProperty); set => SetValue(TextProperty, value); }
@@ -45,12 +50,9 @@ public sealed class ExpandableText : UserControl
 
     private void Refresh()
     {
-        var value = Text ?? string.Empty;
-        var isLong = value.Length > LongTextLength || value.Count(c => c == '\n') >= CollapsedLines;
-        _text.Text = value;
+        var isLong = IsLong();
+        _text.Text = Text ?? string.Empty;
         _text.MaxLines = isLong && !_expanded ? CollapsedLines : 0;
         _text.TextTrimming = isLong && !_expanded ? TextTrimming.CharacterEllipsis : TextTrimming.None;
-        _toggle.IsVisible = isLong;
-        _toggle.Content = _expanded ? "⌃" : "⌄";
     }
 }

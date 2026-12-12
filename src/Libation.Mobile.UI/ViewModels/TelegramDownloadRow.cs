@@ -24,6 +24,12 @@ public sealed class TelegramDownloadRow(long messageId, TelegramMediaItem file, 
         if (string.IsNullOrEmpty(first)) return name;
         return first.Length > 90 ? first[..90] + "…" : first;
     }
+    private string? _coverPath;
+    public string? CoverPath { get => _coverPath; set { if (_coverPath == value) return; _coverPath = value; Raise(); Raise(nameof(HasCover)); } }
+    public bool HasCover => !string.IsNullOrEmpty(_coverPath);
+    private bool _confirmingRemove;
+    public bool IsConfirmingRemove { get => _confirmingRemove; set { if (_confirmingRemove == value) return; _confirmingRemove = value; Raise(); Raise(nameof(IsNotConfirmingRemove)); } }
+    public bool IsNotConfirmingRemove => !_confirmingRemove;
     public int NotificationId { get; } = notificationId;
     public CancellationTokenSource? Cts { get; set; }
     public string? SavedUri { get => _savedUri.Length == 0 ? null : _savedUri; set => _savedUri = value ?? string.Empty; }

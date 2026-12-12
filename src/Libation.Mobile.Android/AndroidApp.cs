@@ -103,9 +103,12 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         MainView.PlatformDownloadNotificationAction = AndroidFileTransfers.Notify;
         MainView.PlatformSaveToDownloadsFunc = AndroidFileTransfers.SaveToDownloads;
         MainView.PlatformCancelNotificationAction = AndroidFileTransfers.Cancel;
+        MainView.PlatformOpenFileAction = AndroidFileTransfers.Open;
         AndroidFileTransfers.ActionReceived = (id, op) => MainView.PlatformDownloadActionReceived?.Invoke(id, op);
         MainView.PlatformAudibleLibraryAddPageFactory =
             () => new AndroidAudibleLibraryAddPage(this, () => signInViewModel.Marketplace);
+        var membershipChecker = new SavedIdentityAudibleMembershipChecker(snapshots);
+        MainView.PlatformAudibleMembershipChecker = membershipChecker;
         MainView.PlatformAudiobookDetailsProviderFactory =
             () => new SavedIdentityAudibleBookDetailsProvider(snapshots);
         MainView.PlatformTelegramXAddon = new AndroidTelegramXAddon(this);
@@ -159,8 +162,21 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         };
         // Books kept in the user's own folder are content:// references; the uploader reads them through Android.
         Libation.Mobile.Core.AudioPath.ReferenceOpener = path =>
-            global::Android.App.Application.Context.ContentResolver!.OpenInputStream(global::Android.Net.Uri.Parse(path)!)
-                ?? throw new System.IO.IOException("That file could not be opened.");
+        {
+            var resolver = global::Android.App.Application.Context.ContentResolver!;
+            var uri = global::Android.Net.Uri.Parse(path)!;
+            try
+            {
+                return resolver.OpenInputStream(uri) ?? throw new System.IO.IOException("That file could not be opened.");
+            }
+            catch (global::Java.Lang.SecurityException)
+            {
+                // A bare document address carries no permission of its own; re-address it through the folder the user granted.
+                var viaTree = GrantedTreeDocumentUri(resolver, uri);
+                if (viaTree is null) throw new System.IO.IOException("Access to that folder was lost. Choose the download folder again in Settings.");
+                return resolver.OpenInputStream(viaTree) ?? throw new System.IO.IOException("That file could not be opened.");
+            }
+        };
         Libation.Mobile.Core.AudioPath.ReferenceNameResolver = path =>
         {
             try
@@ -176,4 +192,22 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         MainView.PlatformUnprotectedAudioConverterFactory =
             () => new AndroidUnprotectedAudioConverter(this);
     }
+
+    private static global::Android.Net.Uri? GrantedTreeDocumentUri(global::Android.Content.ContentResolver resolver, global::Android.Net.Uri document)
+    {
+        try
+        {
+            var docId = global::Android.Provider.DocumentsContract.GetDocumentId(document);
+            foreach (var grant in resolver.PersistedUriPermissions)
+            {
+                if (!grant.IsReadPermission || grant.Uri is not { } tree) continue;
+                var treeId = global::Android.Provider.DocumentsContract.GetTreeDocumentId(tree);
+                if (docId is not null && treeId is not null && (docId == treeId || docId.StartsWith(treeId + "/", System.StringComparison.Ordinal)))
+                    return global::Android.Provider.DocumentsContract.BuildDocumentUriUsingTree(tree, docId);
+            }
+        }
+        catch (System.Exception) { }
+        return null;
+    }
+
 }

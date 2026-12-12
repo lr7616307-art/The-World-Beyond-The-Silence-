@@ -53,23 +53,14 @@ public sealed partial class MainViewModel
     private bool _tgComposeExpanded;
     public bool IsTgComposeExpanded { get => _tgComposeExpanded; set { if (_tgComposeExpanded == value) return; _tgComposeExpanded = value; OnPropertyChanged(); } }
 
-    // ---- confirm removing a finished download ----
-    private TelegramDownloadRow? _tgDlRemoveTarget;
-    public bool IsTgDownloadRemoveConfirmVisible => _tgDlRemoveTarget is not null;
-    public string TgDownloadRemoveText => _tgDlRemoveTarget is null ? string.Empty : $"Remove \u201c{_tgDlRemoveTarget.DisplayName}\u201d from this list? The saved file stays on your phone.";
+    // ---- confirm removing a finished download (shown inside the row) ----
     public void AskRemoveTelegramDownload(TelegramDownloadRow row)
     {
-        if (row.IsDone) { _tgDlRemoveTarget = row; OnPropertyChanged(nameof(IsTgDownloadRemoveConfirmVisible)); OnPropertyChanged(nameof(TgDownloadRemoveText)); }
+        if (row.IsDone) row.IsConfirmingRemove = true;
         else RemoveTelegramDownload(row);
     }
-    public void CancelRemoveTelegramDownload() { _tgDlRemoveTarget = null; OnPropertyChanged(nameof(IsTgDownloadRemoveConfirmVisible)); }
-    public void ConfirmRemoveTelegramDownload()
-    {
-        var row = _tgDlRemoveTarget;
-        _tgDlRemoveTarget = null;
-        OnPropertyChanged(nameof(IsTgDownloadRemoveConfirmVisible));
-        if (row is not null) RemoveTelegramDownload(row);
-    }
+    public void CancelRemoveTelegramDownload(TelegramDownloadRow row) => row.IsConfirmingRemove = false;
+    public void ConfirmRemoveTelegramDownload(TelegramDownloadRow row) => RemoveTelegramDownload(row);
 
     public bool CanTgDelete => IsTgSelecting && TelegramChannelFiles.Where(r => r.IsSelected).All(r => r.Outgoing && r.MessageId > 0);
     public bool CanAddTelegramFiles => !_chatLoading && TelegramChannelFiles.Any(r => r.IsSelected && r.IsImportable);
@@ -423,6 +414,8 @@ public sealed partial class MainViewModel
         }
         var name = string.IsNullOrWhiteSpace(file.FileName) ? $"telegram-{row.MessageId}" : System.IO.Path.GetFileName(file.FileName);
         var item = new TelegramDownloadRow(row.MessageId, file, name, ++_uploadNotificationCounter, row.HasText ? row.Text : string.Empty);
+        item.CoverPath = row.PreviewPath;
+        row.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TelegramMessageRow.PreviewPath)) OnUi(() => item.CoverPath = row.PreviewPath); };
         TelegramDownloads.Add(item);
         Views.MainView.PlatformDownloadActionReceived = (id, op) => OnUi(() =>
         {
@@ -490,6 +483,7 @@ public sealed partial class MainViewModel
                         speed = $"{(done - lastBytes) / 1024d / 1024d / Math.Max(0.001, (now - lastTick) / 1000d):0.0} MB/s";
                         lastTick = now; lastBytes = done;
                     }
+                    if (row.State != TelegramDownloadState.Downloading) return;
                     var percent = file.SizeBytes > 0 ? (int)Math.Min(99, done * 100 / file.SizeBytes) : 0;
                     OnUi(() =>
                     {

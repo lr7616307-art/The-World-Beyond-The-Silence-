@@ -345,8 +345,11 @@ public sealed partial class MainViewModel
             {
                 if (!known.Add(r.Asin)) continue;
                 addedNew++;
-                var item = new AudibleSearchItem(r, have.Contains(AudiobookIds.ForAudible(r.Asin)));
-                AudibleSearchResults.Add(item); // each card appears as soon as it is parsed…
+                var checker = Views.MainView.PlatformAudibleMembershipChecker;
+                // The public catalogue cannot know this account's membership, so with a signed-in account its guess is not shown.
+                var item = new AudibleSearchItem(checker is null ? r : r with { InMembership = null }, have.Contains(AudiobookIds.ForAudible(r.Asin)));
+                AudibleSearchResults.Add(item);
+                if (checker is not null) _ = CheckMembershipAsync(checker, item, token); // each card appears as soon as it is parsed…
                 _ = LoadAudibleSearchCoverAsync(item, token); // …and its cover loads on its own, not after the whole batch
                 if (string.IsNullOrWhiteSpace(r.Description)) _ = EnrichSearchItemAsync(item, token);
             }
@@ -361,6 +364,25 @@ public sealed partial class MainViewModel
     }
 
     private static readonly SemaphoreSlim AudibleCoverGate = new(4);
+    private static readonly SemaphoreSlim MembershipGate = new(3);
+
+    private async Task CheckMembershipAsync(IAudibleMembershipChecker checker, AudibleSearchItem item, CancellationToken token)
+    {
+        try
+        {
+            await MembershipGate.WaitAsync(token);
+            try
+            {
+                var answer = await checker.CheckAsync(item.Result.Asin, token);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => item.SetMembership(answer));
+            }
+            finally { MembershipGate.Release(); }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            DiagnosticLog.Write("Audible availability check failed: " + ex.GetType().Name);
+        }
+    }
 
     /// <summary>The search answer had no description: ask Audible's catalogue about this exact title (not the user's library).</summary>
     private async Task EnrichSearchItemAsync(AudibleSearchItem item, CancellationToken token)

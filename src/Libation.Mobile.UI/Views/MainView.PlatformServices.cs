@@ -82,6 +82,10 @@ public partial class MainView
     /// <summary>(temp file, display name, mime type) → copies the file into the phone's Downloads folder; returns its content uri.</summary>
     /// <summary>Set by the view model: a notification button (pause/resume) was tapped for this notification id.</summary>
     public static Action<int, string>? PlatformDownloadActionReceived { get; set; }
+    /// <summary>(uri, mime type) → opens a saved file in the phone's own player/viewer chooser.</summary>
+    public static Action<string, string>? PlatformOpenFileAction { get; set; }
+    /// <summary>Checks Audible availability as the signed-in account.</summary>
+    public static IAudibleMembershipChecker? PlatformAudibleMembershipChecker { get; set; }
     public static Action<int>? PlatformCancelNotificationAction { get; set; }
     public static Func<string, string, string, string?>? PlatformSaveToDownloadsFunc { get; set; }
 

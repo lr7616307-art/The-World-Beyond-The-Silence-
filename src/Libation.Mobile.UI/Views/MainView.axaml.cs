@@ -2185,8 +2185,16 @@ public partial class MainView : UserControl
     private void TgDeleteCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CancelTgDelete();
     private async void TgDeleteConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConfirmTgDeleteAsync();
     private void TgDownloadSelectedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.DownloadSelectedTelegramFiles();
-    private void TgDlRemoveCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CancelRemoveTelegramDownload();
-    private void TgDlRemoveConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ConfirmRemoveTelegramDownload();
+    private void TgDlRemoveCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { if (sender is Button { DataContext: TelegramDownloadRow r }) _viewModel.CancelRemoveTelegramDownload(r); }
+    private void TgDlRemoveConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { if (sender is Button { DataContext: TelegramDownloadRow r }) _viewModel.ConfirmRemoveTelegramDownload(r); }
+    private void TgDownloadRowTapped(object? sender, Avalonia.Input.TappedEventArgs e)
+    {
+        if (e.Source is Avalonia.Visual v && Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Button>(v, true) is not null) return;
+        if (sender is Border { DataContext: TelegramDownloadRow { IsDone: true, SavedUri: { } uri } r })
+            PlatformOpenFileAction?.Invoke(uri, string.IsNullOrWhiteSpace(r.File.MimeType) ? "*/*" : r.File.MimeType);
+    }
     private void TgComposeExpandClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _viewModel.IsTgComposeExpanded = true;
