@@ -441,9 +441,12 @@
               <Button Grid.Column="2" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                       ToolTip.Tip="Sync" Click="SyncLibraryClicked" IsEnabled="{Binding CanSyncActiveSource}">
-                <Path Width="20" Height="20" Stretch="Uniform"
+                <Path IsVisible="{Binding IsAudibleSourceSelected}" Width="20" Height="20" Stretch="Uniform"
                       Data="M 3,12 A 9,9 0,0,1 18.5,5.5 M 19,2 L 19,6.5 L 14.5,6.5 M 21,12 A 9,9 0,0,1 5.5,18.5 M 5,22 L 5,17.5 L 9.5,17.5"
                       Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+                <Path Width="20" Height="20" Stretch="Uniform" IsVisible="{Binding !IsAudibleSourceSelected}"
+                      Data="M 18,10 A 8,8 0,1,1 2,10 A 8,8 0,1,1 18,10 M 15.7,15.7 L 22,22"
+                      Stroke="#B9A5E8" StrokeThickness="2" StrokeLineCap="Round"/>
               </Button>
             </Grid>
             <Grid ColumnDefinitions="*,*,*" Margin="0,-2,0,0">
@@ -762,7 +765,6 @@
             </Border>
             <Border CornerRadius="18" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
               <StackPanel Spacing="8">
-                <TextBlock Text="ABOUT THIS AUDIOBOOK" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
                 <TextBlock Text="{Binding SelectedAudiobookBayBook.DescriptionLabel}" TextWrapping="Wrap" FontSize="13" LineHeight="20"/>
               </StackPanel>
             </Border>
@@ -783,18 +785,6 @@
                     Padding="16,14" IsEnabled="{Binding IsAudiobookBayConnected}" Click="AudiobookBayOpenSearchClicked"/>
             <Button Content="Show Latest Audiobook" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                     Padding="16,14" IsEnabled="{Binding IsAudiobookBayConnected}" Click="AudiobookBayOpenLatestClicked"/>
-            <Border Height="1" Background="#40324F" Margin="0,8"/>
-            <TextBlock Text="Add Torrent" FontSize="16" FontWeight="SemiBold"/>
-            <TextBox PlaceholderText="Paste a magnet link" Text="{Binding TorrentMagnetInput}" AcceptsReturn="False"/>
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-              <Button Grid.Column="0" Content="Add magnet" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                      Padding="14,10" IsEnabled="{Binding CanAddTorrentMagnet}" Click="AddTorrentMagnetClicked"/>
-              <Button Grid.Column="1" Content="Add .torrent files" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                      Padding="14,10" IsEnabled="{Binding CanAddTorrentFile}" Click="AddTorrentFileClicked"/>
-            </Grid>
-            <TextBlock Text="{Binding TorrentStatus}" IsVisible="{Binding HasTorrentStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
-            <TextBlock Text="Added torrents appear in Library › Audiobook Bay. Nothing is fetched until you tap download on a card, and the app stops sharing as soon as the download finishes. Only add torrents you have the right to download."
-                       FontSize="11" Opacity="0.6" TextWrapping="Wrap"/>
           </StackPanel>
 
           <!-- Home: send a book to Telegram -->

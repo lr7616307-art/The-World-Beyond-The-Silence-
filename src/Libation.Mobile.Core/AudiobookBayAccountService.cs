@@ -595,6 +595,9 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 ExtractLabel(text, @"Shared\s+by"), ExtractLabel(text, @"Posted"),
                 format, bitrate, size));
         }
+        // A listing card has file facts (size, format or posted date); sidebar or "related" links do not.
+        var real = results.Where(r => r.FileSizeBytes > 0 || r.Format.Length > 0 || r.Posted.Length > 0).ToList();
+        if (real.Count > 0 && real.Count < results.Count) results = real;
         var shared = results.Where(r => r.CoverImageUrl.Length > 0).GroupBy(r => r.CoverImageUrl)
             .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         if (shared.Count > 0)

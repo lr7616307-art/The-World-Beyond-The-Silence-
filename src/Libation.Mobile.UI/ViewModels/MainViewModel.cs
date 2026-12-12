@@ -336,7 +336,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
                 OnPropertyChanged(nameof(DetailChapterLabel));
                 OnPropertyChanged(nameof(HasDetailBookChapters));
-                OnPropertyChanged(nameof(HasNoDetailBookChapters));
+                OnPropertyChanged(nameof(HasNoDetailBookChapters)); OnPropertyChanged(nameof(DetailCanImportChapters));
             }
             SetNowPlayingBook(audiobookId);
             AudioImportStatus = $"Loaded {chapters.Count} embedded chapter markers for {book.Title}.";
@@ -498,12 +498,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     public async Task GoToAudiobookBayPageAsync(int number, CancellationToken cancellationToken = default)
     {
-        if (_audiobookBayBusy || number < 1 || number == _audiobookBayCurrentPage) return;
+        if (number < 1 || number == _audiobookBayCurrentPage) return;
         // Cancel metadata still loading for the old page so the new page is never queued behind it.
         _audiobookBayBrowseCts?.Cancel();
         _audiobookBayBrowseCts?.Dispose();
         _audiobookBayBrowseCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Interlocked.Increment(ref _audiobookBayResultsGeneration);
+        _audiobookBayBusy = false; // a newer click always wins over a slow earlier page
         await LoadAudiobookBayPageAsync(number, append: false, _audiobookBayBrowseCts.Token);
     }
     public string AudiobookBaySearchText { get => _audiobookBaySearchText; set { if (_audiobookBaySearchText == value) return; _audiobookBaySearchText = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanSearchAudiobookBay)); } }
@@ -744,15 +745,19 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
         finally
         {
-            _audiobookBayBusy = false;
-            OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
-            OnPropertyChanged(nameof(IsAudiobookBayBusy));
-            OnPropertyChanged(nameof(AudiobookBayConnectButtonText));
-            OnPropertyChanged(nameof(CanSearchAudiobookBay));
-            OnPropertyChanged(nameof(CanLoadMoreAudiobookBay));
-            OnPropertyChanged(nameof(AudiobookBaySearchStatus));
-            OnPropertyChanged(nameof(ShowAudiobookBayPagination));
-            AudiobookBayPageLoaded?.Invoke();
+            // An older, cancelled load must not switch off the busy state of the page that replaced it.
+            if (generation == Volatile.Read(ref _audiobookBayResultsGeneration))
+            {
+                _audiobookBayBusy = false;
+                OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+                OnPropertyChanged(nameof(IsAudiobookBayBusy));
+                OnPropertyChanged(nameof(AudiobookBayConnectButtonText));
+                OnPropertyChanged(nameof(CanSearchAudiobookBay));
+                OnPropertyChanged(nameof(CanLoadMoreAudiobookBay));
+                OnPropertyChanged(nameof(AudiobookBaySearchStatus));
+                OnPropertyChanged(nameof(ShowAudiobookBayPagination));
+                AudiobookBayPageLoaded?.Invoke();
+            }
         }
     }
 
@@ -820,31 +825,23 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             return result;
         try
         {
-            using var response = await AudiobookBayCoverHttp.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Linux; Android 10; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36");
+            request.Headers.TryAddWithoutValidation("Referer", "https://audiobookbay.lu/");
+            request.Headers.TryAddWithoutValidation("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8");
+            using var response = await AudiobookBayCoverHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
             if (response.Content.Headers.ContentLength is > CoverArtImportService.DefaultMaximumFileBytes)
                 return result;
 
-            var mediaType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
-            if (!mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-                return result;
-
-            var extension = Path.GetExtension(uri.AbsolutePath).ToLowerInvariant();
-            if (!CoverArtImportService.IsSupportedFileName("cover" + extension))
-            {
-                extension = mediaType switch
-                {
-                    "image/png" => ".png",
-                    "image/webp" => ".webp",
-                    "image/jpeg" or "image/jpg" => ".jpg",
-                    _ => string.Empty
-                };
-            }
-            if (string.IsNullOrEmpty(extension)
+            var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            var extension = AudiobookBayCoverCheck.ExtensionFor(bytes);
+            // Not a real picture (an HTML error page, a one-pixel placeholder or a tiny blurred stand-in): keep the neutral tile.
+            if (extension is null || bytes.Length > CoverArtImportService.DefaultMaximumFileBytes
                 || !CoverArtImportService.IsSupportedFileName("cover" + extension))
                 return result;
 
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            await using var stream = new MemoryStream(bytes);
             var path = await _coverArtImportService.ImportAsync(
                 "audiobookbay-search:" + result.Id, "cover" + extension, stream, cancellationToken);
             return result with { CoverPath = path };
@@ -1705,7 +1702,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(DetailDurationLabel));
         OnPropertyChanged(nameof(DetailChapterLabel));
         OnPropertyChanged(nameof(HasDetailBookChapters));
-        OnPropertyChanged(nameof(HasNoDetailBookChapters));
+        OnPropertyChanged(nameof(HasNoDetailBookChapters)); OnPropertyChanged(nameof(DetailCanImportChapters));
     }
     /// <summary>Tells the details page that the open book's data changed (after a scan or edit).</summary>
     private void RaiseDetailBookChanged()
@@ -1716,7 +1713,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasPlayableDetailAudio));
         OnPropertyChanged(nameof(DetailBookDescription)); OnPropertyChanged(nameof(DetailFileSizeLabel));
         OnPropertyChanged(nameof(DetailDurationLabel)); OnPropertyChanged(nameof(DetailChapterLabel));
-        OnPropertyChanged(nameof(HasDetailBookChapters)); OnPropertyChanged(nameof(HasNoDetailBookChapters));
+        OnPropertyChanged(nameof(HasDetailBookChapters)); OnPropertyChanged(nameof(HasNoDetailBookChapters)); OnPropertyChanged(nameof(DetailCanImportChapters));
         OnPropertyChanged(nameof(DetailChapterEmptyMessage));
     }
 
@@ -1802,7 +1799,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(DetailFileSizeLabel));
                 OnPropertyChanged(nameof(DetailChapterLabel));
                 OnPropertyChanged(nameof(HasDetailBookChapters));
-                OnPropertyChanged(nameof(HasNoDetailBookChapters));
+                OnPropertyChanged(nameof(HasNoDetailBookChapters)); OnPropertyChanged(nameof(DetailCanImportChapters));
             }
 
             var statusParts = new List<string>();
@@ -1889,7 +1886,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool HasAudioImportStatus => !string.IsNullOrWhiteSpace(_audioImportStatus);
     private bool _fabScrolledAway;
     public bool IsImportFabVisible => IsHomeTab && !_isSelectionMode && !_fabScrolledAway;
-    public bool IsLibraryFabVisible => IsAudibleLibraryTab && !_isSelectionMode && !_fabScrolledAway;
+    public bool IsLibraryFabVisible => IsLibraryRootVisible && !_isSelectionMode && !_fabScrolledAway;
     public void SetImportFabScrolledAway(bool away)
     {
         if (_fabScrolledAway == away) return;
