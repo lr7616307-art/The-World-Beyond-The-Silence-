@@ -2674,6 +2674,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
+        RestoreTelegramUploads();
         await _loadGate.WaitAsync(cancellationToken);
         try
         {

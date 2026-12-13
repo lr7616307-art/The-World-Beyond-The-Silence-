@@ -1067,6 +1067,35 @@
                 </ItemsControl>
               </StackPanel>
             </Border>
+            <Border CornerRadius="22" Padding="18" Background="#161126" BorderBrush="#3D3157" BorderThickness="1" IsVisible="{Binding HasTelegramUploads}">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Telegram uploads" FontSize="21" FontWeight="Bold"/>
+                <TextBlock Text="Paused uploads keep the files already sent and can be resumed any time." FontSize="13" Opacity="0.72" TextWrapping="Wrap"/>
+                <ItemsControl ItemsSource="{Binding TelegramUploads}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border CornerRadius="14" Padding="12" Margin="0,4" Background="#1E1830" BorderBrush="#3D3157" BorderThickness="1">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                          <StackPanel Grid.Column="0" Spacing="6">
+                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding StatusLabel}" FontSize="12" Opacity="0.8" TextWrapping="Wrap"/>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                              <Button Content="Pause" Padding="14,6" IsVisible="{Binding CanPause}" Click="TgUploadPauseClicked"/>
+                              <Button Content="{Binding ResumeLabel}" Padding="14,6" IsVisible="{Binding CanResume}" Click="TgUploadResumeClicked"/>
+                            </StackPanel>
+                          </StackPanel>
+                          <Button Grid.Column="1" Width="40" Height="40" MinWidth="40" MinHeight="40" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Top"
+                                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" IsVisible="{Binding CanRemove}" ToolTip.Tip="Delete" Click="TgUploadRemoveClicked">
+                            <Path Width="18" Height="18" Stretch="Uniform" Stroke="#E89A9A" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                                  Data="M 4,7 H 20 M 9,7 V 4 H 15 V 7 M 6,7 L 7,21 H 17 L 18,7 M 10,11 V 17 M 14,11 V 17"/>
+                          </Button>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
             <Border CornerRadius="20" Padding="16" Background="#171321" BorderBrush="#51416F" BorderThickness="1" IsVisible="{Binding HasTelegramDownloads}">
               <StackPanel Spacing="12">
                 <TextBlock Text="Telegram files" FontSize="21" FontWeight="Bold"/>

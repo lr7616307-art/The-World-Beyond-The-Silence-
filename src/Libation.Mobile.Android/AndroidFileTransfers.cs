@@ -39,7 +39,7 @@ internal static class AndroidFileTransfers
         var intent = new Intent(ActionName).SetPackage(context.PackageName);
         intent.PutExtra("id", id);
         intent.PutExtra("op", op);
-        var pending = PendingIntent.GetBroadcast(context, id * 4 + (op == "pause" ? 1 : 2), intent, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)!;
+        var pending = PendingIntent.GetBroadcast(context, id * 4 + (op == "pause" ? 1 : op == "resume" ? 2 : 3), intent, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)!;
         return new Notification.Action.Builder(null, label, pending).Build();
     }
 
@@ -130,8 +130,8 @@ internal static class AndroidFileTransfers
                 else builder.SetProgress(0, 0, true);
             }
             if (open is not null) builder.SetContentIntent(open);
-            if (ongoing && text.StartsWith("Downloading", StringComparison.Ordinal)) { EnsureReceiver(context); builder.AddAction(ActionButton(context, id, "pause", "Pause")); }
-            else if (!ongoing && text == "Paused") { EnsureReceiver(context); builder.AddAction(ActionButton(context, id, "resume", "Resume")); }
+            if (ongoing) { EnsureReceiver(context); builder.AddAction(ActionButton(context, id, "pause", "Pause")); builder.AddAction(ActionButton(context, id, "remove", "Remove")); }
+            else if (text == "Paused") { EnsureReceiver(context); builder.AddAction(ActionButton(context, id, "resume", "Resume")); builder.AddAction(ActionButton(context, id, "remove", "Remove")); }
             manager.Notify(id, builder.Build());
         }
         catch (Exception) { }

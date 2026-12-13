@@ -488,51 +488,30 @@ public sealed partial class MainViewModel
     /// </summary>
     public Task UploadToTelegramAsync(TelegramChatItem chat)
     {
-        if (TelegramUploader is not { } uploader || _uploadBook is not { } book) return Task.CompletedTask;
+        if (TelegramUploader is null || _uploadBook is not { } book) return Task.CompletedTask;
         var paths = book.Tracks.Count > 0 ? book.Tracks.Select(t => t.Path).ToList() : [book.AudioFilePath!];
         var cover = !string.IsNullOrWhiteSpace(book.CoverImagePath) && AudioPath.Exists(book.CoverImagePath) ? book.CoverImagePath : null;
-        var request = new TelegramUploadRequest(book.Title, book.Author, book.Narrator, book.Length, book.FileSizeLabel,
-            book.Description, cover, paths);
-        var id = ++_uploadNotificationCounter;
-        var title = book.Title;
-        var destination = chat.Title;
-        var notify = Views.MainView.PlatformUploadNotificationAction;
+        var record = new TelegramUploadRecord
+        {
+            Id = ++_uploadNotificationCounter,
+            ChatId = chat.Id,
+            Destination = chat.Title,
+            Title = book.Title,
+            Author = book.Author,
+            Narrator = book.Narrator,
+            Length = book.Length,
+            SizeLabel = book.FileSizeLabel,
+            Description = book.Description,
+            CoverPath = cover,
+            AudioPaths = paths,
+            State = nameof(TelegramUploadState.Queued)
+        };
 
         _isTelegramUploadVisible = false;
         _uploadBook = null;
         SelectTab(0);
         RaiseNavigationState();
-        notify?.Invoke(id, title, $"Uploading to {destination}…", true);
-
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                // Progress<T> posts asynchronously, so a late "100%" could overwrite the final "Uploaded"
-                // notification and leave it spinning. Report synchronously and stop once finished.
-                var finished = false;
-                var gate = new object();
-                void Report(string text, bool ongoing)
-                {
-                    lock (gate)
-                    {
-                        if (finished) return;
-                        if (!ongoing) finished = true;
-                        notify?.Invoke(id, title, text, ongoing);
-                    }
-                }
-                try
-                {
-                    await uploader.UploadAsync(chat.Id, request, new DirectProgress(text => Report(text, true)), CancellationToken.None);
-                    Report($"Uploaded to {destination}.", false);
-                }
-                catch (Exception ex)
-                {
-                    Report("Upload failed: " + TelegramErrorMessages.DescribeUpload(ex), false);
-                }
-            }
-            catch (Exception) { }
-        });
+        QueueTelegramUpload(record);
         return Task.CompletedTask;
     }
 }

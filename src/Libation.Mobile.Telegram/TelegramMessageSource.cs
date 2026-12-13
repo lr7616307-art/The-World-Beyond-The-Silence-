@@ -664,7 +664,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         try
         {
             // 1. Details (with the cover when there is one) and the "about" text as a quoted block.
-            if (!request.PlainFile)
+            if (!request.PlainFile && !request.DetailsAlreadySent)
             {
             status.Report("Sending details…");
             var caption = TelegramUploadCaption.Build(request);
@@ -682,11 +682,12 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             {
                 await SendAndWaitAsync(client, chat, Td.Obj("inputMessageText", ("text", formatted)), null, cancellationToken);
             }
+            request.OnDetailsSent?.Invoke();
             }
 
             // 2. The audio, one message per file, in order.
             var total = request.AudioPaths.Count;
-            for (var i = 0; i < total; i++)
+            for (var i = Math.Max(0, request.StartPart); i < total; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var path = request.AudioPaths[i];
@@ -701,6 +702,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
                 await SendFileAsync(client, chat, "document", local, null, request.PlainFile,
                     new ImmediateProgress(sent => status.Report(sent > 0 ? $"{label}: {sent / (1024 * 1024)} MB sent" : label)), cancellationToken);
                 try { File.Delete(local); } catch (IOException) { }
+                request.OnPartSent?.Invoke(i + 1);
             }
             status.Report("Sent to Telegram.");
         }

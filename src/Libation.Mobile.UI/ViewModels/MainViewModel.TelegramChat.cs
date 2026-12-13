@@ -417,12 +417,7 @@ public sealed partial class MainViewModel
         item.CoverPath = row.PreviewPath;
         row.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TelegramMessageRow.PreviewPath)) OnUi(() => item.CoverPath = row.PreviewPath); };
         TelegramDownloads.Add(item);
-        Views.MainView.PlatformDownloadActionReceived = (id, op) => OnUi(() =>
-        {
-            var target = TelegramDownloads.FirstOrDefault(d => d.NotificationId == id);
-            if (target is null) return;
-            if (op == "pause") PauseTelegramDownload(target); else if (op == "resume") ResumeTelegramDownload(target);
-        });
+        HookNotificationActions();
         OnPropertyChanged(nameof(HasTelegramDownloads));
         StartTelegramDownload(item);
         return Task.CompletedTask;

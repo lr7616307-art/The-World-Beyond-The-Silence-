@@ -2184,6 +2184,12 @@ public partial class MainView : UserControl
     private void TgDeleteClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.AskTgDelete();
     private void TgDeleteCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CancelTgDelete();
     private async void TgDeleteConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConfirmTgDeleteAsync();
+    private void TgUploadPauseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { if (sender is Button { DataContext: TelegramUploadRow r }) _viewModel.PauseTelegramUpload(r); }
+    private void TgUploadResumeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { if (sender is Button { DataContext: TelegramUploadRow r }) _viewModel.ResumeTelegramUpload(r); }
+    private void TgUploadRemoveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { if (sender is Button { DataContext: TelegramUploadRow r }) _viewModel.RemoveTelegramUpload(r); }
     private void TgDownloadSelectedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.DownloadSelectedTelegramFiles();
     private void TgDlRemoveCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     { if (sender is Button { DataContext: TelegramDownloadRow r }) _viewModel.CancelRemoveTelegramDownload(r); }

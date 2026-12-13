@@ -13,6 +13,13 @@ public sealed record TelegramUploadRequest(
 {
     /// <summary>Send the files as they are, with no details message first (a normal chat attachment).</summary>
     public bool PlainFile { get; init; }
+    /// <summary>The details message (cover + about) was already sent; a resumed upload must not send it twice.</summary>
+    public bool DetailsAlreadySent { get; init; }
+    /// <summary>Audio parts before this index were already sent and are skipped.</summary>
+    public int StartPart { get; init; }
+    /// <summary>Called after the details message and after each finished part (1-based count of parts sent).</summary>
+    public Action? OnDetailsSent { get; init; }
+    public Action<int>? OnPartSent { get; init; }
 }
 
 /// <summary>Sends an audiobook to a channel or group. The real one lives in Libation.Mobile.Telegram.</summary>
