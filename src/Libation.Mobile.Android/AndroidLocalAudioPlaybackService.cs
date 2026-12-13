@@ -523,8 +523,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     {
         try
         {
-            var item = _player?.CurrentMediaItem?.LocalConfiguration?.Uri?.ToString() ?? "?";
-            Libation.Mobile.Core.DiagnosticLog.Write($"Player error: {error?.ErrorCodeName} {error?.Message} cause={error?.Cause?.Message} item#{_player?.CurrentMediaItemIndex}={item}");
+            Libation.Mobile.Core.DiagnosticLog.Write($"Player error: {error?.ErrorCodeName} {error?.Message} cause={error?.Cause?.Message} item#{_player?.CurrentMediaItemIndex} of {_trackPaths.Length} first={(_trackPaths.Length > 0 ? _trackPaths[0] : "?")}");
         }
         catch (System.Exception) { }
         if (_isWidevinePlayback && IsValidAsin(_widevineAsin))
