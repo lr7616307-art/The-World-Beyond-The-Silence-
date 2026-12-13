@@ -371,6 +371,7 @@ public sealed partial class RustAudiobookDownloader(
             // giving up, keep re-trying for up to two minutes without any new bytes arriving.
             DateTimeOffset? failingSince = null;
             long lastReceived = -1;
+            var lastLogged = DateTime.UtcNow;
             while (true)
             {
                 await Task.Delay(_pollInterval, cancellationToken).ConfigureAwait(false);
@@ -418,6 +419,11 @@ public sealed partial class RustAudiobookDownloader(
                     case "cancelled":
                         throw new OperationCanceledException("The download was cancelled.");
                     default:
+                        if (DateTime.UtcNow - lastLogged >= TimeSpan.FromSeconds(30))
+                        {
+                            lastLogged = DateTime.UtcNow;
+                            DiagnosticLog.Write($"download progress status={status} {received / (1024 * 1024)} of {total / (1024 * 1024)} MB");
+                        }
                         if (received > lastReceived) { failingSince = null; lastReceived = received; }
                         progress?.Report(new AudiobookDownloadProgress(
                             DownloadStage.Downloading,
