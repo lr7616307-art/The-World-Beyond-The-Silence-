@@ -29,7 +29,7 @@ internal static class TelegramFiles
         account.RawUpdate += OnUpdate;
         try
         {
-            var file = await client.SendAsync(Td.Request("downloadFile", ("file_id", fileId), ("priority", 16), ("offset", 0), ("limit", 0), ("synchronous", false)), cancellationToken);
+            var file = await client.SendAsync(Td.Request("downloadFile", ("file_id", fileId), ("priority", 32), ("offset", 0), ("limit", 0), ("synchronous", false)), cancellationToken);
             Inspect(file);
             using var registration = cancellationToken.Register(() => done.TrySetCanceled(cancellationToken));
             return await done.Task;

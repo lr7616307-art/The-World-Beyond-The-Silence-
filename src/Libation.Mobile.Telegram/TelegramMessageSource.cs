@@ -804,6 +804,17 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             using var registration = token.Register(() => done.TrySetCanceled(token));
             if (!await done.Task) throw new TelegramDownloadException("Telegram did not accept the upload: " + TelegramErrorMessages.Describe(failure));
         }
+        catch (OperationCanceledException)
+        {
+            // Pausing must stop the file being sent, otherwise resuming sends a second copy.
+            var id = Interlocked.Read(ref pendingId);
+            if (id != 0 && !outcomes.ContainsKey(id))
+            {
+                try { await CallAsync(client, Td.Request("deleteMessages", ("chat_id", chat.TdId), ("message_ids", new long[] { id }), ("revoke", true)), CancellationToken.None); }
+                catch (Exception) { }
+            }
+            throw;
+        }
         finally { account.RawUpdate -= OnUpdate; }
     }
 

@@ -26,9 +26,71 @@ public sealed partial class MainViewModel
         catch (Exception) { }
     }
 
+    private sealed class DownloadRecord
+    {
+        public int Id { get; set; }
+        public long MessageId { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string? CoverPath { get; set; }
+        public string State { get; set; } = nameof(TelegramDownloadState.Paused);
+        public string SavedUri { get; set; } = string.Empty;
+        public long BytesDone { get; set; }
+        public TelegramMediaItem? File { get; set; }
+    }
+
+    private static string DownloadStorePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "telegram", "downloads.json");
+
+    /// <summary>Remembers the download list, so a closed app resumes where it stopped.</summary>
+    public void SaveTelegramDownloads()
+    {
+        try
+        {
+            var records = TelegramDownloads.Select(d => new DownloadRecord
+            {
+                Id = d.NotificationId, MessageId = d.MessageId, Name = d.Name, Title = d.DisplayName, CoverPath = d.CoverPath,
+                State = d.State.ToString(), SavedUri = d.SavedUri ?? string.Empty, BytesDone = d.BytesDone, File = d.File
+            }).ToList();
+            lock (_uploadStoreGate)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(DownloadStorePath)!);
+                File.WriteAllText(DownloadStorePath, JsonSerializer.Serialize(records));
+            }
+        }
+        catch (Exception) { }
+    }
+
+    private void RestoreTelegramDownloads()
+    {
+        try
+        {
+            if (!File.Exists(DownloadStorePath)) return;
+            var records = JsonSerializer.Deserialize<List<DownloadRecord>>(File.ReadAllText(DownloadStorePath)) ?? [];
+            foreach (var r in records)
+            {
+                if (r.File is null) continue;
+                if (r.Id >= _uploadNotificationCounter) _uploadNotificationCounter = r.Id + 1;
+                var row = new TelegramDownloadRow(r.MessageId, r.File, r.Name, r.Id, r.Title) { CoverPath = r.CoverPath };
+                var done = r.State == nameof(TelegramDownloadState.Done);
+                row.SavedUri = r.SavedUri;
+                row.BytesDone = r.BytesDone;
+                row.State = done ? TelegramDownloadState.Done
+                    : r.State == nameof(TelegramDownloadState.Failed) ? TelegramDownloadState.Failed : TelegramDownloadState.Paused;
+                TelegramDownloads.Add(row);
+                if (row.State == TelegramDownloadState.Paused)
+                    Views.MainView.PlatformDownloadNotificationAction?.Invoke(r.Id, row.DisplayName, "Paused", false, null, null);
+            }
+            OnPropertyChanged(nameof(HasTelegramDownloads));
+            HookNotificationActions();
+        }
+        catch (Exception) { }
+    }
+
     /// <summary>Brings back uploads that were paused (or interrupted) earlier; they wait, paused, until the user resumes them.</summary>
     public void RestoreTelegramUploads()
     {
+        RestoreTelegramDownloads();
         try
         {
             if (!File.Exists(UploadStorePath)) return;

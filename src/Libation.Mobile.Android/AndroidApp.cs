@@ -108,7 +108,8 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         MainView.PlatformAudibleLibraryAddPageFactory =
             () => new AndroidAudibleLibraryAddPage(this, () => signInViewModel.Marketplace);
         var membershipChecker = new SavedIdentityAudibleMembershipChecker(snapshots);
-        MainView.PlatformAudibleMembershipChecker = membershipChecker;
+        // Availability labels are off: Audible gave no reliable answer, and a wrong label is worse than none.
+        _ = membershipChecker;
         MainView.PlatformAudiobookDetailsProviderFactory =
             () => new SavedIdentityAudibleBookDetailsProvider(snapshots);
         MainView.PlatformTelegramXAddon = new AndroidTelegramXAddon(this);

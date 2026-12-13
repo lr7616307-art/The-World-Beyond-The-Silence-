@@ -351,6 +351,8 @@
                   <Button Grid.Column="1" Content="Scan" FontSize="16" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12"
                           IsVisible="{Binding DetailCanScan}" Click="ScanDetailBookClicked"/>
                 </Grid>
+                <Button Content="Scan chapters in the files" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12"
+                        IsVisible="{Binding DetailCanScanChapters}" Click="ScanChaptersClicked"/>
                 <Button Content="Import chapters from Audible" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12"
                         IsVisible="{Binding DetailCanImportChapters}" Click="ImportChaptersClicked"/>
                 <TextBlock Text="{Binding ChapterImportStatus}" IsVisible="{Binding HasChapterImportStatus}" FontSize="12" Foreground="#C4B5FD" TextWrapping="Wrap"/>
@@ -1118,10 +1120,6 @@
                               <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}" Height="6"/>
                               <TextBlock Text="{Binding ProgressLabel}" FontSize="11" Opacity="0.72"/>
                             </StackPanel>
-                            <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="8" IsVisible="{Binding !IsConfirmingRemove}">
-                              <Button Grid.Column="0" Content="Pause" Padding="14,6" IsVisible="{Binding CanPause}" Click="TgDownloadPauseClicked"/>
-                              <Button Grid.Column="0" Content="{Binding ResumeLabel}" Padding="14,6" IsVisible="{Binding CanResume}" Click="TgDownloadResumeClicked"/>
-                            </Grid>
                             <StackPanel IsVisible="{Binding IsConfirmingRemove}" Spacing="8">
                               <TextBlock Text="Delete this from the list? The saved file stays on your phone." FontSize="12" TextWrapping="Wrap"/>
                               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -1130,11 +1128,26 @@
                               </StackPanel>
                             </StackPanel>
                           </StackPanel>
-                          <Button Grid.Column="2" Width="40" Height="40" MinWidth="40" MinHeight="40" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Top"
-                                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Delete" IsVisible="{Binding CanRemove}" Click="TgDownloadRemoveClicked">
-                            <Path Width="18" Height="18" Stretch="Uniform" Stroke="#E89A9A" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
-                                  Data="M 4,7 H 20 M 9,7 V 4 H 15 V 7 M 6,7 L 7,21 H 17 L 18,7 M 10,11 V 17 M 14,11 V 17"/>
-                          </Button>
+                          <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
+                            <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22" Background="#33285A" BorderThickness="0"
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Pause" IsVisible="{Binding CanPause}" Click="TgDownloadPauseClicked">
+                              <Path Width="16" Height="16" Stretch="Uniform" Fill="#E8DFFF" Data="M 6,4 H 10 V 20 H 6 Z M 14,4 H 18 V 20 H 14 Z"/>
+                            </Button>
+                            <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22" Background="#33285A" BorderThickness="0"
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Resume" IsVisible="{Binding CanResume}" Click="TgDownloadResumeClicked">
+                              <Path Width="16" Height="16" Stretch="Uniform" Fill="#E8DFFF" Data="M 7,4 L 20,12 L 7,20 Z"/>
+                            </Button>
+                            <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22" Background="Transparent" BorderThickness="0"
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Delete" IsVisible="{Binding CanRemove}" Click="TgDownloadRemoveClicked">
+                              <Path Width="18" Height="18" Stretch="Uniform" Stroke="#E89A9A" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                                    Data="M 4,7 H 20 M 9,7 V 4 H 15 V 7 M 6,7 L 7,21 H 17 L 18,7 M 10,11 V 17 M 14,11 V 17"/>
+                            </Button>
+                            <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22" Background="Transparent" BorderThickness="0"
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Delete" IsVisible="{Binding !CanRemove}" Click="TgDownloadRemoveClicked">
+                              <Path Width="18" Height="18" Stretch="Uniform" Stroke="#B9A5E8" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                                    Data="M 5,5 L 19,19 M 19,5 L 5,19"/>
+                            </Button>
+                          </StackPanel>
                         </Grid>
                       </Border>
                     </DataTemplate>

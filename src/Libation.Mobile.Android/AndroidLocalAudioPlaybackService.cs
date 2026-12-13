@@ -521,6 +521,12 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     public void OnPlayerError(PlaybackException? error)
     {
+        try
+        {
+            var item = _player?.CurrentMediaItem?.LocalConfiguration?.Uri?.ToString() ?? "?";
+            Libation.Mobile.Core.DiagnosticLog.Write($"Player error: {error?.ErrorCodeName} {error?.Message} cause={error?.Cause?.Message} item#{_player?.CurrentMediaItemIndex}={item}");
+        }
+        catch (System.Exception) { }
         if (_isWidevinePlayback && IsValidAsin(_widevineAsin))
             PublishWidevinePlaybackFailed(
                 _widevineAsin!,

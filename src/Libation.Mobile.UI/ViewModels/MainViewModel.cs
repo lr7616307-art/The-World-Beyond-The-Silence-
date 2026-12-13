@@ -688,7 +688,21 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         await LoadAudiobookBayPageAsync(nextPage, append: true, token);
     }
 
+    /// <summary>A slow or dropped connection (including Android's connect timeout) must never crash the app; it only ends this load.</summary>
     private async Task LoadAudiobookBayPageAsync(int pageNumber, bool append, CancellationToken cancellationToken)
+    {
+        try { await LoadAudiobookBayPageCoreAsync(pageNumber, append, cancellationToken); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("Audiobook Bay load failed: " + ex.GetType().Name + ": " + ex.Message);
+            _audiobookBaySearchStatus = "Could not load. Check your connection and try again.";
+            OnPropertyChanged(nameof(AudiobookBaySearchStatus));
+            OnPropertyChanged(nameof(HasAudiobookBaySearchStatus));
+        }
+    }
+
+    private async Task LoadAudiobookBayPageCoreAsync(int pageNumber, bool append, CancellationToken cancellationToken)
     {
         if (_audiobookBayBusy || cancellationToken.IsCancellationRequested) return;
         var generation = Volatile.Read(ref _audiobookBayResultsGeneration);

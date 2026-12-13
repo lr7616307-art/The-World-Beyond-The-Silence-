@@ -419,6 +419,7 @@ public sealed partial class MainViewModel
         TelegramDownloads.Add(item);
         HookNotificationActions();
         OnPropertyChanged(nameof(HasTelegramDownloads));
+        SaveTelegramDownloads();
         StartTelegramDownload(item);
         return Task.CompletedTask;
     }
@@ -430,6 +431,7 @@ public sealed partial class MainViewModel
         row.Speed = string.Empty;
         try { row.Cts?.Cancel(); } catch (ObjectDisposedException) { }
         TelegramDownloadNotify(row, "Paused", false);
+        SaveTelegramDownloads();
     }
 
     public void ResumeTelegramDownload(TelegramDownloadRow row)
@@ -443,6 +445,7 @@ public sealed partial class MainViewModel
         TelegramDownloads.Remove(row);
         OnPropertyChanged(nameof(HasTelegramDownloads));
         Views.MainView.PlatformCancelNotificationAction?.Invoke(row.NotificationId);
+        SaveTelegramDownloads();
     }
 
     private void TelegramDownloadNotify(TelegramDownloadRow row, string text, bool ongoing)
@@ -498,7 +501,7 @@ public sealed partial class MainViewModel
                 saved ??= Views.MainView.PlatformSaveToDownloadsFunc?.Invoke(temp, row.Name, mime);
                 if (saved is null) throw new System.IO.IOException("The file could not be saved. Choose a download folder in Settings.");
                 row.SavedUri = saved;
-                OnUi(() => { row.BytesDone = file.SizeBytes; row.State = TelegramDownloadState.Done; });
+                OnUi(() => { row.BytesDone = file.SizeBytes; row.State = TelegramDownloadState.Done; SaveTelegramDownloads(); });
                 TelegramDownloadNotify(row, "Saved to the Telegram folder. Tap to open.", false);
             }
             catch (OperationCanceledException)
@@ -509,7 +512,7 @@ public sealed partial class MainViewModel
             {
                 var reason = TelegramErrorMessages.Describe(ex.Message);
                 DiagnosticLog.Write("Telegram download failed: " + ex.GetType().Name + ": " + ex.Message);
-                OnUi(() => { row.Error = reason; row.State = TelegramDownloadState.Failed; });
+                OnUi(() => { row.Error = reason; row.State = TelegramDownloadState.Failed; SaveTelegramDownloads(); });
                 TelegramDownloadNotify(row, "Download failed: " + reason, false);
             }
             finally { try { System.IO.File.Delete(temp); } catch (Exception) { } }
