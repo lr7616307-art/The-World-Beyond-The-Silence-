@@ -29,7 +29,19 @@ public static class TelegramUploadCaption
     /// <summary>Telegram allows 1024 characters under a photo.</summary>
     public const int MaxLength = 1024;
 
-    public static TelegramCaption Build(TelegramUploadRequest request, int maxLength = MaxLength)
+        /// <summary>Removes tags such as &lt;p&gt;, &lt;/p&gt; and &lt;br&gt; (also stray "।&lt;/p&gt;") and decodes entities.</summary>
+    public static string StripHtml(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        var t = System.Text.RegularExpressions.Regex.Replace(text, @"<\s*br\s*/?>|<\s*/\s*p\s*>", "\n", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"<[^>]*>", string.Empty);
+        t = System.Net.WebUtility.HtmlDecode(t);
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"[ \t]+\n", "\n");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"\n{3,}", "\n\n");
+        return t.Trim();
+    }
+
+public static TelegramCaption Build(TelegramUploadRequest request, int maxLength = MaxLength)
     {
         var lines = new List<string> { "📖 " + request.Title.Trim() };
         if (!string.IsNullOrWhiteSpace(request.Author)) lines.Add("✍️ Author: " + request.Author.Trim());
@@ -39,7 +51,7 @@ public static class TelegramUploadCaption
         var head = string.Join("\n", lines);
         if (head.Length > maxLength) head = head[..(maxLength - 1)].TrimEnd() + "…";
 
-        var about = request.Description.Trim().Replace("\r", string.Empty);
+        var about = StripHtml(request.Description).Trim().Replace("\r", string.Empty);
         // Room left after the details and a blank line; keep a few characters for the ellipsis.
         var room = maxLength - head.Length - 2;
         if (about.Length == 0 || room < 40) return new TelegramCaption(head, 0, 0);

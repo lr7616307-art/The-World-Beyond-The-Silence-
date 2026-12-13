@@ -692,7 +692,9 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
                 var path = request.AudioPaths[i];
                 var fallback = total == 1 ? SafeName(request.Title) + ".m4b" : $"{SafeName(request.Title)} {i + 1:000}.mp3";
                 var name = AudioPath.FileName(path, fallback);
-                var local = Path.Combine(temp, $"{i + 1:000}-" + SafeFile(name));
+                var partDirectory = Path.Combine(temp, $"{i + 1:000}");
+                Directory.CreateDirectory(partDirectory); // numbered folder, so the file keeps its own real name
+                var local = Path.Combine(partDirectory, SafeFile(name));
                 var label = total == 1 ? "Uploading" : $"Uploading {i + 1} of {total}";
                 status.Report(label + "…");
                 await CopyOutAsync(path, local, cancellationToken);

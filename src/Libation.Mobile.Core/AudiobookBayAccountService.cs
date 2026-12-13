@@ -777,6 +777,19 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
     private static bool LooksLikePlaceholderCover(string url) =>
         Regex.IsMatch(url, @"placeholder|default|blank|no-?image|no-?cover|lazy|loading|blur|1x1|spacer|pixel", RegexOptions.IgnoreCase);
 
+    private static readonly string[] ImageCdnHosts = { "m.media-amazon.com", "images-na.ssl-images-amazon.com", "images-eu.ssl-images-amazon.com", "ecx.images-amazon.com" };
+
+    /// <summary>A real picture address: image CDN, or a path ending in an image extension. Page links and ad banners are not covers.</summary>
+    public static bool IsDirectCoverImageUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) return false;
+        if (Regex.IsMatch(uri.AbsoluteUri, @"usenet|banner|advert|/ads?/|sponsor|affiliate|tracker|doubleclick|adserver|\bbn[0-9_]", RegexOptions.IgnoreCase)) return false;
+        var host = uri.Host.ToLowerInvariant();
+        if (ImageCdnHosts.Contains(host)) return true;
+        return Regex.IsMatch(uri.AbsolutePath, @"\.(jpe?g|png|webp|avif)$", RegexOptions.IgnoreCase);
+    }
+
     private static string ExtractCover(string html)
     {
         // Prefer Open Graph artwork, then images explicitly marked as a cover,
@@ -789,7 +802,7 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                 && !property.Equals("twitter:image", StringComparison.OrdinalIgnoreCase)) continue;
             var content = ReadAttribute(attrs, "content");
             var resolved = ResolveCoverUrl(content);
-            if (!string.IsNullOrEmpty(resolved)) return resolved;
+            if (IsDirectCoverImageUrl(resolved)) return resolved;
         }
 
         var candidates = new List<(int Score, string Url)>();
@@ -807,14 +820,15 @@ public sealed class AudiobookBayAccountService : IAudiobookBayAccountService, ID
                     source = srcset.Split(',')[0].Trim().Split(' ')[0];
             }
             var resolved = ResolveCoverUrl(source);
-            if (string.IsNullOrEmpty(resolved) || LooksLikePlaceholderCover(resolved)) continue;
+            if (!IsDirectCoverImageUrl(resolved) || LooksLikePlaceholderCover(resolved)) continue;
 
             var className = ReadAttribute(attrs, "class") ?? string.Empty;
             var alt = ReadAttribute(attrs, "alt") ?? string.Empty;
             var lower = (className + " " + alt + " " + source).ToLowerInvariant();
             if (Regex.IsMatch(lower, @"avatar|logo|icon|smil(e|ey)|emoji|spinner|loader|social|rating|star"))
                 continue;
-            var score = Regex.IsMatch(lower, @"cover|thumbnail|thumb|featured|book") ? 10 : 0;
+            var score = Regex.IsMatch(lower, @"cover|thumbnail|thumb|featured|book|itemprop") ? 10 : 0;
+            if (ImageCdnHosts.Contains(new Uri(resolved).Host.ToLowerInvariant())) score += 100;
             candidates.Add((score, resolved));
         }
 

@@ -343,9 +343,18 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
 
     private static global::Android.Net.Uri ToUri(string path)
-        => Libation.Mobile.Core.AudioPath.IsReference(path)
-            ? global::Android.Net.Uri.Parse(path)!
-            : global::Android.Net.Uri.FromFile(new Java.IO.File(path))!;
+    {
+        if (!Libation.Mobile.Core.AudioPath.IsReference(path))
+            return global::Android.Net.Uri.FromFile(new Java.IO.File(path))!;
+        var uri = global::Android.Net.Uri.Parse(path)!;
+        // A bare document address has no permission of its own; address it through the folder the user granted.
+        try
+        {
+            var resolver = global::Android.App.Application.Context.ContentResolver!;
+            return AndroidApp.GrantedTreeDocumentUri(resolver, uri) ?? uri;
+        }
+        catch (System.Exception) { return uri; }
+    }
 
     /// <summary>Seeks on the whole-book timeline, switching track when the book has several files.</summary>
     private void SeekToBookPosition(long positionMilliseconds)

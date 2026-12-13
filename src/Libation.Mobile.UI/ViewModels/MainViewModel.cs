@@ -641,10 +641,32 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         await LoadAudiobookBayResultsAsync(_audiobookBaySearchText.Trim(), cancellationToken);
     }
 
-    private async Task LoadAudiobookBayResultsAsync(string query, CancellationToken cancellationToken)
+    /// <summary>Stops whatever Latest/Search is loading and empties both the cards and the page bar, so the two tabs never share leftovers.</summary>
+    public void ResetAudiobookBayBrowse()
     {
         _audiobookBayBrowseCts?.Cancel();
         _audiobookBayBrowseCts?.Dispose();
+        _audiobookBayBrowseCts = null;
+        Interlocked.Increment(ref _audiobookBayResultsGeneration);
+        _audiobookBayBusy = false;
+        _audiobookBayActiveQuery = string.Empty;
+        _audiobookBayNextPageNumber = null;
+        _audiobookBayCurrentPage = 1;
+        _audiobookBayLastPage = 1;
+        AudiobookBaySearchResults.Clear();
+        AudiobookBayPageButtons.Clear();
+        _audiobookBaySearchStatus = string.Empty;
+        OnPropertyChanged(nameof(AudiobookBaySearchStatus));
+        OnPropertyChanged(nameof(HasAudiobookBaySearchStatus));
+        OnPropertyChanged(nameof(ShowAudiobookBayPagination));
+        OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
+        OnPropertyChanged(nameof(IsAudiobookBayBusy));
+        OnPropertyChanged(nameof(CanSearchAudiobookBay));
+    }
+
+    private async Task LoadAudiobookBayResultsAsync(string query, CancellationToken cancellationToken)
+    {
+        ResetAudiobookBayBrowse();
         _audiobookBayBrowseCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Interlocked.Increment(ref _audiobookBayResultsGeneration);
         Interlocked.Exchange(ref _audiobookBayEnrichFailures, 0);
@@ -849,7 +871,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         if (_coverArtImportService is null || string.IsNullOrWhiteSpace(result.CoverImageUrl)
             || !Uri.TryCreate(result.CoverImageUrl, UriKind.Absolute, out var uri)
-            || uri.Scheme != Uri.UriSchemeHttps)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || !AudiobookBayAccountService.IsDirectCoverImageUrl(result.CoverImageUrl))
             return result;
         try
         {
@@ -893,7 +916,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _libraryPage = LibraryPage.AudiobookBayDetails;
         RaiseNavigationState();
         var alreadyFull = !string.IsNullOrWhiteSpace(result.Description) && !string.IsNullOrWhiteSpace(result.MagnetLink + result.InfoHash);
-        if (alreadyFull || _audiobookBayCatalogue is null) return;
+        _ = alreadyFull; // details are always fetched again so the page is complete
+        if (_audiobookBayCatalogue is null) return;
 
         _audiobookBaySearchStatus = "Loading audiobook details…";
         OnPropertyChanged(nameof(AudiobookBaySearchStatus));
@@ -3072,6 +3096,63 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             }
         }
         return false;
+    }
+
+    /// <summary>Several audio files (or a folder of them) become ONE audiobook, put in natural order (2 before 10).</summary>
+    public async Task<ImportOutcome> ImportFilesAsOneAudiobookAsync(
+        IReadOnlyList<(string FileName, string Reference, Func<Task<Stream>> Open)> files, string? title = null, CancellationToken cancellationToken = default)
+    {
+        if (_audiobookFileImportService is null || files.Count == 0)
+        {
+            AudioImportStatus = "Audiobook file import is unavailable on this platform.";
+            return ImportOutcome.Failed;
+        }
+        var streams = new List<Stream>();
+        try
+        {
+            AudioImportStatus = $"Reading {files.Count} files as one audiobook…";
+            var sources = new List<AudioTrackSource>();
+            foreach (var f in files)
+            {
+                var stream = await f.Open();
+                streams.Add(stream);
+                sources.Add(new AudioTrackSource(f.FileName, f.Reference, stream));
+            }
+            var id = Guid.NewGuid().ToString("N");
+            var imported = await _audiobookFileImportService.ImportTracksReferenceAsync(id, sources, cancellationToken);
+            var name = !string.IsNullOrWhiteSpace(title) ? title!
+                : !string.IsNullOrWhiteSpace(imported.Title) ? imported.Title
+                : Path.GetFileNameWithoutExtension(files[0].FileName);
+            var book = new Audiobook(id, name, imported.Author, imported.Narrator, imported.Length, "Imported")
+            {
+                AudioFilePath = imported.AudioFilePath,
+                CoverImagePath = imported.CoverImagePath,
+                Description = imported.Description,
+                FileSizeBytes = imported.FileSizeBytes,
+                DurationMilliseconds = imported.DurationMilliseconds,
+                Chapters = imported.Chapters,
+                Tracks = imported.Tracks
+            };
+            book = EnrichFromAudibleCatalogue(book);
+            await _repository.UpsertAsync(book, cancellationToken);
+            await LinkImportedBooksToAudibleAsync(cancellationToken);
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            ApplyFilter(_allBooks);
+            AudioImportStatus = $"Imported {name} from {files.Count} files, {imported.Chapters.Count} chapters.";
+            return ImportOutcome.Imported;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            AudioImportStatus = "Audiobook import cancelled.";
+            return ImportOutcome.Failed;
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("import as one audiobook failed: " + ex.GetType().Name + ": " + ex.Message);
+            AudioImportStatus = "Could not import these files as one audiobook.";
+            return ImportOutcome.Failed;
+        }
+        finally { foreach (var st in streams) { try { await st.DisposeAsync(); } catch (Exception) { } } }
     }
 
     public async Task<ImportOutcome> ImportAudiobookAsync(

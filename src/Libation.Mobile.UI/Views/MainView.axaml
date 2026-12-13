@@ -1102,7 +1102,7 @@
                             </StackPanel>
                           </StackPanel>
                           <Button Grid.Column="2" Width="40" Height="40" MinWidth="40" MinHeight="40" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Top"
-                                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Delete" Click="TgDownloadRemoveClicked">
+                                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Delete" IsVisible="{Binding CanRemove}" Click="TgDownloadRemoveClicked">
                             <Path Width="18" Height="18" Stretch="Uniform" Stroke="#E89A9A" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
                                   Data="M 4,7 H 20 M 9,7 V 4 H 15 V 7 M 6,7 L 7,21 H 17 L 18,7 M 10,11 V 17 M 14,11 V 17"/>
                           </Button>
@@ -1205,8 +1205,14 @@
               ZIndex="10" ToolTip.Tip="Import audiobook">
         <Button.Flyout>
           <MenuFlyout Placement="TopEdgeAlignedRight">
-            <MenuItem Header="Choose audiobook files…" Click="ImportAudiobookClicked"/>
-            <MenuItem Header="Choose a whole folder…" Click="ImportFolderClicked"/>
+            <MenuItem Header="Add audiobook">
+              <MenuItem Header="Choose audiobook files…" Click="ImportAudiobookClicked"/>
+              <MenuItem Header="Scan a whole folder…" Click="ImportFolderClicked"/>
+            </MenuItem>
+            <MenuItem Header="Add files as one audiobook">
+              <MenuItem Header="Choose the files…" Click="ImportAsOneFilesClicked"/>
+              <MenuItem Header="Choose a folder…" Click="ImportAsOneFolderClicked"/>
+            </MenuItem>
           </MenuFlyout>
         </Button.Flyout>
         <TextBlock Text="＋" FontSize="30" FontWeight="Light"

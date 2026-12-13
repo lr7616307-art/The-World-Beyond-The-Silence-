@@ -41,7 +41,7 @@ public sealed class TelegramDownloadRow(long messageId, TelegramMediaItem file, 
         {
             if (_state == value) return;
             _state = value;
-            Raise(); Raise(nameof(StatusLabel)); Raise(nameof(ResumeLabel)); Raise(nameof(CanPause)); Raise(nameof(CanResume)); Raise(nameof(HasProgress)); Raise(nameof(IsDone)); Raise(nameof(ProgressLabel));
+            Raise(); Raise(nameof(StatusLabel)); Raise(nameof(ResumeLabel)); Raise(nameof(CanPause)); Raise(nameof(CanResume)); Raise(nameof(HasProgress)); Raise(nameof(IsDone)); Raise(nameof(CanRemove)); Raise(nameof(ProgressLabel));
         }
     }
 
@@ -53,6 +53,7 @@ public sealed class TelegramDownloadRow(long messageId, TelegramMediaItem file, 
     public bool CanPause => _state is TelegramDownloadState.Queued or TelegramDownloadState.Downloading;
     public bool CanResume => _state is TelegramDownloadState.Paused or TelegramDownloadState.Failed;
     public bool HasProgress => _state is TelegramDownloadState.Queued or TelegramDownloadState.Downloading or TelegramDownloadState.Paused or TelegramDownloadState.Saving;
+    public bool CanRemove => _state is TelegramDownloadState.Done or TelegramDownloadState.Failed;
     public bool IsDone => _state == TelegramDownloadState.Done;
     public string ResumeLabel => _state == TelegramDownloadState.Failed ? "Retry" : "Resume";
     public string StatusLabel => _state switch

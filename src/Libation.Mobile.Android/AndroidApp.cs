@@ -193,7 +193,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             () => new AndroidUnprotectedAudioConverter(this);
     }
 
-    private static global::Android.Net.Uri? GrantedTreeDocumentUri(global::Android.Content.ContentResolver resolver, global::Android.Net.Uri document)
+    internal static global::Android.Net.Uri? GrantedTreeDocumentUri(global::Android.Content.ContentResolver resolver, global::Android.Net.Uri document)
     {
         try
         {

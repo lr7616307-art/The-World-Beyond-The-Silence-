@@ -2770,6 +2770,58 @@ public partial class MainView : UserControl
         await ImportStorageFilesAsync(found);
     }
 
+    private async void ImportAsOneFilesClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (provider is null) return;
+        var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Choose the files of one audiobook",
+            AllowMultiple = true,
+            FileTypeFilter = [AudioFileType]
+        });
+        await ImportAsOneAsync(files.Cast<IStorageItem>().ToList(), null);
+    }
+
+    private async void ImportAsOneFolderClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (provider is null) return;
+        var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose the folder of one audiobook", AllowMultiple = false });
+        if (folders.Count == 0) return;
+        try { await folders[0].SaveBookmarkAsync(); } catch (Exception) { }
+        var found = new List<IStorageItem>();
+        try { await CollectAudioFilesAsync(folders[0], found, 0); } catch (Exception) { }
+        await ImportAsOneAsync(found, folders[0].Name);
+    }
+
+    private async Task ImportAsOneAsync(List<IStorageItem> items, string? title)
+    {
+        var files = items.OfType<IStorageFile>().ToList();
+        if (files.Count == 0) { _viewModel.ReportAudioStatus("No audio files were found."); return; }
+        _viewModel.SetImportingAudio(true);
+        try
+        {
+            var list = new List<(string, string, Func<Task<Stream>>)>();
+            foreach (var f in files)
+            {
+                string? reference = null;
+                try { var bookmark = await f.SaveBookmarkAsync(); if (AudioPath.IsReference(bookmark)) reference = bookmark; } catch (Exception) { }
+                if (reference is null && f.Path is { IsAbsoluteUri: true } uri && string.Equals(uri.Scheme, "content", StringComparison.OrdinalIgnoreCase))
+                    reference = uri.ToString();
+                if (reference is null) { _viewModel.ReportAudioStatus($"Android gave no lasting reference for {f.Name}. Pick the parent folder instead."); return; }
+                var file = f;
+                list.Add((f.Name, reference, () => file.OpenReadAsync()));
+            }
+            await _viewModel.ImportFilesAsOneAudiobookAsync(list, title);
+        }
+        finally
+        {
+            try { await _viewModel.CleanUpLibraryAsync(); } catch (Exception) { }
+            _viewModel.SetImportingAudio(false);
+        }
+    }
+
     private static async Task CollectAudioFilesAsync(IStorageFolder folder, List<IStorageItem> found, int depth)
     {
         await foreach (var item in folder.GetItemsAsync())
