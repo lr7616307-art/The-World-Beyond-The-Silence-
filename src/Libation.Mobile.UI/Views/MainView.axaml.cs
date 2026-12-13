@@ -2166,10 +2166,10 @@ public partial class MainView : UserControl
             for (var n = 1; n < 200 && await folder.GetFileAsync(target) is { } existing; n++) { existing.Dispose(); target = $"{stem} ({n}){ext}"; }
             using var file = await folder.CreateFileAsync(target);
             if (file is null) return null;
-            await using (var input = new System.IO.FileStream(tempPath, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read, 256 * 1024, true))
+            await using (var input = new System.IO.FileStream(tempPath, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.Read, 1024 * 1024, true))
             await using (var output = await file.OpenWriteAsync())
             {
-                await input.CopyToAsync(output, 256 * 1024);
+                await input.CopyToAsync(output, 1024 * 1024);
                 await output.FlushAsync();
             }
             return file.Path.AbsoluteUri;
@@ -2189,7 +2189,11 @@ public partial class MainView : UserControl
     private void TgUploadResumeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     { if (sender is Button { DataContext: TelegramUploadRow r }) _viewModel.ResumeTelegramUpload(r); }
     private void TgUploadRemoveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    { if (sender is Button { DataContext: TelegramUploadRow r }) _viewModel.RemoveTelegramUpload(r); }
+    { if (sender is Button { DataContext: TelegramUploadRow r }) r.IsConfirmingRemove = true; }
+    private void TgUpRemoveCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { if (sender is Button { DataContext: TelegramUploadRow r }) r.IsConfirmingRemove = false; }
+    private async void TgUpRemoveConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { await Task.Yield(); if (sender is Button { DataContext: TelegramUploadRow r }) _viewModel.RemoveTelegramUpload(r); }
     private void TgDownloadSelectedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.DownloadSelectedTelegramFiles();
     private void TgDlRemoveCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     { if (sender is Button { DataContext: TelegramDownloadRow r }) _viewModel.CancelRemoveTelegramDownload(r); }

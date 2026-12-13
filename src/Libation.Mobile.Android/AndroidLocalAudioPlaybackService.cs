@@ -302,6 +302,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _trackDurations = trackPaths is null ? [] : (intent.GetLongArrayExtra(ExtraTrackDurations) ?? []);
         _isWidevinePlayback = false;
         _completionPublished = false;
+        _cachedFallback.Clear();
         _chapterPositions = [];
         SetArtwork(intent.GetStringExtra(ExtraArtworkPath));
         _playbackSpeed = 1f;
@@ -315,6 +316,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _player = new ExoPlayerBuilder(this).Build();
         _player.AddListener(this);
         var position = Math.Max(0L, intent.GetLongExtra(ExtraPosition, 0));
+        // A book that was left at its very end starts again from the beginning instead of finishing instantly.
+        if (IsMultiTrack && _trackDurations.Length == _trackPaths.Length && _trackDurations.All(d => d > 0) && position >= _trackDurations.Sum() - 1000)
+            position = 0;
         if (IsMultiTrack)
         {
             var items = new global::Android.Runtime.JavaList<MediaItem>();
@@ -526,6 +530,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             Libation.Mobile.Core.DiagnosticLog.Write($"Player error: {error?.ErrorCodeName} {error?.Message} cause={error?.Cause?.Message} item#{_player?.CurrentMediaItemIndex} of {_trackPaths.Length} first={(_trackPaths.Length > 0 ? _trackPaths[0] : "?")}");
         }
         catch (System.Exception) { }
+        if (!_isWidevinePlayback && TryPlayFromCache()) return;
         if (_isWidevinePlayback && IsValidAsin(_widevineAsin))
             PublishWidevinePlaybackFailed(
                 _widevineAsin!,
@@ -538,6 +543,61 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         StopPlayback(clearRecovery: false);
         StopSelf(_lastStartId);
         PublishPlaybackState();
+    }
+
+    private readonly System.Collections.Generic.HashSet<int> _cachedFallback = [];
+
+    /// <summary>
+    /// If ExoPlayer cannot read a file straight from the chosen folder, copy just that file into the app's own cache
+    /// and carry on from the same spot, so a book never stops because of a folder-permission problem.
+    /// </summary>
+    private bool TryPlayFromCache()
+    {
+        try
+        {
+            var player = _player;
+            if (player is null) return false;
+            var index = IsMultiTrack ? player.CurrentMediaItemIndex : 0;
+            var source = IsMultiTrack ? (index >= 0 && index < _trackPaths.Length ? _trackPaths[index] : null) : _currentFilePath;
+            if (string.IsNullOrEmpty(source) || !Libation.Mobile.Core.AudioPath.IsReference(source) || !_cachedFallback.Add(index)) return false;
+            var position = Math.Max(0L, player.CurrentPosition);
+            var directory = System.IO.Path.Combine(CacheDir!.AbsolutePath, "playback");
+            System.IO.Directory.CreateDirectory(directory);
+            var target = System.IO.Path.Combine(directory, $"track{index}-{System.Math.Abs(source.GetHashCode())}{System.IO.Path.GetExtension(Libation.Mobile.Core.AudioPath.FileName(source, "a.m4b"))}");
+            Libation.Mobile.Core.DiagnosticLog.Write($"Playback: copying track {index + 1} to the app cache and retrying.");
+            var handler = _checkpointHandler ?? new Handler(Looper.MainLooper!);
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    using (var input = Libation.Mobile.Core.AudioPath.OpenRead(source))
+                    using (var output = new System.IO.FileStream(target, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None, 1024 * 1024))
+                        input.CopyTo(output, 1024 * 1024);
+                    handler.Post(new Java.Lang.Runnable(() =>
+                    {
+                        try
+                        {
+                            if (!ReferenceEquals(_player, player)) return;
+                            var item = MediaItem.FromUri(global::Android.Net.Uri.FromFile(new Java.IO.File(target))!);
+                            player.ReplaceMediaItem(index, item);
+                            player.Prepare();
+                            player.SeekTo(index, position);
+                            player.Play();
+                            UpdateNotification();
+                            PublishPlaybackState();
+                        }
+                        catch (System.Exception ex) { Libation.Mobile.Core.DiagnosticLog.Write("Playback retry failed: " + ex.Message); }
+                    }));
+                }
+                catch (System.Exception ex) { Libation.Mobile.Core.DiagnosticLog.Write("Playback copy failed: " + ex.Message); }
+            });
+            return true;
+        }
+        catch (System.Exception ex)
+        {
+            Libation.Mobile.Core.DiagnosticLog.Write("Playback fallback failed: " + ex.Message);
+            return false;
+        }
     }
 
     public void OnAudioAttributesChanged(AudioAttributes? value) { }

@@ -13,6 +13,13 @@ public interface ITelegramFileSource
     /// </summary>
     Task DownloadAsync(TelegramMediaItem item, Stream destination, long resumeFrom, IProgress<long> bytesWritten, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Downloads straight into the source's own cache and returns that file's path, so the caller can copy it
+    /// to its final place once (no extra temporary copy). Null when this source cannot do that.
+    /// </summary>
+    Task<string?> DownloadToCacheAsync(TelegramMediaItem item, IProgress<long> bytesWritten, CancellationToken cancellationToken = default)
+        => Task.FromResult<string?>(null);
+
     /// <summary>Small thumbnail (cover) of the file, or null when it has none.</summary>
     Task<byte[]?> DownloadThumbnailAsync(TelegramMediaItem item, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
 }

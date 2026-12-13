@@ -1077,20 +1077,33 @@
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <Border CornerRadius="14" Padding="12" Margin="0,4" Background="#1E1830" BorderBrush="#3D3157" BorderThickness="1">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                           <StackPanel Grid.Column="0" Spacing="6">
                             <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding StatusLabel}" FontSize="12" Opacity="0.8" TextWrapping="Wrap"/>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                              <Button Content="Pause" Padding="14,6" IsVisible="{Binding CanPause}" Click="TgUploadPauseClicked"/>
-                              <Button Content="{Binding ResumeLabel}" Padding="14,6" IsVisible="{Binding CanResume}" Click="TgUploadResumeClicked"/>
+                            <StackPanel IsVisible="{Binding IsConfirmingRemove}" Spacing="8">
+                              <TextBlock Text="Delete this upload? Files already sent stay in the chat." FontSize="12" TextWrapping="Wrap"/>
+                              <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Cancel" Padding="14,6" Click="TgUpRemoveCancelClicked"/>
+                                <Button Content="Delete" Padding="14,6" Background="#B3363B" Foreground="White" Click="TgUpRemoveConfirmClicked"/>
+                              </StackPanel>
                             </StackPanel>
                           </StackPanel>
-                          <Button Grid.Column="1" Width="40" Height="40" MinWidth="40" MinHeight="40" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Top"
-                                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" IsVisible="{Binding CanRemove}" ToolTip.Tip="Delete" Click="TgUploadRemoveClicked">
-                            <Path Width="18" Height="18" Stretch="Uniform" Stroke="#E89A9A" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
-                                  Data="M 4,7 H 20 M 9,7 V 4 H 15 V 7 M 6,7 L 7,21 H 17 L 18,7 M 10,11 V 17 M 14,11 V 17"/>
-                          </Button>
+                          <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                            <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22" Background="#33285A" BorderThickness="0"
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Pause" IsVisible="{Binding CanPause}" Click="TgUploadPauseClicked">
+                              <Path Width="16" Height="16" Stretch="Uniform" Fill="#E8DFFF" Data="M 6,4 H 10 V 20 H 6 Z M 14,4 H 18 V 20 H 14 Z"/>
+                            </Button>
+                            <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22" Background="#33285A" BorderThickness="0"
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Resume" IsVisible="{Binding CanResume}" Click="TgUploadResumeClicked">
+                              <Path Width="16" Height="16" Stretch="Uniform" Fill="#E8DFFF" Data="M 7,4 L 20,12 L 7,20 Z"/>
+                            </Button>
+                            <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22" Background="Transparent" BorderThickness="0"
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Delete" Click="TgUploadRemoveClicked">
+                              <Path Width="18" Height="18" Stretch="Uniform" Stroke="#E89A9A" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                                    Data="M 4,7 H 20 M 9,7 V 4 H 15 V 7 M 6,7 L 7,21 H 17 L 18,7 M 10,11 V 17 M 14,11 V 17"/>
+                            </Button>
+                          </StackPanel>
                         </Grid>
                       </Border>
                     </DataTemplate>
@@ -1121,7 +1134,7 @@
                               <TextBlock Text="{Binding ProgressLabel}" FontSize="11" Opacity="0.72"/>
                             </StackPanel>
                             <StackPanel IsVisible="{Binding IsConfirmingRemove}" Spacing="8">
-                              <TextBlock Text="Delete this from the list? The saved file stays on your phone." FontSize="12" TextWrapping="Wrap"/>
+                              <TextBlock Text="Delete this download? Anything already saved stays on your phone." FontSize="12" TextWrapping="Wrap"/>
                               <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Content="Cancel" Padding="14,6" Click="TgDlRemoveCancelClicked"/>
                                 <Button Content="Delete" Padding="14,6" Background="#B3363B" Foreground="White" Click="TgDlRemoveConfirmClicked"/>
@@ -1138,14 +1151,9 @@
                               <Path Width="16" Height="16" Stretch="Uniform" Fill="#E8DFFF" Data="M 7,4 L 20,12 L 7,20 Z"/>
                             </Button>
                             <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22" Background="Transparent" BorderThickness="0"
-                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Delete" IsVisible="{Binding CanRemove}" Click="TgDownloadRemoveClicked">
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Delete" Click="TgDownloadRemoveClicked">
                               <Path Width="18" Height="18" Stretch="Uniform" Stroke="#E89A9A" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
                                     Data="M 4,7 H 20 M 9,7 V 4 H 15 V 7 M 6,7 L 7,21 H 17 L 18,7 M 10,11 V 17 M 14,11 V 17"/>
-                            </Button>
-                            <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22" Background="Transparent" BorderThickness="0"
-                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Delete" IsVisible="{Binding !CanRemove}" Click="TgDownloadRemoveClicked">
-                              <Path Width="18" Height="18" Stretch="Uniform" Stroke="#B9A5E8" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
-                                    Data="M 5,5 L 19,19 M 19,5 L 5,19"/>
                             </Button>
                           </StackPanel>
                         </Grid>

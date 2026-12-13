@@ -568,6 +568,46 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         catch (TdException) { throw new TelegramDownloadException("This file was removed from the Telegram channel or group."); }
     }
 
+    /// <summary>Downloads into TDLib's cache with top priority and returns where the finished file is.</summary>
+    public async Task<string?> DownloadToCacheAsync(TelegramMediaItem item, IProgress<long> bytesWritten, CancellationToken cancellationToken = default)
+    {
+        var (client, fileId) = await ResolveFileAsync(item, cancellationToken);
+        try
+        {
+            var progress = new ImmediateProgress(done => bytesWritten.Report(done));
+            var local = await TelegramFiles.DownloadAsync(account, client, fileId, progress, cancellationToken);
+            if (local is null || !File.Exists(local)) throw new TelegramDownloadException("Telegram could not provide this file. Please retry.");
+            return local;
+        }
+        catch (TdException ex) when (ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase))
+        {
+            var digits = new string(ex.Message.Where(char.IsDigit).ToArray());
+            throw new TelegramFloodWaitException(int.TryParse(digits, out var s) ? s : 30);
+        }
+    }
+
+    private async Task<(TdClient Client, int FileId)> ResolveFileAsync(TelegramMediaItem item, CancellationToken cancellationToken)
+    {
+        var client = await ClientAsync(cancellationToken);
+        var (message, chat) = await FindMessageAsync(client, item, cancellationToken);
+        if (chat.Protected || (Td.Has(message, "can_be_saved") && !Td.Bool(message, "can_be_saved")))
+            throw new TelegramDownloadException("Telegram marks this file as protected, so it cannot be saved.");
+        var content = Td.Get(message, "content");
+        var file = Td.Type(content) switch
+        {
+            "messageDocument" => Td.Get(Td.Get(Td.Get(content, "document"), "document"), "id"),
+            "messageAudio" => Td.Get(Td.Get(Td.Get(content, "audio"), "audio"), "id"),
+            "messageVideo" => Td.Get(Td.Get(Td.Get(content, "video"), "video"), "id"),
+            "messageAnimation" => Td.Get(Td.Get(Td.Get(content, "animation"), "animation"), "id"),
+            "messageVideoNote" => Td.Get(Td.Get(Td.Get(content, "video_note"), "video"), "id"),
+            "messageVoiceNote" => Td.Get(Td.Get(Td.Get(content, "voice_note"), "voice"), "id"),
+            _ => default
+        };
+        if (file.ValueKind == JsonValueKind.Undefined)
+            throw new TelegramDownloadException("This file was removed from the Telegram channel or group.");
+        return (client, file.GetInt32());
+    }
+
     public async Task DownloadAsync(TelegramMediaItem item, Stream destination, long resumeFrom, IProgress<long> bytesWritten, CancellationToken cancellationToken = default)
     {
         var client = await ClientAsync(cancellationToken);
@@ -687,18 +727,26 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
 
             // 2. The audio, one message per file, in order.
             var total = request.AudioPaths.Count;
-            for (var i = Math.Max(0, request.StartPart); i < total; i++)
+            // The next file is copied to the cache while the current one is being sent, so the network never waits for the disk.
+            Task<string> Prepare(int index)
+            {
+                var source = request.AudioPaths[index];
+                var fallback = total == 1 ? SafeName(request.Title) + ".m4b" : $"{SafeName(request.Title)} {index + 1:000}.mp3";
+                var name = AudioPath.FileName(source, fallback);
+                var partDirectory = Path.Combine(temp, $"{index + 1:000}");
+                Directory.CreateDirectory(partDirectory); // numbered folder, so the file keeps its own real name
+                var target = Path.Combine(partDirectory, SafeFile(name));
+                return Task.Run(async () => { await CopyOutAsync(source, target, cancellationToken); return target; }, cancellationToken);
+            }
+            var first = Math.Max(0, request.StartPart);
+            Task<string>? pending = first < total ? Prepare(first) : null;
+            for (var i = first; i < total; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var path = request.AudioPaths[i];
-                var fallback = total == 1 ? SafeName(request.Title) + ".m4b" : $"{SafeName(request.Title)} {i + 1:000}.mp3";
-                var name = AudioPath.FileName(path, fallback);
-                var partDirectory = Path.Combine(temp, $"{i + 1:000}");
-                Directory.CreateDirectory(partDirectory); // numbered folder, so the file keeps its own real name
-                var local = Path.Combine(partDirectory, SafeFile(name));
                 var label = total == 1 ? "Uploading" : $"Uploading {i + 1} of {total}";
                 status.Report(label + "…");
-                await CopyOutAsync(path, local, cancellationToken);
+                var local = await pending!;
+                pending = i + 1 < total ? Prepare(i + 1) : null;
                 await SendFileAsync(client, chat, "document", local, null, request.PlainFile,
                     new ImmediateProgress(sent => status.Report(sent > 0 ? $"{label}: {sent / (1024 * 1024)} MB sent" : label)), cancellationToken);
                 try { File.Delete(local); } catch (IOException) { }
@@ -755,8 +803,8 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
     private static async Task CopyOutAsync(string source, string target, CancellationToken token)
     {
         await using var input = AudioPath.OpenRead(source);
-        await using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, 256 * 1024, useAsync: true);
-        await input.CopyToAsync(output, 256 * 1024, token);
+        await using var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024, useAsync: true);
+        await input.CopyToAsync(output, 1024 * 1024, token);
     }
 
     /// <summary>Sends one message and waits until Telegram has accepted it (TDLib reports that with an update).</summary>

@@ -54,6 +54,8 @@ public sealed class TelegramUploadRow(TelegramUploadRecord record) : INotifyProp
         TelegramUploadState.Done => "Uploaded to " + Record.Destination,
         _ => string.IsNullOrWhiteSpace(_status) ? "Failed" : "Failed: " + _status
     };
+    private bool _confirmingRemove;
+    public bool IsConfirmingRemove { get => _confirmingRemove; set { if (_confirmingRemove == value) return; _confirmingRemove = value; Raise(); } }
     public bool IsBusy => _state is TelegramUploadState.Queued or TelegramUploadState.Uploading;
     public bool CanPause => IsBusy;
     public bool CanResume => _state is TelegramUploadState.Paused or TelegramUploadState.Failed;

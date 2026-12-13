@@ -56,8 +56,7 @@ public sealed partial class MainViewModel
     // ---- confirm removing a finished download (shown inside the row) ----
     public void AskRemoveTelegramDownload(TelegramDownloadRow row)
     {
-        if (row.IsDone) row.IsConfirmingRemove = true;
-        else RemoveTelegramDownload(row);
+        row.IsConfirmingRemove = true;
     }
     public void CancelRemoveTelegramDownload(TelegramDownloadRow row) => row.IsConfirmingRemove = false;
     public void ConfirmRemoveTelegramDownload(TelegramDownloadRow row) => RemoveTelegramDownload(row);
@@ -465,7 +464,7 @@ public sealed partial class MainViewModel
         var file = row.File;
         _ = Task.Run(async () =>
         {
-            var temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "vorath-dl-" + Guid.NewGuid().ToString("N") + System.IO.Path.GetExtension(row.Name));
+            string temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "vorath-dl-" + Guid.NewGuid().ToString("N") + System.IO.Path.GetExtension(row.Name));
             try
             {
                 var lastPercent = -1;
@@ -492,8 +491,13 @@ public sealed partial class MainViewModel
                     lastPercent = percent;
                     TelegramDownloadNotify(row, $"Downloading… {percent}%", true);
                 });
-                await using (var output = new System.IO.FileStream(temp, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None, 256 * 1024, true))
+                var cached = await files.DownloadToCacheAsync(file, progress, cts.Token);
+                if (cached is not null) { temp = cached; }
+                else
+                {
+                    await using var output = new System.IO.FileStream(temp, System.IO.FileMode.Create, System.IO.FileAccess.Write, System.IO.FileShare.None, 256 * 1024, true);
                     await files.DownloadAsync(file, output, 0, progress, cts.Token);
+                }
                 OnUi(() => row.State = TelegramDownloadState.Saving);
                 var mime = string.IsNullOrWhiteSpace(file.MimeType) ? "application/octet-stream" : file.MimeType;
                 var save = SaveTelegramFileFunc;
