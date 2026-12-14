@@ -1030,7 +1030,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             .Build();
 
         session.SetPlaybackState(state);
-        session.SetActive(true);
+        session.Active = true;
     }
 
     private void DispatchMediaSessionCommand(Action command)
@@ -1221,7 +1221,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private void StopPlayback(bool clearRecovery = true)
     {
         DismissPlaybackNotification();
-        _mediaSession?.SetActive(false);
+        if (_mediaSession is not null) _mediaSession.Active = false;
         StopPlayer();
         if (clearRecovery)
         {
