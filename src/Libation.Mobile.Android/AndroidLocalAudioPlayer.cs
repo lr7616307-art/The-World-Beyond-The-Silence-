@@ -291,6 +291,24 @@ public sealed class AndroidLocalAudioPlayer : ILocalAudioPlayer, ILocalAudioPlay
         AppContext.StartService(intent);
     }
 
+    public void SetChapterMetadata(IEnumerable<AudiobookChapter> chapters)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(chapters);
+        var ordered = chapters
+            .Where(chapter => chapter.StartPositionMilliseconds >= 0)
+            .OrderBy(chapter => chapter.StartPositionMilliseconds)
+            .ToArray();
+        var intent = CreateIntent(AndroidLocalAudioPlaybackService.ActionSetChapterPositions);
+        intent.PutExtra(
+            AndroidLocalAudioPlaybackService.ExtraChapterPositions,
+            ordered.Select(chapter => chapter.StartPositionMilliseconds).ToArray());
+        intent.PutExtra(
+            AndroidLocalAudioPlaybackService.ExtraChapterTitles,
+            ordered.Select(chapter => chapter.Title ?? string.Empty).ToArray());
+        AppContext.StartService(intent);
+    }
+
     public void SetArtwork(string? coverImagePath)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

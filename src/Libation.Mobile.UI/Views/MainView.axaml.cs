@@ -1119,7 +1119,7 @@ public partial class MainView : UserControl
     {
         if (_localAudioPlayer is not IChapterPositionAudioPlayer chapterPlayer) return;
         var chapters = AudiobookChapterService.Normalize(book.Chapters, _localAudioPlayer.DurationMilliseconds);
-        chapterPlayer.SetChapterPositions(chapters.Select(chapter => chapter.StartPositionMilliseconds));
+        chapterPlayer.SetChapterMetadata(chapters);
     }
 
     private void UpdateCurrentChapterUi(long positionMilliseconds, long durationMilliseconds)

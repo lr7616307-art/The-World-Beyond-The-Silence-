@@ -7,6 +7,10 @@ using AndroidX.Media3.ExoPlayer.Source;
 using Android.OS;
 using Libation.Mobile.Audible;
 using Android.Graphics;
+using NativeMediaMetadata = Android.Media.MediaMetadata;
+using NativeMediaSession = Android.Media.Session.MediaSession;
+using NativePlaybackState = Android.Media.Session.PlaybackState;
+using NativePlaybackStateCode = Android.Media.Session.PlaybackStateCode;
 using System.Security.Cryptography;
 using Java.Util;
 
@@ -44,6 +48,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public const string ExtraTitle = "title";
     public const string ExtraArtworkPath = "artwork_path";
     public const string ExtraChapterPositions = "chapter_positions";
+    public const string ExtraChapterTitles = "chapter_titles";
     public const string ExtraPosition = "position_ms";
     public const string ExtraSpeed = "playback_speed";
     public const string ExtraAutoPlay = "auto_play";
@@ -77,6 +82,16 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private Java.Lang.Runnable? _sleepTimerRunnable;
     private long? _sleepDeadlineUtcTicks;
     private long? _sleepChapterPositionMilliseconds;
+    private NativeMediaSession? _mediaSession;
+    private PlaybackSessionCallback? _mediaSessionCallback;
+    private string? _lastSessionMetadataKey;
+    private string[] _chapterTitles = [];
+
+    private readonly record struct ChapterPlaybackInfo(
+        string Title,
+        long StartMilliseconds,
+        long DurationMilliseconds,
+        long ElapsedMilliseconds);
 
     public static AndroidLocalAudioPlaybackService? Current { get; private set; }
     public static event Action? PlaybackStateChanged;
@@ -149,6 +164,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         PublishPlaybackState();
         CreateNotificationChannel();
         _checkpointHandler = new Handler(Looper.MainLooper!);
+        _mediaSession = new NativeMediaSession(this, "VORATH-Audiobook");
+        _mediaSessionCallback = new PlaybackSessionCallback(this);
+        _mediaSession.SetCallback(_mediaSessionCallback, _checkpointHandler);
         _checkpointRunnable = new Java.Lang.Runnable(() =>
         {
             SavePlaybackSnapshot();
@@ -248,7 +266,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                     UpdateNotification();
                     break;
                 case ActionSetChapterPositions:
-                    SetChapterPositions(intent.GetLongArrayExtra(ExtraChapterPositions));
+                    SetChapterPositions(
+                        intent.GetLongArrayExtra(ExtraChapterPositions),
+                        intent.GetStringArrayExtra(ExtraChapterTitles));
                     UpdateNotification();
                     break;
             }
@@ -630,7 +650,14 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public void OnIsLoadingChanged(bool isLoading) { }
     public void OnLoadingChanged(bool isLoading) { }
     public void OnMaxSeekToPreviousPositionChanged(long value) { }
-    public void OnMediaItemTransition(MediaItem? mediaItem, int reason) { }
+    public void OnMediaItemTransition(MediaItem? mediaItem, int reason)
+    {
+        // A multi-file audiobook can move to its next media item without a UI command.
+        // Refresh chapter-relative metadata and position as soon as ExoPlayer changes tracks.
+        SavePlaybackSnapshot();
+        UpdateNotification();
+        PublishPlaybackState();
+    }
     public void OnMediaMetadataChanged(MediaMetadata? metadata) { }
     public void OnMetadata(Metadata? metadata) { }
     public void OnPlayWhenReadyChanged(bool playWhenReady, int reason) => UpdateNotification();
@@ -791,8 +818,64 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     }
 
     private long[] _chapterPositions = [];
-    private void SetChapterPositions(long[]? positions)
-        => _chapterPositions = positions?.Where(x => x >= 0).Distinct().OrderBy(x => x).ToArray() ?? [];
+    private void SetChapterPositions(long[]? positions, string[]? titles = null)
+    {
+        var chapters = (positions ?? [])
+            .Select((start, index) => new
+            {
+                Start = start,
+                Title = titles is not null && index < titles.Length ? titles[index] : string.Empty
+            })
+            .Where(chapter => chapter.Start >= 0)
+            .GroupBy(chapter => chapter.Start)
+            .Select(group => new
+            {
+                Start = group.Key,
+                Title = group.Select(chapter => chapter.Title)
+                    .FirstOrDefault(title => !string.IsNullOrWhiteSpace(title)) ?? string.Empty
+            })
+            .OrderBy(chapter => chapter.Start)
+            .ToArray();
+
+        _chapterPositions = chapters.Select(chapter => chapter.Start).ToArray();
+        _chapterTitles = chapters.Select(chapter => chapter.Title).ToArray();
+        _lastSessionMetadataKey = null;
+    }
+
+    private ChapterPlaybackInfo GetChapterPlaybackInfo()
+    {
+        var position = ReadPosition();
+        var bookDuration = ReadDuration();
+
+        if (_chapterPositions.Length == 0)
+        {
+            var elapsed = bookDuration > 0 ? Math.Clamp(position, 0, bookDuration) : Math.Max(0, position);
+            return new ChapterPlaybackInfo(
+                "Chapter information unavailable", 0, Math.Max(0, bookDuration), elapsed);
+        }
+
+        var index = Array.FindLastIndex(_chapterPositions, start => start <= position);
+        if (index < 0)
+        {
+            var firstEnd = Math.Max(0, _chapterPositions[0]);
+            return new ChapterPlaybackInfo(
+                "Before first chapter",
+                0,
+                firstEnd,
+                Math.Clamp(position, 0, firstEnd));
+        }
+
+        var start = _chapterPositions[index];
+        var end = index + 1 < _chapterPositions.Length
+            ? _chapterPositions[index + 1]
+            : Math.Max(start, bookDuration);
+        var duration = Math.Max(0, end - start);
+        var title = index < _chapterTitles.Length && !string.IsNullOrWhiteSpace(_chapterTitles[index])
+            ? _chapterTitles[index]
+            : $"Chapter {index + 1}";
+        return new ChapterPlaybackInfo(
+            title, start, duration, Math.Clamp(position - start, 0, duration));
+    }
 
     private void SeekBy(long offsetMilliseconds)
     {
@@ -863,10 +946,11 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             this, 4105, forwardIntent,
             PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
 
+        var chapter = GetChapterPlaybackInfo();
         builder.SetSmallIcon(Resource.Drawable.vorath_notification)
             .SetContentTitle(_title)
             .SetSubText("VØRATH")
-            .SetContentText(FormatChapterProgressText())
+            .SetContentText($"{chapter.Title} · {FormatTime(chapter.ElapsedMilliseconds)} / {(chapter.DurationMilliseconds > 0 ? FormatTime(chapter.DurationMilliseconds) : "--:--")}")
             .SetContentIntent(contentPendingIntent)
             .SetDeleteIntent(dismissPendingIntent)
             .SetOngoing(_player?.IsPlaying == true)
@@ -878,16 +962,21 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             .AddAction(global::Android.Resource.Drawable.IcMediaNext, "Next chapter", nextPendingIntent);
         if (_coverBitmap is not null) builder.SetLargeIcon(_coverBitmap);
         // Android's media style gives the expanded notification a dedicated artwork area.
-        builder.SetStyle(new Notification.MediaStyle().SetShowActionsInCompactView(0, 2, 4));
-        var duration = ReadDuration();
-        if (duration > 0)
-            builder.SetProgress((int)Math.Min(duration, int.MaxValue),
-                (int)Math.Min(ReadPosition(), int.MaxValue), false);
+        UpdateMediaSession(chapter);
+        builder.SetStyle(new Notification.MediaStyle()
+            .SetMediaSession(_mediaSession?.SessionToken)
+            .SetShowActionsInCompactView(0, 2, 4));
+        if (chapter.DurationMilliseconds > 0)
+            builder.SetProgress(
+                (int)Math.Min(chapter.DurationMilliseconds, int.MaxValue),
+                (int)Math.Min(chapter.ElapsedMilliseconds, int.MaxValue),
+                false);
         return builder.Build();
     }
 
     private void SetArtwork(string? path)
     {
+        _lastSessionMetadataKey = null;
         _coverImagePath = !string.IsNullOrWhiteSpace(path) && File.Exists(path) ? path : null;
         _coverBitmap?.Recycle();
         _coverBitmap?.Dispose();
@@ -896,22 +985,120 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     private static string FormatTime(long milliseconds)
     {
-        if (milliseconds <= 0) return "--:--";
-        var value = TimeSpan.FromMilliseconds(milliseconds);
+        var value = TimeSpan.FromMilliseconds(Math.Max(0, milliseconds));
         return value.TotalHours >= 1 ? value.ToString(@"h\:mm\:ss") : value.ToString(@"m\:ss");
     }
-    
-    private string FormatChapterProgressText()
+
+    private void UpdateMediaSession(ChapterPlaybackInfo chapter)
     {
-        var position = ReadPosition();
-        var duration = ReadDuration();
-        if (_chapterPositions.Length == 0)
-            return $"{FormatTime(position)} / {FormatTime(duration)}";
-        var index = Array.FindLastIndex(_chapterPositions, start => start <= position);
-        if (index < 0) return $"{FormatTime(position)} / {FormatTime(duration)}";
-        var start = _chapterPositions[index];
-        var end = index + 1 < _chapterPositions.Length ? _chapterPositions[index + 1] : duration;
-        return $"{FormatTime(Math.Max(0, position - start))} / {FormatTime(Math.Max(0, end - start))}";
+        var session = _mediaSession;
+        var player = _player;
+        if (session is null || player is null)
+            return;
+
+        var metadataKey = $"{_title}\0{chapter.Title}\0{chapter.DurationMilliseconds}\0{_coverImagePath}";
+        if (!string.Equals(metadataKey, _lastSessionMetadataKey, StringComparison.Ordinal))
+        {
+            var metadata = new NativeMediaMetadata.Builder()
+                .PutString(NativeMediaMetadata.MetadataKeyTitle, _title)
+                .PutString(NativeMediaMetadata.MetadataKeyDisplayTitle, _title)
+                .PutString(NativeMediaMetadata.MetadataKeyDisplaySubtitle, chapter.Title)
+                .PutString(NativeMediaMetadata.MetadataKeyAlbum, "VØRATH")
+                .PutLong(NativeMediaMetadata.MetadataKeyDuration, Math.Max(0, chapter.DurationMilliseconds));
+            if (_coverBitmap is not null)
+                metadata.PutBitmap(NativeMediaMetadata.MetadataKeyAlbumArt, _coverBitmap);
+
+            session.SetMetadata(metadata.Build());
+            _lastSessionMetadataKey = metadataKey;
+        }
+
+        var actions =
+            NativePlaybackState.ActionPlay |
+            NativePlaybackState.ActionPause |
+            NativePlaybackState.ActionPlayPause |
+            NativePlaybackState.ActionSeekTo |
+            NativePlaybackState.ActionSkipToPrevious |
+            NativePlaybackState.ActionSkipToNext |
+            NativePlaybackState.ActionRewind |
+            NativePlaybackState.ActionFastForward;
+        var state = new NativePlaybackState.Builder()
+            .SetActions(actions)
+            .SetState(
+                player.IsPlaying ? NativePlaybackStateCode.Playing : NativePlaybackStateCode.Paused,
+                Math.Max(0, chapter.ElapsedMilliseconds),
+                player.IsPlaying ? _playbackSpeed : 0f)
+            .Build();
+
+        session.SetPlaybackState(state);
+        session.SetActive(true);
+    }
+
+    private void DispatchMediaSessionCommand(Action command)
+    {
+        var handler = _checkpointHandler;
+        if (handler is null) return;
+        handler.Post(new Java.Lang.Runnable(() =>
+        {
+            try { command(); }
+            catch (Exception exception)
+            {
+                Libation.Mobile.Core.DiagnosticLog.Write(
+                    "Media-session command failed: " + exception.GetType().Name);
+            }
+        }));
+    }
+
+    private void HandleMediaSessionPlay()
+    {
+        _notificationDismissed = false;
+        if (_player is null)
+            RestoreSavedPlayback(forceAutoPlay: true);
+        else if (!_player.IsPlaying)
+        {
+            PromoteToForeground(BuildNotification());
+            _player.Play();
+        }
+        SavePlaybackSnapshot();
+        UpdateNotification();
+        PublishPlaybackState();
+    }
+
+    private void HandleMediaSessionPause()
+    {
+        if (_player?.IsPlaying == true)
+            _player.Pause();
+        SavePlaybackSnapshot();
+        UpdateNotification();
+        PublishPlaybackState();
+    }
+
+    private void HandleMediaSessionSeek(long chapterPositionMilliseconds)
+    {
+        if (_player is null) return;
+        var chapter = GetChapterPlaybackInfo();
+        var relativePosition = Math.Clamp(
+            chapterPositionMilliseconds, 0, Math.Max(0, chapter.DurationMilliseconds));
+        SeekToBookPosition(chapter.StartMilliseconds + relativePosition);
+        SavePlaybackSnapshot();
+        UpdateNotification();
+        PublishPlaybackState();
+    }
+
+    private sealed class PlaybackSessionCallback(AndroidLocalAudioPlaybackService service)
+        : NativeMediaSession.Callback
+    {
+        public override void OnPlay() => service.DispatchMediaSessionCommand(service.HandleMediaSessionPlay);
+        public override void OnPause() => service.DispatchMediaSessionCommand(service.HandleMediaSessionPause);
+        public override void OnSeekTo(long position)
+            => service.DispatchMediaSessionCommand(() => service.HandleMediaSessionSeek(position));
+        public override void OnSkipToPrevious()
+            => service.DispatchMediaSessionCommand(() => service.SeekChapter(forward: false));
+        public override void OnSkipToNext()
+            => service.DispatchMediaSessionCommand(() => service.SeekChapter(forward: true));
+        public override void OnRewind()
+            => service.DispatchMediaSessionCommand(() => service.SeekBy(-10_000));
+        public override void OnFastForward()
+            => service.DispatchMediaSessionCommand(() => service.SeekBy(10_000));
     }
 
     private void PublishPlaybackState()
@@ -1034,6 +1221,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private void StopPlayback(bool clearRecovery = true)
     {
         DismissPlaybackNotification();
+        _mediaSession?.SetActive(false);
         StopPlayer();
         if (clearRecovery)
         {
@@ -1069,6 +1257,11 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _sleepTimerRunnable = null;
         _checkpointHandler = null;
         StopPlayback(clearRecovery: false);
+        _mediaSession?.SetCallback(null);
+        _mediaSession?.Release();
+        _mediaSession?.Dispose();
+        _mediaSession = null;
+        _mediaSessionCallback = null;
         _coverBitmap?.Recycle();
         _coverBitmap?.Dispose();
         _coverBitmap = null;
