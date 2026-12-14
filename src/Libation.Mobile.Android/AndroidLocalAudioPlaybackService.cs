@@ -325,6 +325,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _cachedFallback.Clear();
         _everReady = false;
         _chapterPositions = [];
+        _chapterTitles = [];
+        _lastSessionMetadataKey = null;
         SetArtwork(intent.GetStringExtra(ExtraArtworkPath));
         _playbackSpeed = 1f;
         _notificationDismissed = false;
@@ -437,6 +439,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _widevineAsin = asin;
         _isWidevinePlayback = true;
         _chapterPositions = [];
+        _chapterTitles = [];
+        _lastSessionMetadataKey = null;
         SetArtwork(intent.GetStringExtra(ExtraArtworkPath));
         _playbackSpeed = 1f;
         _notificationDismissed = false;
