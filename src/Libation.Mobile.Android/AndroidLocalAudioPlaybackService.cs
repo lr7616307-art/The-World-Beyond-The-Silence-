@@ -303,6 +303,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _isWidevinePlayback = false;
         _completionPublished = false;
         _cachedFallback.Clear();
+        _everReady = false;
         _chapterPositions = [];
         SetArtwork(intent.GetStringExtra(ExtraArtworkPath));
         _playbackSpeed = 1f;
@@ -321,10 +322,10 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             position = 0;
         if (IsMultiTrack)
         {
-            var items = new global::Android.Runtime.JavaList<MediaItem>();
-            foreach (var trackPath in _trackPaths) items.Add(MediaItem.FromUri(ToUri(trackPath)));
+            foreach (var trackPath in _trackPaths) _player.AddMediaItem(MediaItem.FromUri(ToUri(trackPath)));
             var (startIndex, startOffset) = Libation.Mobile.Core.AudioTrackTimeline.Locate(Timeline, position);
-            _player.SetMediaItems(items, startIndex, startOffset);
+            Libation.Mobile.Core.DiagnosticLog.Write($"Playing {_trackPaths.Length} files, start file {startIndex + 1} at {startOffset}ms, declared lengths [{string.Join(", ", _trackDurations)}]");
+            _player.SeekTo(startIndex, startOffset);
         }
         else
         {
@@ -487,8 +488,27 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     // Media3 player callbacks keep the foreground notification and service
     // lifecycle synchronized with the actual decoder state.
+    private bool _everReady;
+
     public void OnPlaybackStateChanged(int playbackState)
     {
+        try
+        {
+            Libation.Mobile.Core.DiagnosticLog.Write($"Player state={playbackState} (1 idle, 2 buffering, 3 ready, 4 ended) item#{_player?.CurrentMediaItemIndex} of {_player?.MediaItemCount} pos={_player?.CurrentPosition}ms dur={_player?.Duration}ms");
+        }
+        catch (System.Exception) { }
+        if (playbackState == 3) _everReady = true;
+        // An "end" before the player was ever ready means the file could not be read, not that the book was finished.
+        if (playbackState == 4 && !_everReady && !_isWidevinePlayback)
+        {
+            Libation.Mobile.Core.DiagnosticLog.Write("Player ended before it was ready; treating it as a read failure, not as Finished.");
+            if (TryPlayFromCache()) return;
+            SavePlaybackSnapshot();
+            StopPlayback(clearRecovery: false);
+            StopSelf(_lastStartId);
+            PublishPlaybackState();
+            return;
+        }
         if (playbackState == 3 && _isWidevinePlayback && IsValidAsin(_widevineAsin))
             PublishWidevinePlaybackReady(_widevineAsin!);
 

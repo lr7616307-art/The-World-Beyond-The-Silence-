@@ -32,6 +32,7 @@ public static class AudioTrackTimeline
     {
         if (tracks.Count == 0) return (0, 0);
         var position = Math.Max(0, positionMilliseconds);
+        if (position == 0) return (0, 0); // a book that has not been started always begins with its first file
         long start = 0;
         for (var i = 0; i < tracks.Count; i++)
         {
