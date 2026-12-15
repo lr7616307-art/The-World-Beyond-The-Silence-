@@ -12,6 +12,8 @@ using NativeMediaSession = Android.Media.Session.MediaSession;
 using NativePlaybackState = Android.Media.Session.PlaybackState;
 using NativePlaybackStateCode = Android.Media.Session.PlaybackStateCode;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Java.Util;
 
 namespace Libation.Mobile.Android;
@@ -87,6 +89,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private PlaybackSessionCallback? _mediaSessionCallback;
     private string? _lastSessionMetadataKey;
     private string[] _chapterTitles = [];
+    private long? _pausedAtUtcTicks;
 
     private readonly record struct ChapterPlaybackInfo(
         string Title,
@@ -165,6 +168,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         PublishPlaybackState();
         CreateNotificationChannel();
         _checkpointHandler = new Handler(Looper.MainLooper!);
+        RestorePauseTimestamp();
         _mediaSession = new NativeMediaSession(this, "VORATH-Audiobook");
         _mediaSessionCallback = new PlaybackSessionCallback(this);
         _mediaSession.SetCallback(_mediaSessionCallback, _checkpointHandler);
@@ -204,11 +208,13 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                     break;
                 case ActionPause:
                     if (_player?.IsPlaying == true) _player.Pause();
+                    MarkPlaybackPaused();
                     SavePlaybackSnapshot();
                     UpdateNotification();
                     break;
                 case ActionResume:
                     _notificationDismissed = false;
+                    ClearPlaybackPausedTimestamp();
                     if (_player is null)
                     {
                         RestoreSavedPlayback(forceAutoPlay: true);
@@ -225,9 +231,11 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                     UpdateNotification();
                     break;
                 case ActionDismissNotification:
-                    // A user swipe only dismisses the notification; it must
-                    // not stop the player or clear the saved resume position.
-                    DismissPlaybackNotification();
+                    // Respect the pause grace period and never dismiss active playback.
+                    if (_player?.IsPlaying == true || IsPauseGracePeriod())
+                        UpdateNotification();
+                    else
+                        DismissPlaybackNotification();
                     break;
                 case ActionSeek:
                     if (_player is not null)
@@ -330,6 +338,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _everReady = false;
         _chapterPositions = [];
         _chapterTitles = [];
+        RestoreChapterPositionsForCurrentBook();
         _lastSessionMetadataKey = null;
         SetArtwork(intent.GetStringExtra(ExtraArtworkPath));
         _playbackSpeed = 1f;
@@ -668,7 +677,12 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     }
     public void OnMediaMetadataChanged(MediaMetadata? metadata) { }
     public void OnMetadata(Metadata? metadata) { }
-    public void OnPlayWhenReadyChanged(bool playWhenReady, int reason) => UpdateNotification();
+    public void OnPlayWhenReadyChanged(bool playWhenReady, int reason)
+    {
+        if (playWhenReady) ClearPlaybackPausedTimestamp();
+        else if (_player is not null) MarkPlaybackPaused();
+        UpdateNotification();
+    }
     public void OnPositionDiscontinuity(PlayerPositionInfo? oldPosition, PlayerPositionInfo? newPosition, int reason)
     {
         SavePlaybackSnapshot();
@@ -847,6 +861,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
         _chapterPositions = chapters.Select(chapter => chapter.Start).ToArray();
         _chapterTitles = chapters.Select(chapter => chapter.Title).ToArray();
+        PersistChapterPositionsForCurrentBook();
         _lastSessionMetadataKey = null;
     }
 
@@ -966,7 +981,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             .SetContentText(chapter.Title)
             .SetContentIntent(contentPendingIntent)
             .SetDeleteIntent(dismissPendingIntent)
-            .SetOngoing(_player?.IsPlaying == true)
+            .SetOngoing(_player?.IsPlaying == true || IsPauseGracePeriod())
             .SetOnlyAlertOnce(true)
             .AddAction(global::Android.Resource.Drawable.IcMediaPrevious, "Previous chapter", previousPendingIntent)
             .AddAction(global::Android.Resource.Drawable.IcMediaRew, "−10 sec", rewindPendingIntent)
@@ -982,12 +997,6 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         var expanded = new global::Android.Widget.RemoteViews(PackageName, Resource.Layout.notification_media_expanded);
         expanded.SetTextViewText(Resource.Id.notif_title, _title);
         expanded.SetTextViewText(Resource.Id.notif_subtitle, chapter.Title);
-        expanded.SetImageViewResource(Resource.Id.btn_play_pause, actionIcon);
-        expanded.SetOnClickPendingIntent(Resource.Id.btn_prev, previousPendingIntent);
-        expanded.SetOnClickPendingIntent(Resource.Id.btn_rewind, rewindPendingIntent);
-        expanded.SetOnClickPendingIntent(Resource.Id.btn_play_pause, controlPendingIntent);
-        expanded.SetOnClickPendingIntent(Resource.Id.btn_forward, forwardPendingIntent);
-        expanded.SetOnClickPendingIntent(Resource.Id.btn_next, nextPendingIntent);
         expanded.SetOnClickPendingIntent(Resource.Id.btn_save_note, notePendingIntent);
         builder.SetCustomBigContentView(expanded);
         builder.SetStyle(new Notification.DecoratedMediaCustomViewStyle()
@@ -1117,6 +1126,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private void HandleMediaSessionPlay()
     {
         _notificationDismissed = false;
+        ClearPlaybackPausedTimestamp();
         if (_player is null)
             RestoreSavedPlayback(forceAutoPlay: true);
         else if (!_player.IsPlaying)
@@ -1133,6 +1143,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     {
         if (_player?.IsPlaying == true)
             _player.Pause();
+        MarkPlaybackPaused();
         SavePlaybackSnapshot();
         UpdateNotification();
         PublishPlaybackState();
@@ -1207,16 +1218,19 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         var manager = (NotificationManager?)GetSystemService(NotificationService);
         if (_player.IsPlaying)
         {
-            if (!_isForeground)
-                PromoteToForeground(notification);
-            else
-                manager?.Notify(NotificationId, notification);
+            if (!_isForeground) PromoteToForeground(notification);
+            else manager?.Notify(NotificationId, notification);
             return;
         }
 
-        // A paused session no longer needs foreground-service priority. Detach
-        // the notification so Android allows the user to swipe it away; the
-        // DeleteIntent below records that dismissal to stop the ticker restoring it.
+        // Keep the card non-clearable for five seconds after pause, then detach it
+        // once so it becomes user-clearable without cancelling/recreating it.
+        if (IsPauseGracePeriod())
+        {
+            if (!_isForeground) PromoteToForeground(notification);
+            else manager?.Notify(NotificationId, notification);
+            return;
+        }
         if (_isForeground)
         {
             StopForeground(StopForegroundFlags.Detach);
@@ -1229,6 +1243,82 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     {
         StartForeground(NotificationId, notification);
         _isForeground = true;
+    }
+
+    private bool IsPauseGracePeriod()
+    {
+        if (_pausedAtUtcTicks is not { } pausedAt) return false;
+        return DateTime.UtcNow.Ticks - pausedAt < TimeSpan.FromSeconds(5).Ticks;
+    }
+
+    private void MarkPlaybackPaused()
+    {
+        if (_player is null || _player.IsPlaying) return;
+        _pausedAtUtcTicks ??= DateTime.UtcNow.Ticks;
+        PersistPauseTimestamp();
+    }
+
+    private void ClearPlaybackPausedTimestamp()
+    {
+        _pausedAtUtcTicks = null;
+        PersistPauseTimestamp();
+    }
+
+    private void RestorePauseTimestamp()
+    {
+        var preferences = GetSharedPreferences("vorath_notification_state", FileCreationMode.Private);
+        var ticks = preferences?.GetLong("paused_at_utc_ticks", 0) ?? 0;
+        _pausedAtUtcTicks = ticks > 0 ? ticks : null;
+    }
+
+    private void PersistPauseTimestamp()
+    {
+        var editor = GetSharedPreferences("vorath_notification_state", FileCreationMode.Private)?.Edit();
+        editor?.PutLong("paused_at_utc_ticks", _pausedAtUtcTicks ?? 0);
+        editor?.Apply();
+    }
+
+    private string GetChapterMetadataKey()
+    {
+        var identity = _currentFilePath ?? _widevineAsin ?? _title;
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+        return "book_" + digest;
+    }
+
+    private void PersistChapterPositionsForCurrentBook()
+    {
+        if (string.IsNullOrWhiteSpace(_currentFilePath) || _chapterPositions.Length == 0) return;
+        try
+        {
+            var editor = GetSharedPreferences("vorath_chapter_metadata", FileCreationMode.Private)?.Edit();
+            var key = GetChapterMetadataKey();
+            editor?.PutString(key + "_starts", JsonSerializer.Serialize(_chapterPositions));
+            editor?.PutString(key + "_titles", JsonSerializer.Serialize(_chapterTitles));
+            editor?.Apply();
+        }
+        catch (Exception) { /* Persistence must never interrupt playback. */ }
+    }
+
+    private void RestoreChapterPositionsForCurrentBook()
+    {
+        if (string.IsNullOrWhiteSpace(_currentFilePath)) return;
+        try
+        {
+            var preferences = GetSharedPreferences("vorath_chapter_metadata", FileCreationMode.Private);
+            var key = GetChapterMetadataKey();
+            var starts = preferences?.GetString(key + "_starts", null);
+            if (string.IsNullOrWhiteSpace(starts)) return;
+            _chapterPositions = JsonSerializer.Deserialize<long[]>(starts) ?? [];
+            var titles = preferences?.GetString(key + "_titles", null);
+            _chapterTitles = string.IsNullOrWhiteSpace(titles) ? [] : JsonSerializer.Deserialize<string[]>(titles) ?? [];
+            if (_chapterTitles.Length < _chapterPositions.Length)
+                _chapterTitles = _chapterTitles.Concat(Enumerable.Repeat(string.Empty, _chapterPositions.Length - _chapterTitles.Length)).ToArray();
+        }
+        catch (Exception)
+        {
+            _chapterPositions = [];
+            _chapterTitles = [];
+        }
     }
 
     private void DismissPlaybackNotification()
@@ -1322,7 +1412,15 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _sleepTimerRunnable?.Dispose();
         _sleepTimerRunnable = null;
         _checkpointHandler = null;
-        StopPlayback(clearRecovery: false);
+        // Keep the notification visible if Android destroys the service after the
+        // app task closes. Playback position is already checkpointed for next resume.
+        if (_isForeground)
+        {
+            StopForeground(StopForegroundFlags.Detach);
+            _isForeground = false;
+        }
+        if (_mediaSession is not null) _mediaSession.Active = false;
+        StopPlayer();
         _mediaSession?.SetCallback(null);
         _mediaSession?.Release();
         _mediaSession?.Dispose();
