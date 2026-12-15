@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/notif_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" />
+
+    <TextView
+        android:id="@+id/notif_subtitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Line2" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageButton android:id="@+id/btn_prev" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="Previous chapter"
+            android:tint="?android:attr/textColorSecondary" android:src="@android:drawable/ic_media_previous" />
+        <ImageButton android:id="@+id/btn_rewind" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="Back 10 seconds"
+            android:tint="?android:attr/textColorSecondary" android:src="@android:drawable/ic_media_rew" />
+        <ImageButton android:id="@+id/btn_play_pause" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="Play or pause"
+            android:tint="?android:attr/textColorPrimary" android:src="@android:drawable/ic_media_play" />
+        <ImageButton android:id="@+id/btn_forward" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="Forward 10 seconds"
+            android:tint="?android:attr/textColorSecondary" android:src="@android:drawable/ic_media_ff" />
+        <ImageButton android:id="@+id/btn_next" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="Next chapter"
+            android:tint="?android:attr/textColorSecondary" android:src="@android:drawable/ic_media_next" />
+        <ImageButton android:id="@+id/btn_save_note" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="Save note"
+            android:tint="?android:attr/textColorSecondary" android:src="@android:drawable/ic_menu_edit" />
+    </LinearLayout>
+</LinearLayout>
