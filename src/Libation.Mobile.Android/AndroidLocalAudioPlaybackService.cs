@@ -908,6 +908,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         var duration = ReadDuration();
         if (duration > 0) target = Math.Min(target, duration);
         SeekToBookPosition(target);
+        SavePlaybackSnapshot();
+        UpdateNotification();
     }
 
     private void CreateNotificationChannel()
@@ -1015,6 +1017,10 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     {
         try
         {
+            // Notification actions can arrive after Android has recreated the service.
+            // Restore the saved audiobook session before resolving the note location.
+            if (_player is null && !_isWidevinePlayback)
+                RestoreSavedPlayback();
             if (_player is null || _isWidevinePlayback)
             {
                 ShowToast("Start an audiobook to save a note.");
