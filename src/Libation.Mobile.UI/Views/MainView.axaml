@@ -1347,7 +1347,7 @@
         <Grid>
           <ctl:AsyncCoverImage CoverPath="{Binding NowPlayingBook.CoverImagePath}" DecodeWidth="480"
                  Stretch="Uniform"/>
-          <Border Background="Transparent" AutomationProperties.Name="Audiobook cover. Press and hold to save a note" IsHoldWithMouseEnabled="True" Holding="CoverHeldForNote"/>
+          <Border Background="Transparent" AutomationProperties.Name="Audiobook cover. Press and hold to save a note" Holding="CoverHeldForNote"/>
         </Grid>
       </Border>
 
