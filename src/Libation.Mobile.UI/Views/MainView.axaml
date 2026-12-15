@@ -1432,6 +1432,28 @@
               </StackPanel>
             </Border>
           </Border>
+          <Border Grid.Row="0" Background="#0B0911" IsVisible="{Binding IsCoverEditorVisible}" ZIndex="22">
+            <Border Background="#171321" CornerRadius="22" Padding="20" VerticalAlignment="Center" Margin="12" BorderBrush="#69568D" BorderThickness="1">
+              <StackPanel Spacing="12">
+                <TextBlock Text="Cover" FontSize="22" FontWeight="Bold"/>
+                <TextBlock Text="{Binding CoverEditorBook.Title}" TextWrapping="Wrap" Opacity="0.85"/>
+                <Grid Width="200" Height="240" HorizontalAlignment="Center">
+                  <Border CornerRadius="12" ClipToBounds="True" Background="#241E33">
+                    <ctl:AsyncCoverImage CoverPath="{Binding CoverEditorPreviewPath}" DecodeWidth="400" Stretch="UniformToFill" IsVisible="{Binding CoverEditorHasPreview}"/>
+                  </Border>
+                  <TextBlock Text="No cover" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.6" IsVisible="{Binding CoverEditorHasNoPreview}"/>
+                </Grid>
+                <TextBlock Text="{Binding CoverEditorStatus}" FontSize="12" Foreground="#C4B5FD" TextWrapping="Wrap" HorizontalAlignment="Center"/>
+                <Button Content="Add cover from files" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12" Click="CoverEditorAddClicked"/>
+                <Button Content="Remove cover" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12" Foreground="#FF7B83"
+                        IsEnabled="{Binding CoverEditorHasPreview}" Click="CoverEditorRemoveClicked"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                  <Button Grid.Column="0" Content="Cancel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12" Click="CoverEditorCancelClicked"/>
+                  <Button Grid.Column="1" Content="Save" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12" Background="#6D4AFF" Foreground="White" Click="CoverEditorSaveClicked"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </Border>
           <Border Grid.Row="0" Background="#0B0911" IsVisible="{Binding IsInfoVisible}" ZIndex="21">
             <Border Background="#171321" CornerRadius="22" Padding="20" VerticalAlignment="Center" Margin="12" BorderBrush="#69568D" BorderThickness="1">
               <ScrollViewer>

@@ -12,8 +12,8 @@ namespace Libation.Mobile.Core;
 public static class SegmentedHttpDownload
 {
     public const long DefaultMinimumBytes = 24L * 1024 * 1024;
-    public static readonly TimeSpan HeaderTimeout = TimeSpan.FromSeconds(45);
-    public static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(45);
+    public static readonly TimeSpan HeaderTimeout = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan StallTimeout = TimeSpan.FromMinutes(5);
     private const int ReadBuffer = 128 * 1024;
     private const int Attempts = 4;
 

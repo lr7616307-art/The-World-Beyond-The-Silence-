@@ -91,7 +91,6 @@
 pub mod stream;
 pub mod progress;
 pub mod persistent_manager;
-pub(crate) mod segmented;
 
 // Re-export commonly used types
 pub use progress::DownloadProgress;

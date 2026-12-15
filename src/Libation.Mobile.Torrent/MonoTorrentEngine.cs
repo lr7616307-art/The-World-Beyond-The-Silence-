@@ -16,8 +16,8 @@ namespace Libation.Mobile.Torrent;
 /// </summary>
 public sealed class MonoTorrentEngine(string cacheDirectory, TimeSpan? deadAfter = null, TimeSpan? stalledAfter = null) : ITorrentEngine
 {
-    private readonly TimeSpan _deadAfter = deadAfter ?? TimeSpan.FromMinutes(15);
-    private readonly TimeSpan _stalledAfter = stalledAfter ?? TimeSpan.FromMinutes(30);
+    private readonly TimeSpan _deadAfter = deadAfter ?? TimeSpan.FromHours(3);
+    private readonly TimeSpan _stalledAfter = stalledAfter ?? TimeSpan.FromHours(6);
 
     public async Task<TorrentMetadata> ReadTorrentFileAsync(string torrentFilePath, CancellationToken cancellationToken = default)
     {

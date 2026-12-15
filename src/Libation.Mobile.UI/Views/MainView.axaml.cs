@@ -3657,21 +3657,36 @@ public partial class MainView : UserControl
         await ChooseCoverForBookAsync(book);
     }
 
-    private async Task ChooseCoverForBookAsync(Audiobook book)
+    // "Change cover" now opens the cover page; nothing is stored until Save.
+    private Task ChooseCoverForBookAsync(Audiobook book)
+    {
+        _viewModel.OpenCoverEditor(book);
+        return Task.CompletedTask;
+    }
+
+    private async void CoverEditorAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (provider is null) return;
         var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Choose cover artwork for " + book.Title,
+            Title = "Choose cover artwork",
             AllowMultiple = false,
             FileTypeFilter = [CoverImageFileType]
         });
         if (files.Count == 0) return;
         await using var stream = await files[0].OpenReadAsync();
-        await _viewModel.ImportCoverArtAsync(book.Id, files[0].Name, stream);
-        _viewModel.OpenBookDetails(book.Id);
+        await _viewModel.SetCoverDraftAsync(files[0].Name, stream);
     }
+
+    private void CoverEditorRemoveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.RemoveCoverInEditor();
+
+    private async void CoverEditorSaveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await _viewModel.SaveCoverEditorAsync();
+
+    private void CoverEditorCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.CloseCoverEditor();
 
     private void RemoveSelectedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.RequestRemoveSelectedAudiobooks();

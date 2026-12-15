@@ -24,8 +24,8 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 /// How long to wait for response headers, and for the next piece of data, before treating the connection as dead.
-const HEADER_TIMEOUT: Duration = Duration::from_secs(45);
-const STALL_TIMEOUT: Duration = Duration::from_secs(45);
+const HEADER_TIMEOUT: Duration = Duration::from_secs(300);
+const STALL_TIMEOUT: Duration = Duration::from_secs(300);
 /// Bytes collected before each write, so the disk is not hit once per tiny network chunk.
 const WRITE_BUFFER_BYTES: usize = 1024 * 1024;
 
@@ -44,11 +44,6 @@ fn shared_client() -> reqwest::Client {
                 .unwrap_or_else(|_| reqwest::Client::new())
         })
         .clone()
-}
-
-/// Sidecar that records how much of a parallel download is certainly complete from the start of the file.
-fn progress_marker(download_path: &str) -> String {
-    format!("{}.progress", download_path)
 }
 
 /// Status of a download task
@@ -556,33 +551,6 @@ impl PersistentDownloadManager {
 
         let client = shared_client();
 
-        // A parallel transfer that was interrupted only vouches for the part with no gaps.
-        let marker = progress_marker(&task.download_path);
-        if task.bytes_downloaded > 0 {
-            if let Ok(text) = fs::read_to_string(&marker).await {
-                if let Ok(safe) = text.trim().parse::<u64>() {
-                    if safe < task.bytes_downloaded {
-                        task.bytes_downloaded = safe;
-                        sqlx::query("UPDATE DownloadTasks SET bytes_downloaded = ? WHERE task_id = ?")
-                            .bind(safe as i64)
-                            .bind(&task.task_id)
-                            .execute(&*pool)
-                            .await?;
-                    }
-                }
-            }
-        }
-        let _ = fs::remove_file(&marker).await;
-
-        // Large file on a server that really supports ranges: fetch it in a few parallel parts.
-        if task.total_bytes > 0
-            && task.total_bytes.saturating_sub(task.bytes_downloaded) >= crate::download::segmented::MIN_SEGMENTED_BYTES
-        {
-            if let Some(result) = Self::try_segmented(&client, &mut task, &pool, &callbacks, &mut cancel_rx).await {
-                return result;
-            }
-        }
-
         // Build request with headers
         let mut request = client.get(&task.download_url);
         for (key, value) in &task.request_headers {
@@ -801,122 +769,6 @@ impl PersistentDownloadManager {
         }
 
         Ok(())
-    }
-
-    /// Parallel byte-range download. Returns `None` when the server does not prove range support,
-    /// so the caller carries on with the ordinary single stream.
-    async fn try_segmented(
-        client: &reqwest::Client,
-        task: &mut DownloadTask,
-        pool: &Arc<SqlitePool>,
-        callbacks: &Arc<RwLock<HashMap<String, ProgressCallback>>>,
-        cancel_rx: &mut tokio::sync::oneshot::Receiver<()>,
-    ) -> Option<Result<()>> {
-        use crate::download::segmented::{probe, Segmented};
-
-        let path = std::path::PathBuf::from(&task.download_path);
-        let marker = progress_marker(&task.download_path);
-
-        // A resume may only continue from a file that really holds the bytes the database claims.
-        if task.bytes_downloaded > 0 {
-            let actual = fs::metadata(&path).await.map(|m| m.len()).unwrap_or(0);
-            if actual < task.bytes_downloaded {
-                task.bytes_downloaded = actual;
-            }
-        }
-        if !probe(client, &task.download_url, &task.request_headers, task.bytes_downloaded, task.total_bytes).await {
-            return None;
-        }
-
-        let prepared: Result<()> = async {
-            let file = fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .open(&path)
-                .await?;
-            // Anything beyond the trusted prefix is fetched again; pre-sizing lets each part write at its own offset.
-            file.set_len(task.total_bytes).await?;
-            Ok(())
-        }
-        .await;
-        if let Err(e) = prepared {
-            return Some(Err(e));
-        }
-
-        let started_at = task.bytes_downloaded;
-        let mut parts = Segmented::spawn(client, &task.download_url, &task.request_headers, &path, started_at, task.total_bytes);
-        let mut ticker = tokio::time::interval(Duration::from_secs(1));
-        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
-        loop {
-            tokio::select! {
-                _ = &mut *cancel_rx => {
-                    parts.abort();
-                    let safe = parts.contiguous();
-                    task.bytes_downloaded = safe;
-                    let _ = sqlx::query("UPDATE DownloadTasks SET bytes_downloaded = ? WHERE task_id = ?")
-                        .bind(safe as i64)
-                        .bind(&task.task_id)
-                        .execute(&**pool)
-                        .await;
-                    return Some(Ok(()));
-                }
-                _ = ticker.tick() => {}
-            }
-
-            let state = parts.poll().await;
-            let safe = parts.contiguous();
-            // The marker goes first: if the app dies right after, a resume still sees the safe value.
-            let _ = fs::write(&marker, safe.to_string()).await;
-            task.bytes_downloaded = parts.written();
-            let _ = sqlx::query("UPDATE DownloadTasks SET bytes_downloaded = ? WHERE task_id = ?")
-                .bind(task.bytes_downloaded as i64)
-                .bind(&task.task_id)
-                .execute(&**pool)
-                .await;
-            if let Some(cb) = callbacks.read().await.get(&task.task_id) {
-                cb(task.clone());
-            }
-
-            match state {
-                Err(error) => {
-                    parts.abort();
-                    let safe = parts.contiguous();
-                    task.bytes_downloaded = safe;
-                    let _ = sqlx::query("UPDATE DownloadTasks SET bytes_downloaded = ? WHERE task_id = ?")
-                        .bind(safe as i64)
-                        .bind(&task.task_id)
-                        .execute(&**pool)
-                        .await;
-                    let _ = fs::remove_file(&marker).await;
-                    return Some(Err(error));
-                }
-                Ok(true) => break,
-                Ok(false) => {}
-            }
-        }
-
-        let finished = parts.written();
-        let _ = fs::remove_file(&marker).await;
-        if finished != task.total_bytes {
-            let safe = parts.contiguous();
-            let _ = sqlx::query("UPDATE DownloadTasks SET bytes_downloaded = ? WHERE task_id = ?")
-                .bind(safe as i64)
-                .bind(&task.task_id)
-                .execute(&**pool)
-                .await;
-            return Some(Err(LibationError::NetworkError {
-                message: "The parallel download did not receive every byte.".to_string(),
-                is_transient: true,
-            }));
-        }
-        task.bytes_downloaded = finished;
-        let _ = sqlx::query("UPDATE DownloadTasks SET bytes_downloaded = ? WHERE task_id = ?")
-            .bind(finished as i64)
-            .bind(&task.task_id)
-            .execute(&**pool)
-            .await;
-        Some(Ok(()))
     }
 
     /// Update task status

@@ -954,7 +954,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         builder.SetSmallIcon(Resource.Drawable.vorath_notification)
             .SetContentTitle(_title)
             .SetSubText("VØRATH")
-            .SetContentText($"{chapter.Title} · {FormatTime(chapter.ElapsedMilliseconds)} / {(chapter.DurationMilliseconds > 0 ? FormatTime(chapter.DurationMilliseconds) : "--:--")}")
+            .SetContentText(chapter.Title)
             .SetContentIntent(contentPendingIntent)
             .SetDeleteIntent(dismissPendingIntent)
             .SetOngoing(_player?.IsPlaying == true)
