@@ -4,6 +4,7 @@ using Xunit;
 
 namespace Libation.Mobile.Core.Tests;
 
+[Collection("ChapterNoteStore")]
 public sealed class MainViewModelTests
 {
     [Fact]
