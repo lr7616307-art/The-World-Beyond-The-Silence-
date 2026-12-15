@@ -105,6 +105,7 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
         ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
         ArgumentException.ThrowIfNullOrWhiteSpace(reference);
         var fallbackTitle = Path.GetFileNameWithoutExtension(fileName);
+        try { if (AudioPath.IsReference(reference)) AudioPath.ReferencePersister?.Invoke(reference); } catch (Exception) { }
         return await Task.Run(() =>
         {
             if (source.CanSeek)

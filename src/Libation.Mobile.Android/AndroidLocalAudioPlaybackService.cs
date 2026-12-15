@@ -196,6 +196,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _lastStartId = startId;
         var requestedAction = intent?.Action;
         var requestedAsin = intent?.GetStringExtra(ExtraWidevineAsin);
+        // Android kills the app if startForegroundService() is not followed by startForeground().
+        if (requestedAction is ActionPlay or ActionPlayWidevineDash or ActionResume or ActionRestore)
+            SatisfyForegroundRequirement();
         try
         {
             // A notification can outlive the service process. Restore the saved session
@@ -303,12 +306,26 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                     requestedAsin!,
                     "Android could not prepare the protected Audible offline stream. Check the saved offline licence and cached audio, then retry.");
 
+            SatisfyForegroundRequirement();
             StopPlayback(clearRecovery: false);
+            try { StopForeground(StopForegroundFlags.Remove); } catch (Exception) { }
+            _isForeground = false;
             StopSelf(startId);
         }
 
         PublishPlaybackState();
         return StartCommandResult.NotSticky;
+    }
+
+    private void SatisfyForegroundRequirement()
+    {
+        if (_isForeground) return;
+        try
+        {
+            StartForeground(NotificationId, BuildNotification());
+            _isForeground = true;
+        }
+        catch (Exception) { }
     }
 
     private void StartPlayback(Intent intent, bool preserveNotification = false)

@@ -16,6 +16,9 @@ public static class AudioPath
     /// <summary>File name of a content:// reference (for example "Book.m4b"). Set by the platform.</summary>
     public static Func<string, string?>? ReferenceNameResolver { get; set; }
 
+    /// <summary>Asks the platform to keep read access to a picked reference after the app restarts. Best effort.</summary>
+    public static Action<string>? ReferencePersister { get; set; }
+
     /// <summary>Opens a private file or a reference for reading.</summary>
     public static Stream OpenRead(string path)
         => IsReference(path)
