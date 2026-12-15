@@ -35,6 +35,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public const string ActionRestore = "org.libationmobile.app.action.RESTORE";
     public const string ActionSetSleepTimer = "org.libationmobile.app.action.SET_SLEEP_TIMER";
     public const string ActionCancelSleepTimer = "org.libationmobile.app.action.CANCEL_SLEEP_TIMER";
+    public const string ActionSaveNote = "org.libationmobile.app.action.SAVE_NOTE";
     public const string ActionSetArtwork = "org.libationmobile.app.action.SET_ARTWORK";
     public const string ExtraFilePath = "file_path";
     public const string ExtraTrackPaths = "track_paths";
@@ -246,6 +247,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                     break;
                 case ActionNextChapter:
                     SeekChapter(forward: true);
+                    break;
+                case ActionSaveNote:
+                    SaveNoteFromNotification();
                     break;
                 case ActionSetSpeed:
                     SetPlaybackSpeed(intent.GetFloatExtra(ExtraSpeed, 1f));
@@ -950,6 +954,11 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             this, 4105, forwardIntent,
             PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
 
+        var noteIntent = new Intent(this, typeof(AndroidLocalAudioPlaybackService)).SetAction(ActionSaveNote);
+        var notePendingIntent = PendingIntent.GetService(
+            this, 4109, noteIntent,
+            PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
+
         var chapter = GetChapterPlaybackInfo();
         builder.SetSmallIcon(Resource.Drawable.vorath_notification)
             .SetContentTitle(_title)
@@ -963,7 +972,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             .AddAction(global::Android.Resource.Drawable.IcMediaRew, "−10 sec", rewindPendingIntent)
             .AddAction(actionIcon, actionLabel, controlPendingIntent)
             .AddAction(global::Android.Resource.Drawable.IcMediaFf, "+10 sec", forwardPendingIntent)
-            .AddAction(global::Android.Resource.Drawable.IcMediaNext, "Next chapter", nextPendingIntent);
+            .AddAction(global::Android.Resource.Drawable.IcMediaNext, "Next chapter", nextPendingIntent)
+            .AddAction(global::Android.Resource.Drawable.IcMenuEdit, "Save note", notePendingIntent);
         if (_coverBitmap is not null) builder.SetLargeIcon(_coverBitmap);
         // Android's media style gives the expanded notification a dedicated artwork area.
         UpdateMediaSession(chapter);
@@ -976,6 +986,45 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                 (int)Math.Min(chapter.ElapsedMilliseconds, int.MaxValue),
                 false);
         return builder.Build();
+    }
+
+    /// <summary>Saves a note at the live playback position. Works with the app closed; one tap makes one note.</summary>
+    private void SaveNoteFromNotification()
+    {
+        try
+        {
+            if (_player is null || _isWidevinePlayback)
+            {
+                ShowToast("Start an audiobook to save a note.");
+                return;
+            }
+            // Everything below belongs to the same moment: book, position, chapter and file.
+            var filePath = _currentFilePath;
+            var position = ReadPosition();
+            var chapterStarts = _chapterPositions.ToArray();
+            var chapterTitles = _chapterTitles.ToArray();
+            var trackPaths = _trackPaths.ToArray();
+            var trackDurations = _trackDurations.ToArray();
+            var bookId = Libation.Mobile.Core.ChapterNoteStore.ResolveActive(filePath);
+            if (bookId is null)
+            {
+                ShowToast("Could not find this audiobook. Open it once in VØRATH, then try again.");
+                return;
+            }
+            var location = Libation.Mobile.Core.ChapterNoteLocator.Locate(position, chapterStarts, chapterTitles, trackPaths, trackDurations);
+            Libation.Mobile.Core.ChapterNoteStore.Add(bookId, position, location);
+            ShowToast("Note saved · " + FormatTime(position));
+        }
+        catch (Exception)
+        {
+            ShowToast("Could not save the note.");
+        }
+    }
+
+    private void ShowToast(string message)
+    {
+        var handler = _checkpointHandler ?? new Handler(Looper.MainLooper!);
+        handler.Post(new Java.Lang.Runnable(() => global::Android.Widget.Toast.MakeText(this, message, global::Android.Widget.ToastLength.Short)?.Show()));
     }
 
     private void SetArtwork(string? path)

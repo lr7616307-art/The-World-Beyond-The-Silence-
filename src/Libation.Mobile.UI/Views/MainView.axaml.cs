@@ -3506,6 +3506,71 @@ public partial class MainView : UserControl
     private void OpenChaptersClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.OpenChapters();
 
+    // ---- Chapter notes ----
+    private void ChaptersTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ShowChaptersTab();
+    private void NotesTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ShowNotesTab();
+
+    private void SaveNoteFromPlayer()
+    {
+        // The position is read from the playback engine at this instant, not from the slider.
+        if (_localAudioPlayer is null || _viewModel.NowPlayingBook is null || _playingAudiobookId is null)
+        {
+            _viewModel.ShowNoteToast("Start an audiobook to save a note.");
+            return;
+        }
+        _viewModel.SaveNoteAt(Math.Max(0, _localAudioPlayer.PositionMilliseconds));
+    }
+
+    private void CoverTappedForNote(object? sender, Avalonia.Input.TappedEventArgs e) => SaveNoteFromPlayer();
+    private void NoteShortcutClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SaveNoteFromPlayer();
+
+    private void NoteMenuButtonClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string noteId }) _viewModel.OpenNoteMenu(noteId);
+    }
+    private void NoteRenameClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.BeginRenameNote();
+    private void NoteDeleteClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.BeginDeleteNote();
+    private void NoteRenameSaveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ConfirmRenameNote();
+    private void NoteDeleteConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ConfirmDeleteNote();
+    private void NoteDialogCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseNoteDialogs();
+    private void NoteDialogBackdropTapped(object? sender, Avalonia.Input.TappedEventArgs e)
+    {
+        // Only a tap on the dim area closes the menu, not a tap on its buttons.
+        if (ReferenceEquals(e.Source, sender)) _viewModel.CloseNoteDialogs();
+    }
+
+    /// <summary>Returns to the saved moment. Play or pause stays exactly as the listener left it.</summary>
+    private void NoteRowClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string noteId } || _localAudioPlayer is null) return;
+        var item = _viewModel.NowPlayingNoteItems.FirstOrDefault(i => i.NoteId == noteId);
+        var book = _viewModel.NowPlayingBook;
+        if (item?.Note is not { } note || book is null || _playingAudiobookId != book.Id || note.AudiobookId != book.Id)
+        {
+            _viewModel.ShowNoteToast("Open this audiobook to use its notes.");
+            return;
+        }
+        try
+        {
+            var target = ChapterNoteLocator.ResolveBookPosition(
+                note, book.IsMultiTrack ? book.Tracks : null, _localAudioPlayer.DurationMilliseconds);
+            if (target is not { } position)
+            {
+                _viewModel.ShowNoteToast("This note's position is no longer available in the audiobook.");
+                return;
+            }
+            _localAudioPlayer.Seek(position);
+            _pendingSeekTargetMs = position;
+            _pendingSeekSetAt = DateTimeOffset.UtcNow;
+            UpdatePlaybackProgressUi();
+            _viewModel.ShowNoteToast("Jumped to " + NoteListItem.FormatTime(position));
+        }
+        catch (Exception)
+        {
+            _viewModel.ShowNoteToast("Could not jump to that note.");
+        }
+    }
+
     private void CloseChaptersClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.CloseChapters();
 

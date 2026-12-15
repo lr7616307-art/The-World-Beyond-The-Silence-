@@ -277,6 +277,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public void SetNowPlayingBook(string audiobookId)
     {
         NowPlayingBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);
+        if (NowPlayingBook is { } playing && !string.IsNullOrWhiteSpace(playing.AudioFilePath))
+            ChapterNoteStore.SetActive(playing.Id, playing.AudioFilePath); // lets the notification save notes for this book
+        HookNoteStoreIfNeeded();
+        RefreshNotes();
         RefreshRecentlyPlayedBooks();
     }
 
@@ -2223,6 +2227,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (_isFullPlayerVisible) { CloseFullPlayer(); return true; }
         if (_isEditVisible) { CancelDetailBookEdit(); return true; }
         if (_isBookDetailsVisible) { CloseBookDetails(); return true; }
+        if (_isNoteMenuVisible || _isNoteRenameVisible || _isNoteDeleteVisible) { CloseNoteDialogs(); return true; }
         if (_isCoverEditorVisible) { CloseCoverEditor(); return true; }
         if (_isInfoVisible) { CloseBookInfo(); return true; }
         if (_isHomeSearchVisible) { CloseHomeSearch(); return true; }
@@ -2335,6 +2340,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     public void OpenChapters()
     {
+        ResetChaptersTab();
         OnPropertyChanged(nameof(NowPlayingChapterRows));
         if (NowPlayingBook is null) return;
         _isFullPlayerVisible = false;

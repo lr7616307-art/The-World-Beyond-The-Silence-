@@ -1204,7 +1204,54 @@
               <Button Grid.Column="1" Content="Done" Click="CloseChaptersClicked"/>
             </Grid>
             <TextBlock Text="{Binding NowPlayingBook.Title}" FontSize="13" Opacity="0.65" TextWrapping="Wrap"/>
-            <ItemsControl ItemsSource="{Binding NowPlayingChapterRows}" HorizontalAlignment="Stretch">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+              <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      AutomationProperties.Name="Chapters tab" Click="ChaptersTabClicked">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="Chapters" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  <Border Height="3" CornerRadius="2" Background="#8E78FF" IsVisible="{Binding IsChaptersTabSelected}"/>
+                </StackPanel>
+              </Button>
+              <Button Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="0,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      AutomationProperties.Name="Notes tab" Click="NotesTabClicked">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="Notes" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  <Border Height="3" CornerRadius="2" Background="#8E78FF" IsVisible="{Binding IsNotesTabSelected}"/>
+                </StackPanel>
+              </Button>
+            </Grid>
+            <StackPanel IsVisible="{Binding IsNotesTabSelected}" Spacing="0">
+              <StackPanel IsVisible="{Binding HasNoNowPlayingNotes}" Margin="12,28" Spacing="6">
+                <TextBlock Text="No notes yet" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                <TextBlock Text="Save important moments while listening by tapping the audiobook cover or using the Notes action in the playback notification."
+                           FontSize="12" Opacity="0.65" TextAlignment="Center" TextWrapping="Wrap"/>
+              </StackPanel>
+              <ItemsControl ItemsSource="{Binding NowPlayingNoteItems}" HorizontalAlignment="Stretch">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid>
+                      <TextBlock IsVisible="{Binding IsHeader}" Text="{Binding HeaderText}" FontSize="12" FontWeight="SemiBold" Foreground="#B9A5E8"
+                                 Margin="2,12,0,4" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                      <Grid IsVisible="{Binding IsNote}" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+                        <Button Grid.Column="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="12,8" CornerRadius="12"
+                                Background="#171321" BorderBrush="#51416F" BorderThickness="1" Tag="{Binding NoteId}" Click="NoteRowClicked">
+                          <StackPanel Spacing="1" HorizontalAlignment="Left">
+                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                            <TextBlock Text="{Binding Subtitle}" FontSize="11" Opacity="0.65" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                          </StackPanel>
+                        </Button>
+                        <Button Grid.Column="1" Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" Margin="4,0,0,0" CornerRadius="22"
+                                Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                AutomationProperties.Name="Note options" ToolTip.Tip="Note options" Tag="{Binding NoteId}" Click="NoteMenuButtonClicked">
+                          <Path Width="4" Height="18" Stretch="Uniform" Fill="#D8C7FF" Data="M 2,2 m -2,0 a 2,2 0 1,0 4,0 a 2,2 0 1,0 -4,0 M 2,10 m -2,0 a 2,2 0 1,0 4,0 a 2,2 0 1,0 -4,0 M 2,18 m -2,0 a 2,2 0 1,0 4,0 a 2,2 0 1,0 -4,0"/>
+                        </Button>
+                      </Grid>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding NowPlayingChapterRows}" HorizontalAlignment="Stretch" IsVisible="{Binding IsChaptersTabSelected}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14,12" Margin="0,0,0,8" CornerRadius="14"
@@ -1297,8 +1344,16 @@
 
       <Border Grid.Row="1" Margin="28,12" CornerRadius="18" ClipToBounds="True" Background="#171321"
               HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360" MaxHeight="360">
-        <ctl:AsyncCoverImage CoverPath="{Binding NowPlayingBook.CoverImagePath}" DecodeWidth="480"
-               Stretch="Uniform"/>
+        <Grid>
+          <ctl:AsyncCoverImage CoverPath="{Binding NowPlayingBook.CoverImagePath}" DecodeWidth="480"
+                 Stretch="Uniform"/>
+          <Border Background="Transparent" AutomationProperties.Name="Audiobook cover. Tap to save a note" Tapped="CoverTappedForNote"/>
+          <Button HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22"
+                  Background="#99000000" BorderBrush="#66FFFFFF" BorderThickness="1" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  AutomationProperties.Name="Save note" ToolTip.Tip="Save note" Click="NoteShortcutClicked">
+            <Path Width="16" Height="20" Stretch="Uniform" Fill="#FFFFFF" Data="M 5,3 H 19 V 22 L 12,17 L 5,22 Z"/>
+          </Button>
+        </Grid>
       </Border>
 
       <StackPanel Grid.Row="2" Margin="24,4,24,0" Spacing="4">
@@ -1431,6 +1486,46 @@
                 <Button Content="Close" FontSize="15" MinHeight="46" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,6,0,0" Click="CloseBookMenuClicked"/>
               </StackPanel>
             </Border>
+          </Border>
+          <Border Grid.Row="0" Background="#B3000000" IsVisible="{Binding IsNoteMenuVisible}" ZIndex="24" Tapped="NoteDialogBackdropTapped">
+            <Border Background="#171321" CornerRadius="18" Padding="16" VerticalAlignment="Bottom" Margin="12,12,12,24" BorderBrush="#69568D" BorderThickness="1">
+              <StackPanel Spacing="6">
+                <TextBlock Text="{Binding NoteMenuTitle}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxLines="1" Margin="4,0,0,6"/>
+                <Button Content="Rename" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        AutomationProperties.Name="Rename note" Click="NoteRenameClicked"/>
+                <Button Content="Delete" FontSize="15" MinHeight="46" Background="Transparent" Foreground="#FF7B83" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        AutomationProperties.Name="Delete note" Click="NoteDeleteClicked"/>
+              </StackPanel>
+            </Border>
+          </Border>
+          <Border Grid.Row="0" Background="#B3000000" IsVisible="{Binding IsNoteRenameVisible}" ZIndex="24">
+            <Border Background="#171321" CornerRadius="18" Padding="18" VerticalAlignment="Center" Margin="16" BorderBrush="#69568D" BorderThickness="1">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Rename note" FontSize="18" FontWeight="Bold"/>
+                <TextBox Text="{Binding NoteRenameText, Mode=TwoWay}" MaxLength="80" AutomationProperties.Name="Note title"/>
+                <TextBlock Text="{Binding NoteRenameError}" IsVisible="{Binding HasNoteRenameError}" Foreground="#FF7B83" FontSize="12"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                  <Button Grid.Column="0" Content="Cancel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,10" Click="NoteDialogCancelClicked"/>
+                  <Button Grid.Column="1" Content="Save" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,10" Background="#6D4AFF" Foreground="White" Click="NoteRenameSaveClicked"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </Border>
+          <Border Grid.Row="0" Background="#B3000000" IsVisible="{Binding IsNoteDeleteVisible}" ZIndex="24">
+            <Border Background="#171321" CornerRadius="18" Padding="18" VerticalAlignment="Center" Margin="16" BorderBrush="#69568D" BorderThickness="1">
+              <StackPanel Spacing="10">
+                <TextBlock Text="Delete note?" FontSize="18" FontWeight="Bold"/>
+                <TextBlock Text="{Binding NoteMenuTitle}" TextWrapping="Wrap" Opacity="0.85"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                  <Button Grid.Column="0" Content="Cancel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,10" Click="NoteDialogCancelClicked"/>
+                  <Button Grid.Column="1" Content="Delete" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,10" Background="#B3363B" Foreground="White" Click="NoteDeleteConfirmClicked"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+          </Border>
+          <Border Grid.Row="0" IsVisible="{Binding HasNoteToast}" ZIndex="30" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="16,0,16,96"
+                  Background="#E6211A2D" BorderBrush="#69568D" BorderThickness="1" CornerRadius="18" Padding="16,10" IsHitTestVisible="False">
+            <TextBlock Text="{Binding NoteToast}" FontSize="13" Foreground="#FFFFFF" TextWrapping="Wrap" TextAlignment="Center"/>
           </Border>
           <Border Grid.Row="0" Background="#0B0911" IsVisible="{Binding IsCoverEditorVisible}" ZIndex="22">
             <Border Background="#171321" CornerRadius="22" Padding="20" VerticalAlignment="Center" Margin="12" BorderBrush="#69568D" BorderThickness="1">
