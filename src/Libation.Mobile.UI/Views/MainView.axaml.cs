@@ -3521,8 +3521,11 @@ public partial class MainView : UserControl
         _viewModel.SaveNoteAt(Math.Max(0, _localAudioPlayer.PositionMilliseconds));
     }
 
-    private void CoverTappedForNote(object? sender, Avalonia.Input.TappedEventArgs e) => SaveNoteFromPlayer();
-    private void NoteShortcutClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SaveNoteFromPlayer();
+    private void CoverHeldForNote(object? sender, Avalonia.Input.HoldingRoutedEventArgs e)
+    {
+        if (e.HoldingState == Avalonia.Input.HoldingState.Started)
+            SaveNoteFromPlayer();
+    }
 
     private void NoteMenuButtonClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

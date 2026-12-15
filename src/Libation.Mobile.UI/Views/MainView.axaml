@@ -1347,12 +1347,7 @@
         <Grid>
           <ctl:AsyncCoverImage CoverPath="{Binding NowPlayingBook.CoverImagePath}" DecodeWidth="480"
                  Stretch="Uniform"/>
-          <Border Background="Transparent" AutomationProperties.Name="Audiobook cover. Tap to save a note" Tapped="CoverTappedForNote"/>
-          <Button HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22"
-                  Background="#99000000" BorderBrush="#66FFFFFF" BorderThickness="1" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                  AutomationProperties.Name="Save note" ToolTip.Tip="Save note" Click="NoteShortcutClicked">
-            <Path Width="16" Height="20" Stretch="Uniform" Fill="#FFFFFF" Data="M 5,3 H 19 V 22 L 12,17 L 5,22 Z"/>
-          </Button>
+          <Border Background="Transparent" AutomationProperties.Name="Audiobook cover. Press and hold to save a note" IsHoldWithMouseEnabled="True" Holding="CoverHeldForNote"/>
         </Grid>
       </Border>
 

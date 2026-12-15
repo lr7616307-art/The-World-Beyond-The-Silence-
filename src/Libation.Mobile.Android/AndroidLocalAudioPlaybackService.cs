@@ -58,6 +58,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     private const string ChannelId = "libation_audiobook_playback";
     private const int NotificationId = 4102;
+    private const string NoteChannelId = "libation_audiobook_note";
+    private const int NoteNotificationId = 4110;
+    private bool? _noteNotificationPlaying;
     private static readonly UUID WidevineUuid = UUID.FromString("edef8ba9-79d6-4ace-a3c8-27dcd51d21ed");
     private IExoPlayer? _player;
     private string _title = "Audiobook";
@@ -906,6 +909,58 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         });
     }
 
+    /// <summary>
+    /// The media notification can only show five buttons, so "Save note" lives in a second quiet,
+    /// lock-screen-visible notification. It is only re-posted when the play state changes.
+    /// </summary>
+    private void PostSaveNoteNotification(bool isPlaying)
+    {
+        if (_noteNotificationPlaying == isPlaying) return;
+        try
+        {
+            var manager = (NotificationManager?)GetSystemService(NotificationService);
+            if (manager is null) return;
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.O)
+                manager.CreateNotificationChannel(new NotificationChannel(
+                    NoteChannelId, "Save note", NotificationImportance.Low)
+                {
+                    Description = "Quick button to save a note while listening",
+                    LockscreenVisibility = NotificationVisibility.Public
+                });
+            var builder = Build.VERSION.SdkInt >= BuildVersionCodes.O
+                ? new Notification.Builder(this, NoteChannelId)
+                : new Notification.Builder(this);
+            var noteIntent = new Intent(this, typeof(AndroidLocalAudioPlaybackService)).SetAction(ActionSaveNote);
+            var notePending = Build.VERSION.SdkInt >= BuildVersionCodes.O
+                ? PendingIntent.GetForegroundService(this, 4111, noteIntent,
+                    PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)
+                : PendingIntent.GetService(this, 4111, noteIntent,
+                    PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
+            builder.SetSmallIcon(global::Android.Resource.Drawable.IcMenuEdit)
+                .SetContentTitle("Save note")
+                .SetContentText("Tap to save a note at this moment")
+                .SetOngoing(true)
+                .SetOnlyAlertOnce(true)
+                .SetShowWhen(false)
+                .SetVisibility(NotificationVisibility.Public)
+                .SetPriority((int)NotificationPriority.Low)
+                .AddAction(global::Android.Resource.Drawable.IcMenuEdit, "Save note", notePending);
+            manager.Notify(NoteNotificationId, builder.Build());
+            _noteNotificationPlaying = isPlaying;
+        }
+        catch (Exception) { }
+    }
+
+    private void CancelSaveNoteNotification()
+    {
+        _noteNotificationPlaying = null;
+        try
+        {
+            ((NotificationManager?)GetSystemService(NotificationService))?.Cancel(NoteNotificationId);
+        }
+        catch (Exception) { }
+    }
+
     private Notification BuildNotification()
     {
         var builder = Build.VERSION.SdkInt >= BuildVersionCodes.O
@@ -1192,6 +1247,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
         var notification = BuildNotification();
         var manager = (NotificationManager?)GetSystemService(NotificationService);
+        PostSaveNoteNotification(_player.IsPlaying);
         if (_player.IsPlaying)
         {
             if (!_isForeground)
@@ -1228,6 +1284,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _isForeground = false;
         var manager = (NotificationManager?)GetSystemService(NotificationService);
         manager?.Cancel(NotificationId);
+        CancelSaveNoteNotification();
     }
 
     private long ReadPosition()
@@ -1295,6 +1352,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     public override void OnDestroy()
     {
+        CancelSaveNoteNotification();
         SavePlaybackSnapshot();
         if (_checkpointRunnable is not null)
             _checkpointHandler?.RemoveCallbacks(_checkpointRunnable);
