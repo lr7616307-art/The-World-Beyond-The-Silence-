@@ -352,10 +352,13 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _playbackSpeed = 1f;
         _notificationDismissed = false;
 
-        // Android requires a service started with startForegroundService() to
-        // promote itself promptly. MediaPlayer.Prepare() can block while a
-        // large local audiobook is inspected, so promote before preparing it.
-        PromoteToForeground(BuildNotification());
+        // A new foreground-service launch must promote promptly. A recovery of an
+        // already-paused session should keep the existing notification detached/clearable.
+        var initialNotification = BuildNotification();
+        if (!preserveNotification || intent.GetBooleanExtra(ExtraAutoPlay, true) || IsPauseGracePeriod())
+            PromoteToForeground(initialNotification);
+        else
+            ((NotificationManager?)GetSystemService(NotificationService))?.Notify(NotificationId, initialNotification);
 
         _player = new ExoPlayerBuilder(this).Build();
         _player.AddListener(this);
