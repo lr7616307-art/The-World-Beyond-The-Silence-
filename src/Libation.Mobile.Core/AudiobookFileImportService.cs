@@ -21,6 +21,9 @@ public sealed record AudiobookImportResult(
 
     /// <summary>Duration read from the file, 0 when unknown.</summary>
     public long DurationMilliseconds { get; init; }
+
+    /// <summary>The file's own embedded title tag (empty when it has none).</summary>
+    public string TrackTitle { get; init; } = string.Empty;
 }
 
 /// <summary>One file of a multi-file book offered to the importer.</summary>
@@ -162,7 +165,7 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
             var result = await ImportReferenceAsync(audiobookId, file.FileName, file.Reference, file.Source, cancellationToken);
             first ??= result;
             totalSize += result.FileSizeBytes;
-            tracks.Add(new AudioTrack(file.Reference, result.DurationMilliseconds, Path.GetFileNameWithoutExtension(file.FileName)));
+            tracks.Add(new AudioTrack(file.Reference, result.DurationMilliseconds, !string.IsNullOrWhiteSpace(result.TrackTitle) ? result.TrackTitle : Path.GetFileNameWithoutExtension(file.FileName)));
         }
         var total = AudioTrackTimeline.TotalDuration(tracks);
         return first! with
@@ -221,7 +224,8 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
         var coverPath = SaveEmbeddedCover(id, track.EmbeddedPictures.FirstOrDefault()?.PictureData);
         return new AudiobookImportResult(audioPath, title, author, narrator, length, description, fileSizeBytes, coverPath, chapters)
         {
-            DurationMilliseconds = durationMs
+            DurationMilliseconds = durationMs,
+            TrackTitle = track.Title?.Trim() ?? string.Empty
         };
     }
 
