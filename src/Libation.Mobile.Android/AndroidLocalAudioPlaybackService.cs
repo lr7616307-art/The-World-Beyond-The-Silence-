@@ -198,6 +198,13 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         var requestedAsin = intent?.GetStringExtra(ExtraWidevineAsin);
         try
         {
+            // A notification can outlive the service process. Restore the saved session
+            // before dispatching transport actions so taps still operate on the right book.
+            if (_player is null && requestedAction is
+                (ActionPause or ActionSeek or ActionRewind or ActionForward or
+                 ActionPreviousChapter or ActionNextChapter or ActionSetChapterPositions or ActionSetArtwork))
+                RestoreSavedPlayback();
+
             switch (intent?.Action)
             {
                 case ActionPlay:
@@ -304,7 +311,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         return StartCommandResult.NotSticky;
     }
 
-    private void StartPlayback(Intent intent)
+    private void StartPlayback(Intent intent, bool preserveNotification = false)
     {
         var path = intent.GetStringExtra(ExtraFilePath);
         var trackPaths = intent.GetStringArrayExtra(ExtraTrackPaths);
@@ -322,7 +329,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         if (!Libation.Mobile.Core.AudioPath.Exists(path))
             throw new FileNotFoundException("Audiobook audio file was not found.", path);
 
-        DismissPlaybackNotification();
+        if (!preserveNotification)
+            DismissPlaybackNotification();
         StopPlayer();
         _title = intent.GetStringExtra(ExtraTitle);
         if (string.IsNullOrWhiteSpace(_title))
@@ -734,7 +742,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         intent.PutExtra(ExtraPosition, snapshot.PositionMilliseconds);
         intent.PutExtra(ExtraSpeed, snapshot.PlaybackSpeed);
         intent.PutExtra(ExtraAutoPlay, forceAutoPlay || snapshot.WasPlaying);
-        StartPlayback(intent);
+        StartPlayback(intent, preserveNotification: true);
     }
 
     private void SetSleepTimer(Intent intent)
