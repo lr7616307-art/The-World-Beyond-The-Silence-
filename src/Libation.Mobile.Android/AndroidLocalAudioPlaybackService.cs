@@ -1270,7 +1270,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     private void MarkPlaybackPaused()
     {
-        if (_player is null || _player.IsPlaying) return;
+        if (_player is null) return;
+        // Pause callbacks can arrive before ExoPlayer's IsPlaying flag settles.
+        // The caller only invokes this for an explicit pause/non-playing state.
         _pausedAtUtcTicks ??= DateTime.UtcNow.Ticks;
         PersistPauseTimestamp();
     }
