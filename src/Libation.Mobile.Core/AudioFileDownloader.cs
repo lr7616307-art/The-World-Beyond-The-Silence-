@@ -12,9 +12,12 @@ public sealed class AudioFileDownloader
 {
     private readonly HttpClient _httpClient;
     private readonly long _maximumBytes;
+    private readonly long _segmentedMinimumBytes;
 
-    public AudioFileDownloader(HttpClient httpClient, long maximumBytes = 4L * 1024 * 1024 * 1024)
+    public AudioFileDownloader(HttpClient httpClient, long maximumBytes = 4L * 1024 * 1024 * 1024,
+        long segmentedMinimumBytes = SegmentedHttpDownload.DefaultMinimumBytes)
     {
+        _segmentedMinimumBytes = segmentedMinimumBytes;
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         if (maximumBytes <= 0)
             throw new ArgumentOutOfRangeException(nameof(maximumBytes));
@@ -39,6 +42,23 @@ public sealed class AudioFileDownloader
             ?? throw new ArgumentException("Destination must include a parent directory.", nameof(destinationPath));
         Directory.CreateDirectory(directory);
         var partialPath = fullPath + ".part";
+
+        // A parallel transfer that was cut off by the app being killed only vouches for its gap-free part.
+        var marker = SegmentedHttpDownload.MarkerPath(partialPath);
+        if (File.Exists(marker))
+        {
+            try
+            {
+                if (File.Exists(partialPath) && long.TryParse(File.ReadAllText(marker).Trim(), out var safe) && safe >= 0 &&
+                    new FileInfo(partialPath).Length > safe)
+                {
+                    using var trim = new FileStream(partialPath, FileMode.Open, FileAccess.Write, FileShare.None);
+                    trim.SetLength(safe);
+                }
+                File.Delete(marker);
+            }
+            catch (IOException) { TryDelete(partialPath); }
+        }
 
         var existingBytes = File.Exists(partialPath) ? new FileInfo(partialPath).Length : 0L;
         if (existingBytes > _maximumBytes)
@@ -116,6 +136,22 @@ public sealed class AudioFileDownloader
             throw new InvalidDataException("The saved partial download is larger than the provider resource.");
         }
 
+        // Large file, and the server proves it can serve exact ranges: fetch it in a few parallel parts.
+        if (totalBytes is { } wholeSize && wholeSize - existingBytes >= _segmentedMinimumBytes &&
+            (isRangeResponse || response.Headers.AcceptRanges.Contains("bytes")))
+        {
+            var probed = await SegmentedHttpDownload.ProbeAsync(_httpClient, authorizedDownloadUri, requestHeaders, existingBytes, cancellationToken)
+                .ConfigureAwait(false);
+            if (probed == wholeSize)
+            {
+                response.Dispose();
+                await SegmentedHttpDownload.RunAsync(_httpClient, authorizedDownloadUri, requestHeaders, partialPath,
+                    existingBytes, wholeSize, progress, cancellationToken).ConfigureAwait(false);
+                File.Move(partialPath, fullPath, overwrite: true);
+                return new AudioDownloadResult(fullPath, wholeSize);
+            }
+        }
+
         long received = existingBytes;
         progress?.Report(new AudioDownloadProgress(received, totalBytes));
         await using var input = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -124,14 +160,22 @@ public sealed class AudioFileDownloader
             isRangeResponse ? FileMode.Append : FileMode.Create,
             FileAccess.Write,
             FileShare.None,
-            bufferSize: 64 * 1024,
+            bufferSize: 128 * 1024,
             useAsync: true);
 
-        var buffer = new byte[64 * 1024];
+        var buffer = new byte[128 * 1024];
         while (true)
         {
-            var read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken)
-                .ConfigureAwait(false);
+            int read;
+            using (var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                idle.CancelAfter(SegmentedHttpDownload.StallTimeout);
+                try { read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), idle.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new IOException("The download stalled. Partial data has been retained for resume.");
+                }
+            }
             if (read == 0) break;
             if (read > _maximumBytes - received)
                 throw new InvalidDataException("The audiobook exceeds the configured download size limit.");
