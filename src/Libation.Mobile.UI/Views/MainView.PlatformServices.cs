@@ -149,22 +149,9 @@ public partial class MainView
 
     public static MainView CreatePlatformView()
     {
-        var view = new MainView();
-        var signInViewModel = PlatformSignInViewModelFactory?.Invoke();
-        if (signInViewModel is not null
-            && view.FindControl<StackPanel>("AccountContentPanel") is { } accountStack)
-        {
-            // Navigation uses visibility-switched page panels, not a TabControl.
-            // Attach the account tile directly beneath the Accounts heading so
-            // it is present even on a fresh, logged-out installation.
-            accountStack.Children.Insert(
-                Math.Min(1, accountStack.Children.Count),
-                AudibleSignInPanel.Create(
-                    signInViewModel,
-                    () => view.AudibleSignInClicked(null, new Avalonia.Interactivity.RoutedEventArgs())));
-        }
-
-        return view;
+        // Keep view creation lean. Account sign-in state and add-on discovery are
+        // attached lazily when the user opens Account, not on the cold-start path.
+        return new MainView();
     }
 }
 
