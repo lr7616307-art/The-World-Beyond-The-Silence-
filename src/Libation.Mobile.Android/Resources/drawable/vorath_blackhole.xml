@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="240dp"
+    android:viewportWidth="240"
+    android:viewportHeight="240">
+  <!-- Luminous accretion disk -->
+  <path
+      android:fillColor="#241332"
+      android:fillAlpha="0.96"
+      android:pathData="M 12,120 C 42,62 198,62 228,120 C 198,178 42,178 12,120 Z"/>
+  <path
+      android:fillColor="#00000000"
+      android:strokeColor="#68418D"
+      android:strokeAlpha="0.9"
+      android:strokeWidth="15"
+      android:pathData="M 17,120 C 49,77 191,77 223,120"/>
+  <path
+      android:fillColor="#00000000"
+      android:strokeColor="#B88AE8"
+      android:strokeAlpha="0.92"
+      android:strokeWidth="5"
+      android:pathData="M 20,116 C 55,86 185,86 220,116"/>
+  <path
+      android:fillColor="#00000000"
+      android:strokeColor="#8B5DB8"
+      android:strokeAlpha="0.95"
+      android:strokeWidth="8"
+      android:pathData="M 20,128 C 57,158 183,158 220,128"/>
+  <path
+      android:fillColor="#00000000"
+      android:strokeColor="#E1C7FF"
+      android:strokeAlpha="0.72"
+      android:strokeWidth="2"
+      android:pathData="M 35,108 C 72,92 168,92 205,108"/>
+  <!-- Event horizon and photon ring -->
+  <path
+      android:fillColor="#080610"
+      android:strokeColor="#D4B2FF"
+      android:strokeWidth="4"
+      android:pathData="M 120,68 A 52,52 0 1,0 120,172 A 52,52 0 1,0 120,68 Z"/>
+  <path
+      android:fillColor="#030208"
+      android:strokeColor="#704A98"
+      android:strokeAlpha="0.9"
+      android:strokeWidth="3"
+      android:pathData="M 120,82 A 38,38 0 1,0 120,158 A 38,38 0 1,0 120,82 Z"/>
+  <!-- Small distant stars -->
+  <path android:fillColor="#E8D8FF" android:fillAlpha="0.9" android:pathData="M 39,45 A 2,2 0 1,0 39,49 A 2,2 0 1,0 39,45 Z"/>
+  <path android:fillColor="#BFA0E5" android:fillAlpha="0.8" android:pathData="M 194,42 A 1.8,1.8 0 1,0 194,45.6 A 1.8,1.8 0 1,0 194,42 Z"/>
+  <path android:fillColor="#E8D8FF" android:fillAlpha="0.75" android:pathData="M 205,190 A 1.6,1.6 0 1,0 205,193.2 A 1.6,1.6 0 1,0 205,190 Z"/>
+  <path android:fillColor="#A98BCB" android:fillAlpha="0.8" android:pathData="M 29,185 A 1.5,1.5 0 1,0 29,188 A 1.5,1.5 0 1,0 29,185 Z"/>
+</vector>
