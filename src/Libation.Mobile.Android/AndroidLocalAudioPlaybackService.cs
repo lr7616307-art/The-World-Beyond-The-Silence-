@@ -999,10 +999,6 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             this, 4105, forwardIntent,
             PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
 
-        var noteIntent = new Intent(this, typeof(AndroidLocalAudioPlaybackService)).SetAction(ActionSaveNote);
-        var notePendingIntent = PendingIntent.GetService(
-            this, 4109, noteIntent,
-            PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
 
         var chapter = GetChapterPlaybackInfo();
         builder.SetSmallIcon(Resource.Drawable.vorath_notification)
@@ -1013,12 +1009,13 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             .SetDeleteIntent(dismissPendingIntent)
             .SetOngoing(_player?.IsPlaying == true || IsPauseGracePeriod())
             .SetOnlyAlertOnce(true)
+            .SetVisibility(NotificationVisibility.Public)
+            .SetCategory(Notification.CategoryTransport)
             .AddAction(global::Android.Resource.Drawable.IcMediaPrevious, "Previous chapter", previousPendingIntent)
             .AddAction(global::Android.Resource.Drawable.IcMediaRew, "−10 sec", rewindPendingIntent)
             .AddAction(actionIcon, actionLabel, controlPendingIntent)
             .AddAction(global::Android.Resource.Drawable.IcMediaFf, "+10 sec", forwardPendingIntent)
-            .AddAction(global::Android.Resource.Drawable.IcMediaNext, "Next chapter", nextPendingIntent)
-            .AddAction(Resource.Drawable.ic_note_star_plus, "Save note", notePendingIntent);
+            .AddAction(global::Android.Resource.Drawable.IcMediaNext, "Next chapter", nextPendingIntent);
         if (_coverBitmap is not null) builder.SetLargeIcon(_coverBitmap);
         // Android's media style gives the expanded notification a dedicated artwork area.
         UpdateMediaSession(chapter);
