@@ -19,9 +19,13 @@ namespace Libation.Mobile.Android;
     DataScheme = "vorath", DataHost = "telegram-add")]
 public class MainActivity : AvaloniaMainActivity
 {
+    private static readonly System.Diagnostics.Stopwatch ColdStartClock = System.Diagnostics.Stopwatch.StartNew();
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
+        Libation.Mobile.Core.DiagnosticLog.Write($"startup milestone: MainActivity OnCreate entered at {ColdStartClock.ElapsedMilliseconds}ms");
         base.OnCreate(savedInstanceState);
+        Libation.Mobile.Core.DiagnosticLog.Write($"startup milestone: Avalonia Activity base OnCreate completed at {ColdStartClock.ElapsedMilliseconds}ms");
         HandleAddonIntent(Intent);
         if (savedInstanceState is null && Intent?.GetBooleanExtra("open_player", false) == true) MainView.OpenPlayerFromNotification();
     }
