@@ -68,6 +68,7 @@ public partial class MainView : UserControl
     private bool _isSavingPlaybackPosition;
     private bool _isUpdatingPlaybackSlider;
     private bool _isSeekingPlaybackSlider;
+    private bool _audibleSignInPanelAttached;
     private CancellationTokenSource? _chapterMetadataLoadCts;
     private string? _chapterMetadataLoadBookId;
     private string? _chapterInfoStatusBookId;
@@ -78,16 +79,39 @@ public partial class MainView : UserControl
 
     private readonly UiStallWatchdog _stallWatchdog;
 
+    private static T MeasureStartupStep<T>(string name, Func<T> action)
+    {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        try { return action(); }
+        finally { DiagnosticLog.Write($"startup step '{name}' completed in {timer.ElapsedMilliseconds}ms"); }
+    }
+
+    private void AttachAudibleSignInPanel()
+    {
+        if (_audibleSignInPanelAttached || PlatformSignInViewModelFactory?.Invoke() is not { } signInViewModel)
+            return;
+        if (this.FindControl<StackPanel>("AccountContentPanel") is not { } accountStack)
+            return;
+
+        accountStack.Children.Insert(
+            Math.Min(1, accountStack.Children.Count),
+            AudibleSignInPanel.Create(
+                signInViewModel,
+                () => AudibleSignInClicked(null, new Avalonia.Interactivity.RoutedEventArgs())));
+        _audibleSignInPanelAttached = true;
+        DiagnosticLog.Write("startup step 'Audible sign-in panel attached' completed");
+    }
+
     public MainView()
     {
         DiagnosticLog.Write("app view created");
         _stallWatchdog = new UiStallWatchdog();
         var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var repository = new JsonLibraryRepository(Path.Combine(dataDirectory, "library.json"));
-        var queue = PlatformDownloadQueueFactory?.Invoke()
+        var queue = MeasureStartupStep("download queue factory", () => PlatformDownloadQueueFactory?.Invoke())
             ?? new JsonDownloadQueue(Path.Combine(dataDirectory, "download-queue.json"));
         _downloadQueue = queue;
-        var provider = PlatformLibraryCatalogProviderFactory?.Invoke();
+        var provider = MeasureStartupStep("library provider factory", () => PlatformLibraryCatalogProviderFactory?.Invoke());
         var syncService = provider is null ? null : new LibrarySyncService(provider, repository);
         var syncStateStore = new JsonSyncStateStore(Path.Combine(dataDirectory, "library-sync-state.json"));
         var downloadSettingsStore = new JsonDownloadSettingsStore(Path.Combine(dataDirectory, "download-settings.json"));
@@ -96,14 +120,14 @@ public partial class MainView : UserControl
         var audioImport = new LocalAudioImportService(audioDirectory);
         var telegramStore = new JsonTelegramCatalogueStore(Path.Combine(dataDirectory, "telegram-catalogue.json"));
         MainViewModel? constructedViewModel = null;
-        var torrentServices = PlatformTorrentFactory?.Invoke(
-            repository, dataDirectory, () => constructedViewModel?.CurrentDownloadSettings.DeleteArchivesAfterImport ?? false);
-        var telegramMessageSource = PlatformTelegramMessageSourceFactory?.Invoke();
-        var audiobookBayAccountService = PlatformAudiobookBayAccountServiceFactory?.Invoke();
+        var torrentServices = MeasureStartupStep("torrent services factory", () => PlatformTorrentFactory?.Invoke(
+            repository, dataDirectory, () => constructedViewModel?.CurrentDownloadSettings.DeleteArchivesAfterImport ?? false));
+        var telegramMessageSource = MeasureStartupStep("Telegram message source factory", () => PlatformTelegramMessageSourceFactory?.Invoke());
+        var audiobookBayAccountService = MeasureStartupStep("Audiobook Bay account factory", () => PlatformAudiobookBayAccountServiceFactory?.Invoke());
         _viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
             syncStateStore, PlatformWidevineDiagnosticFactory, new AudiobookFileImportService(audioImport, coverDirectory),
-            PlatformAudiobookDetailsProviderFactory?.Invoke(), downloadSettingsStore,
-            PlatformTelegramAccountServiceFactory?.Invoke(),
+            MeasureStartupStep("audiobook details provider factory", () => PlatformAudiobookDetailsProviderFactory?.Invoke()), downloadSettingsStore,
+            MeasureStartupStep("Telegram account factory", () => PlatformTelegramAccountServiceFactory?.Invoke()),
             telegramMessageSource is { } telegramSource
                 ? new TelegramCatalogueService(telegramSource, telegramStore, repository) { CoverDirectory = coverDirectory }
                 : null,
@@ -111,7 +135,7 @@ public partial class MainView : UserControl
             audiobookBayAccountService);
         constructedViewModel = _viewModel;
         _viewModel.TelegramUploader = telegramMessageSource as ITelegramUploader;
-        _viewModel.AudibleLibraryAddPage = PlatformAudibleLibraryAddPageFactory?.Invoke();
+        _viewModel.AudibleLibraryAddPage = MeasureStartupStep("Audible library add factory", () => PlatformAudibleLibraryAddPageFactory?.Invoke());
         _viewModel.AudibleMarketplaceProvider = PlatformAudibleMarketplaceProvider;
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
             () => CurrentStorageProvider(),
@@ -125,7 +149,7 @@ public partial class MainView : UserControl
             cancellationToken => PlatformAudibleDownloadSourceFactory is null
                 ? Task.FromResult<IAuthorizedAudioDownloadSource?>(null)
                 : PlatformAudibleDownloadSourceFactory(_viewModel.CurrentDownloadSettings.AudibleQuality, cancellationToken));
-        var directFetcher = PlatformDirectAudiobookFetcherFactory?.Invoke();
+        var directFetcher = MeasureStartupStep("direct audiobook fetcher factory", () => PlatformDirectAudiobookFetcherFactory?.Invoke());
         if (directFetcher is not null)
             directFetcher.BookInfoLookup = async (queueItem, lookupToken) =>
             {
@@ -145,9 +169,9 @@ public partial class MainView : UserControl
             () => _viewModel.CurrentDownloadSettings.AudibleQuality,
             new[]
             {
-                PlatformTelegramTransportFactory?.Invoke(
+                MeasureStartupStep("Telegram transport factory", () => PlatformTelegramTransportFactory?.Invoke(
                     telegramStore, Path.Combine(dataDirectory, "telegram-staging"),
-                    () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport),
+                    () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport)),
                 torrentServices?.Transport
             }.OfType<IDownloadTransport>().ToArray());
         // The platform player adapter is created after the first Home frame.
@@ -248,12 +272,24 @@ public partial class MainView : UserControl
         _liveInstance = this;
         DiagnosticLog.Write($"startup milestone: MainView attached after {_viewConstructionClock.ElapsedMilliseconds}ms");
         RunPendingTelegramAdd();
-        RefreshTelegramXAddon();
         if (this.FindControl<Avalonia.Controls.StackPanel>("AccountContentPanel") is { } accountPanel)
+        {
             accountPanel.PropertyChanged += (_, args) =>
             {
-                if (args.Property == Avalonia.Visual.IsVisibleProperty && accountPanel.IsVisible) RefreshTelegramXAddon();
+                if (args.Property == Avalonia.Visual.IsVisibleProperty && accountPanel.IsVisible)
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        AttachAudibleSignInPanel();
+                        RefreshTelegramXAddon();
+                    }, DispatcherPriority.Background);
             };
+            if (accountPanel.IsVisible)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    AttachAudibleSignInPanel();
+                    RefreshTelegramXAddon();
+                }, DispatcherPriority.Background);
+        }
         _playbackProgressTimer.Tick -= PlaybackProgressTimerTick;
         _playbackProgressTimer.Tick += PlaybackProgressTimerTick;
         _playbackCheckpointTimer.Tick -= PlaybackCheckpointTimerTick;
