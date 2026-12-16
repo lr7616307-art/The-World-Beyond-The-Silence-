@@ -806,6 +806,29 @@
                     Padding="16,14" IsEnabled="{Binding IsAudiobookBayConnected}" Click="AudiobookBayOpenSearchClicked"/>
             <Button Content="Show Latest Audiobook" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                     Padding="16,14" IsEnabled="{Binding IsAudiobookBayConnected}" Click="AudiobookBayOpenLatestClicked"/>
+
+            <Border CornerRadius="16" Padding="14" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
+              <StackPanel Spacing="10">
+                <TextBlock Text="ADD TORRENT" FontSize="11" LetterSpacing="2" Foreground="#B9A5E8"/>
+                <TextBlock Text="Add an audiobook using a magnet link or a .torrent file."
+                           FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                <TextBox Text="{Binding TorrentMagnetInput, UpdateSourceTrigger=PropertyChanged}"
+                         PlaceholderText="Paste magnet link here"
+                         IsEnabled="{Binding CanUseTorrents}"
+                         Watermark="magnet:?xt=urn:btih:…"/>
+                <Button Content="Add magnet link" HorizontalAlignment="Stretch"
+                        IsEnabled="{Binding CanAddTorrentMagnet}"
+                        Click="AddTorrentMagnetClicked"/>
+                <Button Content="Choose .torrent file" HorizontalAlignment="Stretch"
+                        IsEnabled="{Binding CanAddTorrentFile}"
+                        Click="AddTorrentFileClicked"/>
+                <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsTorrentBusy}"/>
+                <TextBlock Text="{Binding TorrentStatus}" IsVisible="{Binding HasTorrentStatus}"
+                           FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
+                <TextBlock Text="Only add torrents for audiobooks you have the legal right to download."
+                           FontSize="11" Opacity="0.6" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
           </StackPanel>
 
           <!-- Home: send a book to Telegram -->
