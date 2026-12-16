@@ -13,6 +13,7 @@ public partial class MainView : UserControl
 {
     private readonly MainViewModel _viewModel;
     private readonly System.Diagnostics.Stopwatch _viewConstructionClock = System.Diagnostics.Stopwatch.StartNew();
+    private Avalonia.Threading.DispatcherTimer? _startupSplashTimer;
     private static WeakReference<MainView>? _activeView;
     private static IStorageProvider? _lastStorageProvider;
 
@@ -267,9 +268,50 @@ public partial class MainView : UserControl
         Unloaded += MainViewUnloaded;
     }
 
+    private void StartStartupSplashAnimation()
+    {
+        var overlay = this.FindControl<Avalonia.Controls.Border>("StartupSplashOverlay");
+        var artwork = this.FindControl<Avalonia.Controls.Image>("StartupSplashArtwork");
+        if (overlay is null || artwork is null)
+            return;
+
+        _startupSplashTimer?.Stop();
+        overlay.Opacity = 1;
+        overlay.IsVisible = true;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        _startupSplashTimer = new Avalonia.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(16)
+        };
+        _startupSplashTimer.Tick += (_, _) =>
+        {
+            var elapsed = clock.Elapsed.TotalMilliseconds;
+            var reveal = Math.Clamp(elapsed / 2250d, 0d, 1d);
+            var scale = 1d + (0.025d * reveal);
+            artwork.RenderTransform = new Avalonia.Media.ScaleTransform(scale, scale);
+
+            // Hold the artwork during the reveal, then fade smoothly into the already
+            // constructed Home view. This uses a single lightweight timer, not video.
+            const double fadeStartMs = 1600d;
+            const double fadeDurationMs = 650d;
+            if (elapsed >= fadeStartMs)
+                overlay.Opacity = 1d - Math.Clamp((elapsed - fadeStartMs) / fadeDurationMs, 0d, 1d);
+
+            if (elapsed < fadeStartMs + fadeDurationMs)
+                return;
+
+            _startupSplashTimer?.Stop();
+            overlay.Opacity = 0;
+            overlay.IsVisible = false;
+        };
+        _startupSplashTimer.Start();
+        DiagnosticLog.Write("startup splash: cinematic artwork reveal started");
+    }
+
     private void MainViewLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _liveInstance = this;
+        StartStartupSplashAnimation();
         DiagnosticLog.Write($"startup milestone: MainView attached after {_viewConstructionClock.ElapsedMilliseconds}ms");
         RunPendingTelegramAdd();
         if (this.FindControl<Avalonia.Controls.StackPanel>("AccountContentPanel") is { } accountPanel)
