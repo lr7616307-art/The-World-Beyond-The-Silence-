@@ -2740,6 +2740,80 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// Loads only the local catalogue and saved navigation state needed for the first usable frame.
+    /// Network/account work and catalogue repair are deliberately deferred to CompleteStartupInitializationAsync.
+    /// </summary>
+    public async Task InitializeForFastStartupAsync(CancellationToken cancellationToken = default)
+    {
+        var savedUiState = _hasLoadedLibraryOnce ? null : await Task.Run(AppUiStateStore.Load, cancellationToken);
+        await _loadGate.WaitAsync(cancellationToken);
+        try
+        {
+            IsLoading = true;
+            ErrorMessage = string.Empty;
+            await _repository.EnsureInitializedAsync(InitialSamples, cancellationToken);
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            ApplyFilter(_allBooks);
+            RefreshAudibleBooks(_allBooks);
+            if (savedUiState is not null)
+            {
+                RestoreUiState(savedUiState);
+                RestoreOpenBook(savedUiState.OpenBookId);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception)
+        {
+            ErrorMessage = "Could not load local data. Check app storage and try again.";
+            _allBooks = [];
+            ApplyFilter(_allBooks);
+        }
+        finally
+        {
+            IsLoading = false;
+            FinishInitialLibraryLoad();
+            _loadGate.Release();
+        }
+    }
+
+    /// <summary>Completes non-critical startup work after Home is already interactive.</summary>
+    public async Task CompleteStartupInitializationAsync(CancellationToken cancellationToken = default)
+    {
+        await _loadGate.WaitAsync(cancellationToken);
+        try
+        {
+            RestoreTelegramUploads();
+            await LoadDownloadSettingsAsync(cancellationToken);
+            await LoadTelegramStateAsync(cancellationToken);
+            if (_syncStateStore is not null)
+                LastSuccessfulSync = await _syncStateStore.GetLastSuccessfulSyncAsync(cancellationToken);
+
+            var stored = await _repository.GetBooksAsync(cancellationToken);
+            foreach (var demo in stored.Where(book => book.Status == "Demo" || book.Id.StartsWith("demo-", StringComparison.Ordinal)).ToArray())
+                await _repository.RemoveAsync(demo.Id, cancellationToken);
+
+            await ProfileWorkerStepAsync("recover finished downloads", () => RecoverFinishedDownloadsAsync(cancellationToken), cancellationToken);
+            await ProfileWorkerStepAsync("link imports to Audible", () => LinkImportedBooksToAudibleAsync(cancellationToken), cancellationToken);
+            await ProfileWorkerStepAsync("merge duplicate local books", () => MergeDuplicateLocalBooksAsync(cancellationToken), cancellationToken);
+
+            _allBooks = await _repository.GetBooksAsync(cancellationToken);
+            ApplyFilter(_allBooks);
+            RefreshAudibleBooks(_allBooks);
+            _ = ClassifyPodcastsAsync();
+            await ReloadQueueAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write($"background startup initialization failed: {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            _loadGate.Release();
+        }
+    }
+
+    /// <summary>
     /// A file you imported that is the same book as one in your Audible library becomes that Audible
     /// book: it keeps Audible's information (summary, chapters, cover link, narrator, series) and gains
     /// the playable file and your progress, so the Audible card shows Play and nothing is downloaded twice.
