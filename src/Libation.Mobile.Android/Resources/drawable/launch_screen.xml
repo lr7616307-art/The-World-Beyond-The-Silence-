@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-  <item><shape android:shape="rectangle"><solid android:color="#1B1929"/></shape></item>
-  <item android:gravity="center" android:width="96dp" android:height="96dp" android:drawable="@drawable/vorath_icon_foreground"/>
+  <item>
+    <shape android:shape="rectangle">
+      <gradient
+          android:type="radial"
+          android:gradientRadius="420dp"
+          android:centerX="0.5"
+          android:centerY="0.46"
+          android:startColor="#21142F"
+          android:centerColor="#0D0916"
+          android:endColor="#05040A"/>
+    </shape>
+  </item>
+  <item
+      android:gravity="center"
+      android:width="224dp"
+      android:height="224dp"
+      android:drawable="@drawable/vorath_blackhole"/>
 </layer-list>
