@@ -8,6 +8,21 @@
     <Geometry x:Key="NextChapterIconGeometry">M 16 4 H 19 V 20 H 16 Z M 5 5 L 15 12 L 5 19 Z</Geometry>
     <Geometry x:Key="RewindIconGeometry">M 13 5 L 5 12 L 13 19 M 21 5 L 13 12 L 21 19</Geometry>
     <Geometry x:Key="ForwardIconGeometry">M 11 5 L 19 12 L 11 19 M 3 5 L 11 12 L 3 19</Geometry>
+    <!-- Shared 24dp outline icon system for audiobook actions and progress states. -->
+    <Geometry x:Key="MarkAsIconGeometry">M 3.5,5.5 L 13.5,5.5 L 21,13 L 13,21 L 3.5,11.5 Z M 7.2,8.7 A 1.2,1.2 0 1 0 9.6,8.7 A 1.2,1.2 0 1 0 7.2,8.7</Geometry>
+    <Geometry x:Key="DeleteIconGeometry">M 4,7 H 20 M 9,7 V 4 H 15 V 7 M 6,7 L 7,20 H 17 L 18,7 M 10,10 V 17 M 14,10 V 17</Geometry>
+    <Geometry x:Key="DoubleCheckIconGeometry">M 2.5,12.5 L 7.5,17.5 L 16.5,7 M 8,13 L 12,17 L 21,6</Geometry>
+    <Geometry x:Key="PlayOutlineIconGeometry">M 7,4.5 L 19.5,12 L 7,19.5 Z</Geometry>
+    <Geometry x:Key="TelegramSendIconGeometry">M 21,3 L 3,10.5 L 10.2,13.2 L 13,21 Z M 10.2,13.2 L 21,3</Geometry>
+    <Geometry x:Key="InfoIconGeometry">M 21,12 A 9,9 0 1 1 3,12 A 9,9 0 1 1 21,12 M 12,10.5 V 17 M 12,7 V 7.3</Geometry>
+    <Geometry x:Key="SelectionBoxIconGeometry">M 4,4 H 20 V 20 H 4 Z</Geometry>
+    <Geometry x:Key="SelectIconGeometry">M 4,4 H 20 V 20 H 4 Z M 7,12 L 10.5,15.5 L 17.5,8.5</Geometry>
+    <Geometry x:Key="CheckmarkIconGeometry">M 4,12 L 9.5,17.5 L 20,6.5</Geometry>
+    <Geometry x:Key="CloseIconGeometry">M 5,5 L 19,19 M 19,5 L 5,19</Geometry>
+    <Geometry x:Key="NotStartedIconGeometry">M 21,12 A 9,9 0 1 1 3,12 A 9,9 0 1 1 21,12</Geometry>
+    <Geometry x:Key="InProgressFillGeometry">M 12,3 A 9,9 0 0 1 12,21 L 12,3 Z</Geometry>
+    <Geometry x:Key="InProgressOutlineIconGeometry">M 21,12 A 9,9 0 1 1 3,12 A 9,9 0 1 1 21,12 M 12,3 V 21</Geometry>
+    <Geometry x:Key="FinishedIconGeometry">M 21,12 A 9,9 0 1 1 3,12 A 9,9 0 1 1 21,12 M 7,12 L 10.5,15.5 L 17.5,8.5</Geometry>
     <DataTemplate x:Key="PodcastEpisodeRowTemplate">
       <Border CornerRadius="14" Padding="12" Margin="0,0,0,8" Background="#171321" BorderBrush="#51416F" BorderThickness="1">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
@@ -220,12 +235,14 @@
                         </StackPanel>
                         <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10"
                                     IsVisible="{Binding DataContext.IsSelectionMode, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                          <Grid Width="30" Height="30" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-                            <Border Width="30" Height="30" CornerRadius="15" BorderBrush="#8C7AB0" BorderThickness="2"/>
-                            <Border Width="30" Height="30" CornerRadius="15" Background="#1E8B50" IsVisible="{Binding IsSelectedForBulkAction}">
-                              <Path Data="M 1 6 L 5 10 L 13 1" Stroke="#FFFFFF" StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round"
-                                    Width="14" Height="11" Stretch="Fill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
+                          <Grid Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                            <Border Width="20" Height="20" CornerRadius="4" BorderBrush="#8A8D9A" BorderThickness="1.5"/>
+                            <Border Width="20" Height="20" CornerRadius="4" Background="#268A4C" BorderBrush="#268A4C" BorderThickness="1"
+                                    IsVisible="{Binding IsSelectedForBulkAction}"/>
+                            <Path Data="{StaticResource CheckmarkIconGeometry}" Stroke="#FFFFFF" StrokeThickness="1.8"
+                                  StrokeLineCap="Flat" StrokeJoin="Miter" Width="14" Height="14" Stretch="Uniform"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  IsVisible="{Binding IsSelectedForBulkAction}"/>
                           </Grid>
                         </StackPanel>
                         <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4"
@@ -1277,20 +1294,43 @@
         <Border Width="46" Height="5" CornerRadius="3" Background="#8C7AB0" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"/>
       </Border>
       <Border IsVisible="{Binding IsSelectionBarVisible}" VerticalAlignment="Top" ZIndex="12"
-              Background="#211A2D" BorderBrush="#69568D" BorderThickness="0,0,0,1" Padding="10,6">
-        <Grid ColumnDefinitions="1.4*,1*,1*,1*,0.7*" ColumnSpacing="6" Height="40">
-          <TextBlock Grid.Column="0" Text="{Binding SelectedAudiobookCountLabel}" FontSize="13" FontWeight="SemiBold"
+              Background="#211A2D" BorderBrush="#69568D" BorderThickness="0,0,0,1" Padding="8,6">
+        <Grid ColumnDefinitions="1.2*,1.15*,1.05*,0.9*,0.55*" ColumnSpacing="3" Height="40">
+          <TextBlock Grid.Column="0" Text="{Binding SelectedAudiobookCountLabel}" FontSize="12" FontWeight="SemiBold"
                      VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
-          <Button Grid.Column="1" Content="Mark as" FontSize="12" Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                  Click="OpenStatusPickerClicked" IsEnabled="{Binding HasSelectedAudiobooks}"/>
-          <Button Grid.Column="2" Content="Delete" FontSize="12" Padding="0" Foreground="#FF7B83" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                  Click="RemoveSelectedClicked" IsEnabled="{Binding HasSelectedAudiobooks}"/>
-          <Button Grid.Column="3" Content="All" FontSize="12" Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="SelectAllClicked"/>
-          <Button Grid.Column="4" Content="✕" FontSize="14" Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="ExitSelectionClicked"/>
+          <Button Grid.Column="1" FontSize="10" Padding="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Mark as"
+                  Click="OpenStatusPickerClicked" IsEnabled="{Binding HasSelectedAudiobooks}">
+            <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center" HorizontalAlignment="Center">
+              <Path Data="{StaticResource MarkAsIconGeometry}" Width="15" Height="15" Stretch="Uniform"
+                    Stroke="#8A8D9A" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter"/>
+              <TextBlock Text="Mark as" FontSize="10" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="2" FontSize="10" Padding="2" Foreground="#F25C65" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Delete selected"
+                  Click="RemoveSelectedClicked" IsEnabled="{Binding HasSelectedAudiobooks}">
+            <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center" HorizontalAlignment="Center">
+              <Path Data="{StaticResource DeleteIconGeometry}" Width="15" Height="15" Stretch="Uniform"
+                    Stroke="#F25C65" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter"/>
+              <TextBlock Text="Delete" FontSize="10" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="3" FontSize="10" Padding="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Select all"
+                  Click="SelectAllClicked">
+            <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center" HorizontalAlignment="Center">
+              <Path Data="{StaticResource DoubleCheckIconGeometry}" Width="16" Height="16" Stretch="Uniform"
+                    Stroke="#FFFFFF" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter"/>
+              <TextBlock Text="All" FontSize="10" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="4" Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Close selection"
+                  Click="ExitSelectionClicked">
+            <Path Data="{StaticResource CloseIconGeometry}" Width="18" Height="18" Stretch="Uniform"
+                  Stroke="#FFFFFF" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter"/>
+          </Button>
         </Grid>
       </Border>
       <Button x:Name="ImportFab" IsVisible="{Binding IsImportFabVisible}"
@@ -1470,15 +1510,50 @@
                     Tapped="MenuPanelTapped">
               <StackPanel Spacing="4">
                 <TextBlock Text="{Binding MenuBook.Title}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="6,0,6,8"/>
-                <Button Content="Play" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="PlayMenuBookClicked"/>
+                <Button FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="PlayMenuBookClicked" ToolTip.Tip="Play">
+                  <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
+                    <Path Grid.Column="0" Data="{StaticResource PlayOutlineIconGeometry}" Width="20" Height="20" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Play" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
                 <Button Content="Edit" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="EditImportedBookClicked"/>
-                <Button Content="Upload to Telegram" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding MenuCanUploadToTelegram}" Click="TelegramUploadFromMenuClicked"/>
+                <Button FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding MenuCanUploadToTelegram}" Click="TelegramUploadFromMenuClicked" ToolTip.Tip="Upload to Telegram">
+                  <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
+                    <Path Grid.Column="0" Data="{StaticResource TelegramSendIconGeometry}" Width="20" Height="20" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Upload to Telegram" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
                 <Button Content="Scan" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding MenuCanScan}" Click="ScanMenuBookClicked"/>
-                <Button Content="Info" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="BookInfoClicked"/>
-                <Button Content="Select" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="BeginSelectionClicked"/>
-                <Button Content="Mark as" FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="MarkMenuBookClicked"/>
-                <Button Content="Remove" FontSize="15" MinHeight="46" Background="Transparent" Foreground="#FF7B83" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="RemoveImportedBookClicked"/>
-                <Button Content="Close" FontSize="15" MinHeight="46" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,6,0,0" Click="CloseBookMenuClicked"/>
+                <Button FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="BookInfoClicked" ToolTip.Tip="Info">
+                  <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
+                    <Path Grid.Column="0" Data="{StaticResource InfoIconGeometry}" Width="20" Height="20" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Info" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
+                <Button FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="BeginSelectionClicked" ToolTip.Tip="Select">
+                  <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
+                    <Path Grid.Column="0" Data="{StaticResource SelectIconGeometry}" Width="20" Height="20" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Select" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
+                <Button FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="MarkMenuBookClicked" ToolTip.Tip="Mark as">
+                  <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
+                    <Path Grid.Column="0" Data="{StaticResource MarkAsIconGeometry}" Width="20" Height="20" Stretch="Uniform" Stroke="#8A8D9A" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Mark as" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
+                <Button FontSize="15" MinHeight="46" Background="Transparent" Foreground="#F25C65" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="RemoveImportedBookClicked" ToolTip.Tip="Remove">
+                  <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
+                    <Path Grid.Column="0" Data="{StaticResource DeleteIconGeometry}" Width="20" Height="20" Stretch="Uniform" Stroke="#F25C65" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Remove" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
+                <Button FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,6,0,0" Click="CloseBookMenuClicked" ToolTip.Tip="Close">
+                  <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
+                    <Path Grid.Column="0" Data="{StaticResource CloseIconGeometry}" Width="20" Height="20" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Close" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
               </StackPanel>
             </Border>
           </Border>
@@ -1565,10 +1640,40 @@
               <StackPanel Spacing="12">
                 <TextBlock Text="Mark as" FontSize="22" FontWeight="Bold"/>
                 <TextBlock Text="{Binding SelectedAudiobookCountLabel}" Opacity="0.7"/>
-                <Button Content="Not started" Background="#C17A18" Click="MarkNotStartedClicked"/>
-                <Button Content="In progress" Background="#C63E46" Click="MarkInProgressClicked"/>
-                <Button Content="Finished" Background="#1E8B50" Click="MarkFinishedClicked"/>
-                <Button Content="Cancel" Click="CloseStatusPickerClicked"/>
+                <Button Background="#211A2D" BorderBrush="#C9801D" BorderThickness="1" Foreground="#FFFFFF" Padding="12,11"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="MarkNotStartedClicked" ToolTip.Tip="Not started">
+                  <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
+                    <Path Grid.Column="0" Data="{StaticResource NotStartedIconGeometry}" Width="20" Height="20" Stretch="Uniform"
+                          Stroke="#C9801D" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Not started" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
+                <Button Background="#211A2D" BorderBrush="#C44A52" BorderThickness="1" Foreground="#FFFFFF" Padding="12,11"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="MarkInProgressClicked" ToolTip.Tip="In progress">
+                  <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
+                    <Path Grid.Column="0" Data="{StaticResource InProgressFillGeometry}" Width="20" Height="20" Stretch="Uniform"
+                          Fill="#C44A52" Opacity="0.32"/>
+                    <Path Data="{StaticResource InProgressOutlineIconGeometry}" Width="20" Height="20" Stretch="Uniform"
+                          Stroke="#C44A52" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter"/>
+                    <TextBlock Grid.Column="1" Text="In progress" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
+                <Button Background="#211A2D" BorderBrush="#268A4C" BorderThickness="1" Foreground="#FFFFFF" Padding="12,11"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="MarkFinishedClicked" ToolTip.Tip="Finished">
+                  <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
+                    <Path Grid.Column="0" Data="{StaticResource FinishedIconGeometry}" Width="20" Height="20" Stretch="Uniform"
+                          Stroke="#268A4C" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Finished" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
+                <Button Background="Transparent" BorderBrush="#51416F" Foreground="#FFFFFF" Padding="12,10"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="CloseStatusPickerClicked">
+                  <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
+                    <Path Grid.Column="0" Data="{StaticResource CloseIconGeometry}" Width="20" Height="20" Stretch="Uniform"
+                          Stroke="#FFFFFF" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Cancel" VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
               </StackPanel>
             </Border>
           </Border>
