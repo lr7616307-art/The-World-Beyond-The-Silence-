@@ -2698,9 +2698,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         RestoreTelegramUploads();
-        var savedUiStateTask = _hasLoadedLibraryOnce
-            ? null
-            : Task.Run(AppUiStateStore.Load, cancellationToken);
+        var savedUiState = _hasLoadedLibraryOnce ? null : await Task.Run(AppUiStateStore.Load, cancellationToken);
         await _loadGate.WaitAsync(cancellationToken);
         try
         {
@@ -2747,7 +2745,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// </summary>
     public async Task InitializeForFastStartupAsync(CancellationToken cancellationToken = default)
     {
-        var savedUiState = _hasLoadedLibraryOnce ? null : await Task.Run(AppUiStateStore.Load, cancellationToken);
+        var savedUiStateTask = _hasLoadedLibraryOnce
+            ? null
+            : Task.Run(AppUiStateStore.Load, cancellationToken);
         await _loadGate.WaitAsync(cancellationToken);
         try
         {
