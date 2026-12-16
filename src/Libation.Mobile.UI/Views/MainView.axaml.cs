@@ -150,7 +150,7 @@ public partial class MainView : UserControl
                     () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport),
                 torrentServices?.Transport
             }.OfType<IDownloadTransport>().ToArray());
-        _localAudioPlayer = PlatformLocalAudioPlayerFactory?.Invoke();
+        // The platform player adapter is created after the first Home frame.
         InitializeComponent();
         DiagnosticLog.Write($"startup milestone: MainView constructed and XAML loaded in {_viewConstructionClock.ElapsedMilliseconds}ms");
         DataContext = _viewModel;
@@ -330,6 +330,10 @@ public partial class MainView : UserControl
     {
         try
         {
+            _localAudioPlayer ??= PlatformLocalAudioPlayerFactory?.Invoke();
+            AttachPlaybackStateNotifications();
+            RestoreCurrentPlaybackFromLocalState();
+
             await _viewModel.CompleteStartupInitializationAsync();
 
             await _viewModel.InitializeAudiobookBayAccountAsync();
