@@ -3,8 +3,8 @@
   <!-- Shown by Android the instant the app is tapped, before any .NET code runs. -->
   <style name="VorathLaunchTheme" parent="Theme.AppCompat.Light.NoActionBar">
     <item name="android:windowBackground">@drawable/launch_screen</item>
-    <item name="android:statusBarColor">#080610</item>
-    <item name="android:navigationBarColor">#080610</item>
+    <item name="android:statusBarColor">#05050A</item>
+    <item name="android:navigationBarColor">#05050A</item>
     <item name="android:windowLightStatusBar">false</item>
     <item name="android:windowLightNavigationBar">false</item>
   </style>

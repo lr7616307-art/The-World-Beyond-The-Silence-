@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
@@ -13,7 +14,7 @@ public partial class MainView : UserControl
 {
     private readonly MainViewModel _viewModel;
     private readonly System.Diagnostics.Stopwatch _viewConstructionClock = System.Diagnostics.Stopwatch.StartNew();
-    private Avalonia.Threading.DispatcherTimer? _startupSplashTimer;
+    private CancellationTokenSource? _startupSplashFadeCancellation;
     private static WeakReference<MainView>? _activeView;
     private static IStorageProvider? _lastStorageProvider;
 
@@ -179,6 +180,7 @@ public partial class MainView : UserControl
         InitializeComponent();
         DiagnosticLog.Write($"startup milestone: MainView constructed and XAML loaded in {_viewConstructionClock.ElapsedMilliseconds}ms");
         DataContext = _viewModel;
+        ConfigureVoidSplashOverlay();
         // Some Android/Avalonia startup paths do not populate generated x:Name fields.
         // Resolve the controls from the live visual tree so player updates still reach them.
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
@@ -263,55 +265,100 @@ public partial class MainView : UserControl
         _downloadQueue = downloadQueue;
         InitializeComponent();
         DataContext = _viewModel;
+        ConfigureVoidSplashOverlay();
         _activeView = new WeakReference<MainView>(this);
         Loaded += MainViewLoaded;
         Unloaded += MainViewUnloaded;
     }
 
-    private void StartStartupSplashAnimation()
+    private void ConfigureVoidSplashOverlay()
     {
-        var overlay = this.FindControl<Avalonia.Controls.Border>("StartupSplashOverlay");
-        var artwork = this.FindControl<Avalonia.Controls.Image>("StartupSplashArtwork");
-        if (overlay is null || artwork is null)
+        var overlay = this.FindControl<Border>("VoidSplashOverlay");
+        if (overlay is null)
             return;
 
-        _startupSplashTimer?.Stop();
-        overlay.Opacity = 1;
-        overlay.IsVisible = true;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        _startupSplashTimer = new Avalonia.Threading.DispatcherTimer
+        overlay.IsVisible = _viewModel.IsInitialLibraryLoading;
+        overlay.Opacity = _viewModel.IsInitialLibraryLoading ? 1 : 0;
+        _viewModel.PropertyChanged += MainViewModelPropertyChanged;
+    }
+
+    private void MainViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.IsInitialLibraryLoading))
         {
-            Interval = TimeSpan.FromMilliseconds(16)
-        };
-        _startupSplashTimer.Tick += (_, _) =>
+            Dispatcher.UIThread.Post(UpdateVoidSplashOverlay, DispatcherPriority.Render);
+            return;
+        }
+
+        // IsHomeTab is the first navigation-state notification emitted for a tab
+        // selection, so one 200 ms fade is enough for the whole main content surface.
+        if (e.PropertyName == nameof(MainViewModel.IsHomeTab))
+            Dispatcher.UIThread.Post(FadeMainContentForNavigation, DispatcherPriority.Render);
+    }
+
+    private void UpdateVoidSplashOverlay()
+    {
+        var overlay = this.FindControl<Border>("VoidSplashOverlay");
+        if (overlay is null)
+            return;
+
+        _startupSplashFadeCancellation?.Cancel();
+        if (_viewModel.IsInitialLibraryLoading)
         {
-            var elapsed = clock.Elapsed.TotalMilliseconds;
-            var reveal = Math.Clamp(elapsed / 2250d, 0d, 1d);
-            var scale = 1d + (0.025d * reveal);
-            artwork.RenderTransform = new Avalonia.Media.ScaleTransform(scale, scale);
+            overlay.IsVisible = true;
+            overlay.Opacity = 1;
+            return;
+        }
 
-            // Hold the artwork during the reveal, then fade smoothly into the already
-            // constructed Home view. This uses a single lightweight timer, not video.
-            const double fadeStartMs = 1600d;
-            const double fadeDurationMs = 650d;
-            if (elapsed >= fadeStartMs)
-                overlay.Opacity = 1d - Math.Clamp((elapsed - fadeStartMs) / fadeDurationMs, 0d, 1d);
+        if (!overlay.IsVisible)
+            return;
 
-            if (elapsed < fadeStartMs + fadeDurationMs)
-                return;
+        // Opacity is transitioned by Avalonia; wait only for that 250 ms fade,
+        // then collapse the panel so its infinite shape animations stop entirely.
+        overlay.Opacity = 0;
+        var cancellation = new CancellationTokenSource();
+        _startupSplashFadeCancellation = cancellation;
+        _ = CollapseVoidSplashAfterFadeAsync(overlay, cancellation.Token);
+    }
 
-            _startupSplashTimer?.Stop();
-            overlay.Opacity = 0;
-            overlay.IsVisible = false;
-        };
-        _startupSplashTimer.Start();
-        DiagnosticLog.Write("startup splash: cinematic artwork reveal started");
+    private async Task CollapseVoidSplashAfterFadeAsync(Border overlay, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (cancellationToken.IsCancellationRequested || _viewModel.IsInitialLibraryLoading)
+                    return;
+
+                overlay.IsVisible = false;
+                overlay.Opacity = 1;
+            }, DispatcherPriority.Render);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // A renewed load superseded this fade; the overlay remains visible.
+        }
+    }
+
+    private void FadeMainContentForNavigation()
+    {
+        var content = this.FindControl<Grid>("MainContentRoot");
+        if (content is null || !content.IsVisible)
+            return;
+
+        content.Opacity = 0;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (content.IsVisible)
+                content.Opacity = 1;
+        }, DispatcherPriority.Render);
     }
 
     private void MainViewLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _liveInstance = this;
-        StartStartupSplashAnimation();
+        UpdateVoidSplashOverlay();
         DiagnosticLog.Write($"startup milestone: MainView attached after {_viewConstructionClock.ElapsedMilliseconds}ms");
         RunPendingTelegramAdd();
         if (this.FindControl<Avalonia.Controls.StackPanel>("AccountContentPanel") is { } accountPanel)
@@ -870,6 +917,7 @@ public partial class MainView : UserControl
         // Do not cancel the ADRM queue when the UI unloads or the activity
         // moves to the background. The foreground notification service keeps
         // the process alive while the worker continues independently of this view.
+        _startupSplashFadeCancellation?.Cancel();
         _playbackProgressTimer.Stop();
         _playbackCheckpointTimer.Stop();
         _sleepTimer.Stop();

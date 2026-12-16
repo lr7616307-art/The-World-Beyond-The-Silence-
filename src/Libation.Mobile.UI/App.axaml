@@ -4,13 +4,13 @@
              xmlns:fluent="clr-namespace:Avalonia.Themes.Fluent;assembly=Avalonia.Themes.Fluent"
              x:Class="Libation.Mobile.UI.App">
   <Application.Resources>
-    <SolidColorBrush x:Key="VorathVoid" Color="#090711" />
-    <SolidColorBrush x:Key="VorathSurface" Color="#151020" />
-    <SolidColorBrush x:Key="VorathSurfaceRaised" Color="#211832" />
-    <SolidColorBrush x:Key="VorathViolet" Color="#A78BFA" />
-    <SolidColorBrush x:Key="VorathLavender" Color="#E9D5FF" />
-    <SolidColorBrush x:Key="VorathMuted" Color="#B9A5E8" />
-    <SolidColorBrush x:Key="VorathOutline" Color="#51416F" />
+    <SolidColorBrush x:Key="VorathVoid" Color="#05050A" />
+    <SolidColorBrush x:Key="VorathSurface" Color="#0F0E18" />
+    <SolidColorBrush x:Key="VorathSurfaceRaised" Color="#161424" />
+    <SolidColorBrush x:Key="VorathViolet" Color="#A68CFF" />
+    <SolidColorBrush x:Key="VorathLavender" Color="#E4E6F0" />
+    <SolidColorBrush x:Key="VorathMuted" Color="#8E92A4" />
+    <SolidColorBrush x:Key="VorathOutline" Color="#262338" />
   </Application.Resources>
   <Application.Styles>
     <fluent:FluentTheme />
@@ -20,6 +20,17 @@
       <Setter Property="BorderBrush" Value="{DynamicResource VorathOutline}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Padding" Value="12,9" />
+      <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+      <Setter Property="RenderTransform">
+        <ScaleTransform ScaleX="1" ScaleY="1" />
+      </Setter>
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+          <DoubleTransition Property="ScaleTransform.ScaleX" Duration="0:0:0.15" />
+          <DoubleTransition Property="ScaleTransform.ScaleY" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <!-- A flat button with no hover or pressed fill. Only a light fade on press, so touching or
@@ -46,7 +57,9 @@
       </Setter>
     </Style>
     <Style Selector="Button:pressed">
-      <Setter Property="Opacity" Value="0.78" />
+      <Setter Property="Opacity" Value="0.90" />
+      <Setter Property="ScaleTransform.ScaleX" Value="0.98" />
+      <Setter Property="ScaleTransform.ScaleY" Value="0.98" />
     </Style>
     <Style Selector="Button:disabled">
       <Setter Property="Opacity" Value="0.45" />
