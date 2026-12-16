@@ -42,7 +42,7 @@ public sealed class SavedIdentityAudibleBookDetailsProvider : IAudiobookDetailsP
         if (metadata.ChapterInfo?.Chapters is { } roots)
         {
             foreach (var chapter in roots)
-                AppendChapter(chapter, chapters);
+                AppendChapter(chapter, chapters, new HashSet<long>());
         }
 
         return new ProviderAudiobookDetails(
@@ -51,21 +51,21 @@ public sealed class SavedIdentityAudibleBookDetailsProvider : IAudiobookDetailsP
             Math.Max(0, metadata.ChapterInfo?.RuntimeLengthMs ?? 0));
     }
 
-    private static void AppendChapter(Chapter chapter, ICollection<AudiobookChapter> destination)
+    // Parts (sections) are kept as headings; a chapter that shares a start time with its part
+    // is nudged by a millisecond so neither is dropped when markers are de-duplicated.
+    private static void AppendChapter(Chapter chapter, ICollection<AudiobookChapter> destination, HashSet<long> usedStarts)
     {
-        if (chapter.Chapters is { Length: > 0 } children)
+        var hasChildren = chapter.Chapters is { Length: > 0 };
+        if (!string.IsNullOrWhiteSpace(chapter.Title))
         {
-            foreach (var child in children)
-                AppendChapter(child, destination);
-            return;
+            var start = chapter.StartOffsetMs > 0
+                ? chapter.StartOffsetMs
+                : Math.Max(0, chapter.StartOffsetSec) * 1000;
+            while (!usedStarts.Add(start)) start++;
+            destination.Add(new AudiobookChapter(chapter.Title.Trim(), start) { IsSection = hasChildren });
         }
-
-        if (string.IsNullOrWhiteSpace(chapter.Title))
-            return;
-
-        var startMilliseconds = chapter.StartOffsetMs > 0
-            ? chapter.StartOffsetMs
-            : Math.Max(0, chapter.StartOffsetSec) * 1000;
-        destination.Add(new AudiobookChapter(chapter.Title.Trim(), startMilliseconds));
+        if (hasChildren)
+            foreach (var child in chapter.Chapters!)
+                AppendChapter(child, destination, usedStarts);
     }
 }

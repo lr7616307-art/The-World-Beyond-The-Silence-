@@ -445,6 +445,31 @@ public sealed partial class MainViewModel
         }
     }
 
+    /// <summary>Double-tap on Add/Added: sends the book's details (cover, author, narrator, length, size "NA", about) to Saved Messages.</summary>
+    public async Task SendAudibleDetailsToSavedMessagesAsync(AudibleSearchItem item)
+    {
+        if (TelegramUploader is null || _telegramCatalogue is null || !IsTelegramSignedIn)
+        {
+            AudibleSearchStatus = "Sign in to Telegram first to send details to Saved Messages.";
+            return;
+        }
+        try
+        {
+            var chats = await Task.Run(() => _telegramCatalogue.ListAllChatsAsync());
+            var saved = chats.FirstOrDefault(c => c.Kind == "Saved Messages");
+            if (saved is null) { AudibleSearchStatus = "Could not find your Saved Messages."; return; }
+            var r = item.Result;
+            var cover = !string.IsNullOrWhiteSpace(item.CoverPath) && AudioPath.Exists(item.CoverPath) ? item.CoverPath : null;
+            var request = new TelegramUploadRequest(r.Title, r.Author, r.Narrator, r.Length, "NA", r.Description, cover, Array.Empty<string>());
+            await Task.Run(() => TelegramUploader.UploadAsync(saved.Id, request, new DirectProgress(_ => { })));
+            AudibleSearchStatus = $"Sent details of “{r.Title}” to Saved Messages.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            AudibleSearchStatus = "Could not send to Saved Messages: " + TelegramErrorMessages.Describe(ex.Message);
+        }
+    }
+
     // ---- Upload a downloaded book to Telegram -----------------------------------------------------------------
 
     public ITelegramUploader? TelegramUploader { get; set; }

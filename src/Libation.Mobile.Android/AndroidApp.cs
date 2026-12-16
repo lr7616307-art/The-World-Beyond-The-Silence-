@@ -174,7 +174,16 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             {
                 // A bare document address carries no permission of its own; re-address it through the folder the user granted.
                 var viaTree = GrantedTreeDocumentUri(resolver, uri);
-                if (viaTree is null) throw new System.IO.IOException("Access to that folder was lost. Choose the download folder again in Settings.");
+                if (viaTree is null)
+                {
+                    try
+                    {
+                        var grants = string.Join(" | ", resolver.PersistedUriPermissions.Select(g => g.Uri?.ToString()));
+                        Libation.Mobile.Core.DiagnosticLog.Write($"No folder grant covers {uri}. Granted: [{grants}]");
+                    }
+                    catch (System.Exception) { }
+                    throw new System.IO.IOException("Access to that folder was lost. Choose the download folder again in Settings.");
+                }
                 return resolver.OpenInputStream(viaTree) ?? throw new System.IO.IOException("That file could not be opened.");
             }
         };

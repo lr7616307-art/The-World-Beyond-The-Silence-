@@ -2336,7 +2336,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// <summary>Numbered rows for the chapter list (number left, title stretching, time right).</summary>
     public IReadOnlyList<ChapterRow> NowPlayingChapterRows =>
         (NowPlayingBook?.Chapters ?? Array.Empty<AudiobookChapter>())
-            .Select((c, i) => new ChapterRow(i + 1, c.Title, c.StartTimeLabel, c.StartPositionMilliseconds)).ToList();
+            .Select((c, i) => new ChapterRow(i + 1, c.Title, c.StartTimeLabel, c.StartPositionMilliseconds, c.IsSection)).ToList();
 
     public void OpenChapters()
     {

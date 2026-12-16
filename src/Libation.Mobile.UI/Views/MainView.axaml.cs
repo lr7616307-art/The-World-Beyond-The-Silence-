@@ -2270,6 +2270,10 @@ public partial class MainView : UserControl
     {
         if (sender is Button { DataContext: AudibleSearchItem item }) await _viewModel.AddAudibleResultAsync(item);
     }
+    private async void AudibleSearchAddDoubleTapped(object? sender, Avalonia.Input.TappedEventArgs e)
+    {
+        if (sender is Control { DataContext: AudibleSearchItem item }) await _viewModel.SendAudibleDetailsToSavedMessagesAsync(item);
+    }
     private async void TelegramUploadFromMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.BeginTelegramUploadAsync();
     private void TelegramUploadBackClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseTelegramUpload();
     private async void TelegramUploadTargetClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
