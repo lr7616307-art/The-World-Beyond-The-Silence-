@@ -2154,7 +2154,7 @@
       </Grid>
     </Grid>
     <Border x:Name="StartupSplashOverlay" Grid.RowSpan="3" Background="#000000"
-            ZIndex="1000" IsVisible="True" Opacity="1">
+            IsVisible="True" Opacity="1">
       <Image x:Name="StartupSplashArtwork"
              Source="avares://Libation.Mobile.UI/Assets/vorath_splash.webp"
              Stretch="Uniform" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
