@@ -557,8 +557,8 @@
                         <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.68"/>
                         <TextBlock Text="{Binding Length}" FontSize="11" Opacity="0.6"/>
                       </StackPanel>
-                      <StackPanel Grid.Column="2" Spacing="3" VerticalAlignment="Center" HorizontalAlignment="Center" Background="Transparent" DoubleTapped="AudibleSearchAddDoubleTapped">
-                        <Button Content="{Binding AddLabel}" IsEnabled="{Binding CanAdd}" IsHitTestVisible="{Binding CanAdd}" Padding="14,8"
+                      <StackPanel Grid.Column="2" Spacing="3" VerticalAlignment="Center" HorizontalAlignment="Center" Background="Transparent">
+                        <Button Content="{Binding AddLabel}" IsEnabled="{Binding CanAdd}" Padding="14,8"
                                 HorizontalAlignment="Center" Click="AudibleSearchAddClicked"/>
                         <TextBlock Text="{Binding AvailabilityNote}" IsVisible="{Binding HasAvailabilityNote}" FontSize="9" Opacity="0.7" TextAlignment="Center" MaxWidth="90" TextWrapping="Wrap"/>
                       </StackPanel>
@@ -1778,36 +1778,50 @@
                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,4"
                 Background="Transparent" BorderThickness="0" Click="HomeTabClicked">
           <StackPanel HorizontalAlignment="Center" Spacing="3">
-            <TextBlock Text="⌂" FontSize="20" HorizontalAlignment="Center"/>
-            <TextBlock Text="Home" FontSize="10" HorizontalAlignment="Center"/>
-            <Border Height="2" Background="#8A8790" IsVisible="{Binding IsHomeNavigationSelected}"/>
+            <Grid Width="24" Height="24" HorizontalAlignment="Center">
+              <Path Width="24" Height="24" Stretch="Uniform" Data="M 4,11 L 12,4 L 20,11 V 20 H 14.5 V 14 H 9.5 V 20 H 4 Z" Stroke="#8E92A4" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsHomeNavigationSelected}"/>
+              <Path Width="24" Height="24" Stretch="Uniform" Data="M 4,11 L 12,4 L 20,11 V 20 H 14.5 V 14 H 9.5 V 20 H 4 Z" Fill="#FFFFFF" Stroke="#FFFFFF" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsHomeNavigationSelected}"/>
+              <Path Width="24" Height="24" Stretch="Uniform" Data="M 9.5,14 V 20 H 14.5 V 14 Z" Stroke="#0B0911" StrokeThickness="1.8" StrokeLineCap="Round" IsVisible="{Binding IsHomeNavigationSelected}"/>
+            </Grid>
+            <TextBlock Text="Home" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsHomeNavigationSelected}"/>
+            <TextBlock Text="Home" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#FFFFFF" FontWeight="SemiBold" IsVisible="{Binding IsHomeNavigationSelected}"/>
           </StackPanel>
         </Button>
         <Button Grid.Column="1" Classes="quiet-nav" MinWidth="0" HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,4"
                 Background="Transparent" BorderThickness="0" Click="AudibleLibraryTabClicked">
           <StackPanel HorizontalAlignment="Center" Spacing="3">
-            <TextBlock Text="▤" FontSize="20" HorizontalAlignment="Center"/>
-            <TextBlock Text="Library" FontSize="10" HorizontalAlignment="Center"/>
-            <Border Height="2" Background="#8A8790" IsVisible="{Binding IsAudibleLibraryTab}"/>
+            <Grid Width="24" Height="24" HorizontalAlignment="Center">
+              <Path Width="24" Height="24" Stretch="Uniform" Data="M 4,4.5 H 20 V 19.5 H 4 Z M 4,9.5 H 20 M 4,14.5 H 20" Stroke="#8E92A4" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsAudibleLibraryTab}"/>
+              <Path Width="24" Height="24" Stretch="Uniform" Data="M 4,4.5 H 20 V 19.5 H 4 Z M 4,9.5 H 20 M 4,14.5 H 20" Fill="#FFFFFF" Stroke="#FFFFFF" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsAudibleLibraryTab}"/>
+              <Path Width="24" Height="24" Stretch="Uniform" Data="M 4,9.5 H 20 M 4,14.5 H 20" Stroke="#0B0911" StrokeThickness="1.8" StrokeLineCap="Round" IsVisible="{Binding IsAudibleLibraryTab}"/>
+            </Grid>
+            <TextBlock Text="Library" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsAudibleLibraryTab}"/>
+            <TextBlock Text="Library" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#FFFFFF" FontWeight="SemiBold" IsVisible="{Binding IsAudibleLibraryTab}"/>
           </StackPanel>
         </Button>
         <Button Grid.Column="2" Classes="quiet-nav" MinWidth="0" HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,4"
                 Background="Transparent" BorderThickness="0" Click="AudibleAccountTabClicked">
           <StackPanel HorizontalAlignment="Center" Spacing="3">
-            <TextBlock Text="♙" FontSize="20" HorizontalAlignment="Center"/>
-            <TextBlock Text="Account" FontSize="10" HorizontalAlignment="Center"/>
-            <Border Height="2" Background="#8A8790" IsVisible="{Binding IsAudibleAccountTab}"/>
+            <Grid Width="24" Height="24" HorizontalAlignment="Center">
+              <Path Width="24" Height="24" Stretch="Uniform" Data="M 15.5,8 A 3.5,3.5 0 1 1 8.5,8 A 3.5,3.5 0 1 1 15.5,8 M 5,20 C 5,15.5 8,14 12,14 C 16,14 19,15.5 19,20 Z" Stroke="#8E92A4" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsAudibleAccountTab}"/>
+              <Path Width="24" Height="24" Stretch="Uniform" Data="M 15.5,8 A 3.5,3.5 0 1 1 8.5,8 A 3.5,3.5 0 1 1 15.5,8 M 5,20 C 5,15.5 8,14 12,14 C 16,14 19,15.5 19,20 Z" Fill="#FFFFFF" Stroke="#FFFFFF" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsAudibleAccountTab}"/>
+            </Grid>
+            <TextBlock Text="Account" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsAudibleAccountTab}"/>
+            <TextBlock Text="Account" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#FFFFFF" FontWeight="SemiBold" IsVisible="{Binding IsAudibleAccountTab}"/>
           </StackPanel>
         </Button>
         <Button Grid.Column="3" Classes="quiet-nav" MinWidth="0" HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,4"
                 Background="Transparent" BorderThickness="0" Click="SettingsTabClicked">
           <StackPanel HorizontalAlignment="Center" Spacing="3">
-            <TextBlock Text="⚙" FontSize="20" HorizontalAlignment="Center"/>
-            <TextBlock Text="Settings" FontSize="10" HorizontalAlignment="Center"/>
-            <Border Height="2" Background="#8A8790" IsVisible="{Binding IsSettingsTab}"/>
+            <Grid Width="24" Height="24" HorizontalAlignment="Center">
+              <Path Width="24" Height="24" Stretch="Uniform" Data="M 4,7 H 20 M 4,17 H 20 M 11.5,7 A 2.5,2.5 0 1 1 6.5,7 A 2.5,2.5 0 1 1 11.5,7 M 17.5,17 A 2.5,2.5 0 1 1 12.5,17 A 2.5,2.5 0 1 1 17.5,17" Stroke="#8E92A4" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsSettingsTab}"/>
+              <Path Width="24" Height="24" Stretch="Uniform" Data="M 4,7 H 20 M 4,17 H 20 M 11.5,7 A 2.5,2.5 0 1 1 6.5,7 A 2.5,2.5 0 1 1 11.5,7 M 17.5,17 A 2.5,2.5 0 1 1 12.5,17 A 2.5,2.5 0 1 1 17.5,17" Fill="#FFFFFF" Stroke="#FFFFFF" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsSettingsTab}"/>
+            </Grid>
+            <TextBlock Text="Settings" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsSettingsTab}"/>
+            <TextBlock Text="Settings" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#FFFFFF" FontWeight="SemiBold" IsVisible="{Binding IsSettingsTab}"/>
           </StackPanel>
         </Button>
       </Grid>

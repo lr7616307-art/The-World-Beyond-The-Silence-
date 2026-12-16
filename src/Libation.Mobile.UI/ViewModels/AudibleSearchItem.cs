@@ -48,11 +48,42 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
     /// Opening the Audible product page is allowed for both included and purchase-only titles.
     /// Membership availability describes the title; it must not disable the link to Audible.
     /// </summary>
-    public bool CanAdd => !_isAdded && !_isAdding;
+    public bool CanAdd => !_isSent && !_isAdding && !_isSending;
 
-    public string AddLabel => _isAdded ? "Added" : _isAdding ? "Opening…" : "Add";
+    private DateTime _armedUntilUtc;
+    private bool _isSent, _isSending;
+    /// <summary>The first tap opened Audible; for 30 seconds the next tap sends the details to Telegram.</summary>
+    public bool IsArmed => !_isSent && DateTime.UtcNow < _armedUntilUtc;
+    public bool IsSent => _isSent;
+    public bool IsSending => _isSending;
+    public void Arm() { _armedUntilUtc = DateTime.UtcNow.AddSeconds(30); RaiseAddState(); }
+    public void Disarm() { _armedUntilUtc = default; RaiseAddState(); }
+    /// <summary>Idempotency lock: only the first caller gets true; later taps do nothing until it finishes.</summary>
+    public bool TryBeginSend()
+    {
+        lock (this)
+        {
+            if (_isSent || _isSending) return false;
+            _isSending = true;
+        }
+        RaiseAddState();
+        return true;
+    }
+    public void EndSend(bool success)
+    {
+        lock (this) { _isSending = false; if (success) { _isSent = true; _armedUntilUtc = default; } }
+        RaiseAddState();
+    }
+    private void RaiseAddState()
+    {
+        Raise(nameof(IsArmed)); Raise(nameof(CanAdd)); Raise(nameof(AddLabel)); Raise(nameof(AvailabilityNote)); Raise(nameof(HasAvailabilityNote));
+    }
+
+    public string AddLabel => _isSent ? "Sent" : _isSending ? "Sending…" : IsArmed ? "Send" : _isAdding ? "Opening…" : _isAdded ? "Added" : "Add";
     /// <summary>Owned beats everything; then Audible's own word on membership; unknown stays unknown instead of "Buy".</summary>
-    public string AvailabilityNote => _isAdded ? "In library"
+    public string AvailabilityNote => _isSent ? "Sent to Telegram"
+        : IsArmed ? "Tap again to send to Telegram"
+        : _isAdded ? "In library"
         : string.Empty;
     public bool HasAvailabilityNote => AvailabilityNote.Length > 0;
     public bool IsPodcast => Result.IsPodcast;

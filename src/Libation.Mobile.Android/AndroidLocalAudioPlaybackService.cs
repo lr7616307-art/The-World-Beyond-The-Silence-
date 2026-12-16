@@ -183,9 +183,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         {
             UpdateNotification();
             if (_notificationRunnable is not null)
-                _checkpointHandler?.PostDelayed(_notificationRunnable, 1_000);
+                _checkpointHandler?.PostDelayed(_notificationRunnable, 500);
         });
-        _checkpointHandler.PostDelayed(_notificationRunnable, 1_000);
+        _checkpointHandler.PostDelayed(_notificationRunnable, 500);
         RestoreSleepTimer();
         _sleepTimerRunnable = new Java.Lang.Runnable(CheckSleepTimer);
         _checkpointHandler.PostDelayed(_sleepTimerRunnable, 1_000);
@@ -1025,11 +1025,15 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         builder.SetStyle(new Notification.MediaStyle()
             .SetMediaSession(_mediaSession?.SessionToken)
             .SetShowActionsInCompactView(1, 2, 3));
+        // Paused keeps the same value (no reset); an unknown duration shows no bar instead of a wrong one.
         if (chapter.DurationMilliseconds > 0)
-            builder.SetProgress(
-                (int)Math.Min(chapter.DurationMilliseconds, int.MaxValue),
-                (int)Math.Min(chapter.ElapsedMilliseconds, int.MaxValue),
-                false);
+        {
+            var max = (int)Math.Min(chapter.DurationMilliseconds, int.MaxValue);
+            var value = (int)Math.Clamp(chapter.ElapsedMilliseconds, 0L, max);
+            builder.SetProgress(max, value, false);
+        }
+        else
+            builder.SetProgress(0, 0, false);
         return builder.Build();
     }
 
@@ -1419,10 +1423,27 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     public override IBinder? OnBind(Intent? intent) => null;
 
+    private void StopNotificationTicker()
+    {
+        if (_notificationRunnable is not null)
+            _checkpointHandler?.RemoveCallbacks(_notificationRunnable);
+    }
+
+    private void RemoveNotificationNow()
+    {
+        _notificationDismissed = true;
+        try { StopForeground(StopForegroundFlags.Remove); } catch (Exception) { }
+        _isForeground = false;
+        try { ((NotificationManager?)GetSystemService(NotificationService))?.Cancel(NotificationId); } catch (Exception) { }
+    }
+
     public override void OnTaskRemoved(Intent? rootIntent)
     {
         SavePlaybackSnapshot();
+        StopNotificationTicker();
+        RemoveNotificationNow();
         base.OnTaskRemoved(rootIntent);
+        StopSelf();
     }
 
     public override void OnDestroy()
@@ -1441,13 +1462,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _sleepTimerRunnable?.Dispose();
         _sleepTimerRunnable = null;
         _checkpointHandler = null;
-        // Keep the notification visible if Android destroys the service after the
-        // app task closes. Playback position is already checkpointed for next resume.
-        if (_isForeground)
-        {
-            StopForeground(StopForegroundFlags.Detach);
-            _isForeground = false;
-        }
+        // Playback position is already checkpointed for next resume.
+        RemoveNotificationNow();
         if (_mediaSession is not null) _mediaSession.Active = false;
         StopPlayer();
         _mediaSession?.SetCallback(null);

@@ -431,13 +431,21 @@ public sealed partial class MainViewModel
     public async Task AddAudibleResultAsync(AudibleSearchItem item)
     {
         if (!item.CanAdd) return;
+        if (item.IsArmed)
+        {
+            // Second tap inside the 30-second window: send the details instead of opening Audible again.
+            await SendAudibleDetailsToSavedMessagesAsync(item);
+            return;
+        }
         var result = item.Result;
         var open = Views.MainView.PlatformOpenAudibleTitleFactory;
         if (open is null) { AudibleSearchStatus = "Could not open Audible on this device."; return; }
         try
         {
             await open(result.Asin);
-            AudibleSearchStatus = $"Opened “{result.Title}” on Audible. Add it to your library there, then tap Sync here.";
+            AudibleSearchStatus = $"Opened “{result.Title}” on Audible. Add it to your library there, then tap Sync here. Tap again within 30 seconds to send its details to Telegram.";
+            item.Arm();
+            _ = Task.Delay(TimeSpan.FromSeconds(31)).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!item.IsArmed) item.Disarm(); }));
         }
         catch (Exception)
         {
@@ -453,6 +461,8 @@ public sealed partial class MainViewModel
             AudibleSearchStatus = "Sign in to Telegram first to send details to Saved Messages.";
             return;
         }
+        if (!item.TryBeginSend()) return; // double-taps and extra taps cannot send twice
+        var sent = false;
         try
         {
             var chats = await Task.Run(() => _telegramCatalogue.ListAllChatsAsync());
@@ -463,11 +473,13 @@ public sealed partial class MainViewModel
             var request = new TelegramUploadRequest(r.Title, r.Author, r.Narrator, r.Length, "NA", r.Description, cover, Array.Empty<string>());
             await Task.Run(() => TelegramUploader.UploadAsync(saved.Id, request, new DirectProgress(_ => { })));
             AudibleSearchStatus = $"Sent details of “{r.Title}” to Saved Messages.";
+            sent = true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             AudibleSearchStatus = "Could not send to Saved Messages: " + TelegramErrorMessages.Describe(ex.Message);
         }
+        finally { item.EndSend(sent); }
     }
 
     // ---- Upload a downloaded book to Telegram -----------------------------------------------------------------
