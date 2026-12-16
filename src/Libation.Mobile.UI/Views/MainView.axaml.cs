@@ -284,37 +284,24 @@ public partial class MainView : UserControl
 
     private async Task InitializeAndRestorePlaybackAsync()
     {
-        // The view may be unloaded and loaded again while the Android playback
-        // service keeps running. Recreate its lightweight adapter on each load.
+        var startupClock = System.Diagnostics.Stopwatch.StartNew();
+        // Restore the player adapter without waiting for accounts, network services or queue repair.
         _localAudioPlayer ??= PlatformLocalAudioPlayerFactory?.Invoke();
         AttachPlaybackStateNotifications();
-        await _viewModel.InitializeAsync();
-        await _viewModel.InitializeAudiobookBayAccountAsync();
-        if (_downloadWorker is not null)
-        {
-            // Returning from the background must not mark this view's live
-            // foreground-service transfer as interrupted or queued a second time.
-            var recovered = 0;
-            if (_downloadRunCts is { } activeRun)
-            {
-                if (activeRun.IsCancellationRequested && _downloadRunCompletion is { } completion)
-                    await completion.Task;
-            }
-            else
-            {
-                recovered = await _downloadWorker.RecoverInterruptedDownloadsAsync();
-            }
-            await _viewModel.RefreshDownloadQueueAsync();
-            if (recovered > 0)
-                _viewModel.ReportDownloadSettingsStatus(
-                    $"{recovered} interrupted download(s) were returned to the queue. Tap Start pending downloads when you are ready.");
-        }
-        await ValidateSavedDownloadFolderBookmarkAsync();
-        await OfferFirstRunDownloadFolderAsync();
-        if (PlatformSignInViewModelFactory?.Invoke() is { } accountViewModel)
-            await accountViewModel.LoadStatusAsync();
-        await AuditWidevineOfflineLibraryAsync(CancellationToken.None);
-        UpdateAudibleAccountSummary();
+
+        await _viewModel.InitializeForFastStartupAsync();
+        DiagnosticLog.Write($"startup milestone: local Home data ready after {startupClock.ElapsedMilliseconds}ms");
+
+        RestoreCurrentPlaybackFromLocalState();
+
+        // These operations can be slow and are not prerequisites for the first usable screen.
+        Dispatcher.UIThread.Post(
+            async () => await CompleteStartupInBackgroundAsync(startupClock),
+            DispatcherPriority.Background);
+    }
+
+    private void RestoreCurrentPlaybackFromLocalState()
+    {
         if (_localAudioPlayer?.CurrentFilePath is not { Length: > 0 } currentPath)
             return;
 
@@ -328,15 +315,57 @@ public partial class MainView : UserControl
         _viewModel.SetNowPlayingBook(currentBook.Id);
         _localAudioPlayer.SetArtwork(currentBook.CoverImagePath);
         _viewModel.ReportAudioStatus((_localAudioPlayer.IsPlaying ? "Playing: " : "Paused: ") + currentBook.Title);
-
-        // Start live UI updates immediately. Chapter metadata is handled separately
-        // with a bounded wait so it can never leave the player on a loading label.
         _playbackProgressTimer.Start();
         if (_localAudioPlayer.IsPlaying)
             _playbackCheckpointTimer.Start();
         RestoreSleepTimerUi();
         BeginChapterMetadataLoad(currentBook.Id);
         UpdatePlaybackProgressUi();
+    }
+
+    private async Task CompleteStartupInBackgroundAsync(System.Diagnostics.Stopwatch startupClock)
+    {
+        try
+        {
+            await _viewModel.CompleteStartupInitializationAsync();
+
+            await _viewModel.InitializeAudiobookBayAccountAsync();
+            if (_downloadWorker is not null)
+            {
+                // Do not interrupt a live foreground-service transfer when the activity is recreated.
+                var recovered = 0;
+                if (_downloadRunCts is { } activeRun)
+                {
+                    if (activeRun.IsCancellationRequested && _downloadRunCompletion is { } completion)
+                        await completion.Task;
+                }
+                else
+                {
+                    recovered = await _downloadWorker.RecoverInterruptedDownloadsAsync();
+                }
+
+                await _viewModel.RefreshDownloadQueueAsync();
+                if (recovered > 0)
+                    _viewModel.ReportDownloadSettingsStatus(
+                        $"{recovered} interrupted download(s) were returned to the queue. Tap Start pending downloads when you are ready.");
+            }
+
+            await ValidateSavedDownloadFolderBookmarkAsync();
+            await OfferFirstRunDownloadFolderAsync();
+
+            if (PlatformSignInViewModelFactory?.Invoke() is { } accountViewModel)
+                await accountViewModel.LoadStatusAsync();
+
+            await AuditWidevineOfflineLibraryAsync(CancellationToken.None);
+            UpdateAudibleAccountSummary();
+            DiagnosticLog.Write($"startup milestone: background initialization completed after {startupClock.ElapsedMilliseconds}ms");
+        }
+        catch (Exception ex)
+        {
+            // Background recovery must never take down the already usable Home screen.
+            DiagnosticLog.Write($"background startup task failed: {ex.GetType().Name}: {ex.Message}");
+            _viewModel.ReportAudioStatus("Some background data could not be refreshed. The app remains available.");
+        }
     }
 
     private void RestoreSleepTimerUi()
