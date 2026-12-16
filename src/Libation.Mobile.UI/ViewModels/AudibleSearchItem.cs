@@ -48,7 +48,7 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
     /// Opening the Audible product page is allowed for both included and purchase-only titles.
     /// Membership availability describes the title; it must not disable the link to Audible.
     /// </summary>
-    public bool CanAdd => !_isSent && !_isAdding && !_isSending;
+    public bool CanAdd => !_isAdded && !_isSent && !_isAdding && !_isSending;
 
     private DateTime _armedUntilUtc;
     private bool _isSent, _isSending;
