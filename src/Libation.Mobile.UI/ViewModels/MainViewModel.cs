@@ -2698,7 +2698,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         RestoreTelegramUploads();
-        var savedUiState = _hasLoadedLibraryOnce ? null : await Task.Run(AppUiStateStore.Load, cancellationToken);
+        var savedUiStateTask = _hasLoadedLibraryOnce
+            ? null
+            : Task.Run(AppUiStateStore.Load, cancellationToken);
         await _loadGate.WaitAsync(cancellationToken);
         try
         {
@@ -2755,6 +2757,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             ApplyFilter(_allBooks);
             RefreshAudibleBooks(_allBooks);
+            var savedUiState = savedUiStateTask is null
+                ? null
+                : await savedUiStateTask;
             if (savedUiState is not null)
             {
                 RestoreUiState(savedUiState);
