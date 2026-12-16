@@ -815,7 +815,6 @@
                 <TextBox Text="{Binding TorrentMagnetInput, UpdateSourceTrigger=PropertyChanged}"
                          PlaceholderText="Paste magnet link here"
                          IsEnabled="{Binding CanUseTorrents}"
-                         Watermark="magnet:?xt=urn:btih:…"/>
                 <Button Content="Add magnet link" HorizontalAlignment="Stretch"
                         IsEnabled="{Binding CanAddTorrentMagnet}"
                         Click="AddTorrentMagnetClicked"/>
