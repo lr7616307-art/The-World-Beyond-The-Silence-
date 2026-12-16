@@ -1784,9 +1784,9 @@
                 Background="Transparent" BorderThickness="0" Click="HomeTabClicked">
           <StackPanel HorizontalAlignment="Center" Spacing="4">
             <Grid Width="28" Height="28" HorizontalAlignment="Center">
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 3.5,12 L 12,4.5 L 20.5,12 V 21 H 14.5 V 15 H 9.5 V 21 H 3.5 Z" Stroke="#8E92A4" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsHomeNavigationSelected}"/>
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 3.5,12 L 12,4.5 L 20.5,12 V 21 H 14.5 V 15 H 9.5 V 21 H 3.5 Z" Fill="#FFFFFF" Stroke="#FFFFFF" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsHomeNavigationSelected}"/>
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 9.5,15 H 14.5 V 21 H 9.5 Z" Stroke="#0B0911" StrokeThickness="1.7" IsVisible="{Binding IsHomeNavigationSelected}"/>
+              <Path Width="28" Height="28" Stretch="Uniform" Data="M 3,11 L 12,3.5 L 21,11 M 5.5,9.5 V 21 H 9.5 V 15.5 H 14.5 V 21 H 18.5 V 9.5" Stroke="#8E92A4" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsHomeNavigationSelected}"/>
+              <Path Width="28" Height="28" Stretch="Uniform" Data="M 3,11 L 12,3.5 L 21,11 M 5.5,9.5 V 21 H 9.5 V 15.5 H 14.5 V 21 H 18.5 V 9.5" Stroke="#FFFFFF" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsHomeNavigationSelected}"/>
+              
             </Grid>
             <TextBlock Text="Home" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsHomeNavigationSelected}"/>
             <TextBlock Text="Home" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#FFFFFF" FontWeight="SemiBold" IsVisible="{Binding IsHomeNavigationSelected}"/>
@@ -1797,8 +1797,8 @@
                 Background="Transparent" BorderThickness="0" Click="AudibleLibraryTabClicked">
           <StackPanel HorizontalAlignment="Center" Spacing="4">
             <Grid Width="28" Height="28" HorizontalAlignment="Center">
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 4,5 H 9 V 22 H 4 Z M 10,3 H 15 V 22 H 10 Z M 16,5 L 20,4.5 L 22,21.5 L 18,22 Z" Stroke="#8E92A4" StrokeThickness="1.7" StrokeJoin="Round" IsVisible="{Binding !IsAudibleLibraryTab}"/>
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 4,5 H 9 V 22 H 4 Z M 10,3 H 15 V 22 H 10 Z M 16,5 L 20,4.5 L 22,21.5 L 18,22 Z" Fill="#FFFFFF" Stroke="#FFFFFF" StrokeThickness="1.7" StrokeJoin="Round" IsVisible="{Binding IsAudibleLibraryTab}"/>
+              <Path Width="28" Height="28" Stretch="Uniform" Data="M 3.5,5.5 H 8.5 V 20.5 H 3.5 Z M 9.5,3.5 H 14.5 V 20.5 H 9.5 Z M 15.5,5.5 L 20,4.5 L 22,19.5 L 17.5,20.5 Z M 3,22 H 22" Stroke="#8E92A4" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsAudibleLibraryTab}"/>
+              <Path Width="28" Height="28" Stretch="Uniform" Data="M 3.5,5.5 H 8.5 V 20.5 H 3.5 Z M 9.5,3.5 H 14.5 V 20.5 H 9.5 Z M 15.5,5.5 L 20,4.5 L 22,19.5 L 17.5,20.5 Z M 3,22 H 22" Stroke="#FFFFFF" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsAudibleLibraryTab}"/>
             </Grid>
             <TextBlock Text="Library" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsAudibleLibraryTab}"/>
             <TextBlock Text="Library" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#FFFFFF" FontWeight="SemiBold" IsVisible="{Binding IsAudibleLibraryTab}"/>
@@ -1809,8 +1809,8 @@
                 Background="Transparent" BorderThickness="0" Click="AudibleAccountTabClicked">
           <StackPanel HorizontalAlignment="Center" Spacing="4">
             <Grid Width="28" Height="28" HorizontalAlignment="Center">
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 12,2.8 A 9.2,9.2 0 1 1 12,21.2 A 9.2,9.2 0 1 1 12,2.8 M 12,7.2 A 2.8,2.8 0 1 1 12,12.8 A 2.8,2.8 0 1 1 12,7.2 M 6.8,18.5 C 7.2,15.5 9.1,14 12,14 C 14.9,14 16.8,15.5 17.2,18.5" Stroke="#8E92A4" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsAudibleAccountTab}"/>
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 12,2.8 A 9.2,9.2 0 1 1 12,21.2 A 9.2,9.2 0 1 1 12,2.8 M 12,7.2 A 2.8,2.8 0 1 1 12,12.8 A 2.8,2.8 0 1 1 12,7.2 M 6.8,18.5 C 7.2,15.5 9.1,14 12,14 C 14.9,14 16.8,15.5 17.2,18.5" Fill="#FFFFFF" Stroke="#FFFFFF" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsAudibleAccountTab}"/>
+              <Path Width="28" Height="28" Stretch="Uniform" Data="M 12,2.8 A 9.2,9.2 0 1 1 12,21.2 A 9.2,9.2 0 1 1 12,2.8 M 12,7 A 2.7,2.7 0 1 0 12,12.4 A 2.7,2.7 0 1 0 12,7 M 6.8,18.2 C 7.3,15.4 9.2,14 12,14 C 14.8,14 16.7,15.4 17.2,18.2" Stroke="#8E92A4" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsAudibleAccountTab}"/>
+              <Path Width="28" Height="28" Stretch="Uniform" Data="M 12,2.8 A 9.2,9.2 0 1 1 12,21.2 A 9.2,9.2 0 1 1 12,2.8 M 12,7 A 2.7,2.7 0 1 0 12,12.4 A 2.7,2.7 0 1 0 12,7 M 6.8,18.2 C 7.3,15.4 9.2,14 12,14 C 14.8,14 16.7,15.4 17.2,18.2" Stroke="#FFFFFF" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsAudibleAccountTab}"/>
             </Grid>
             <TextBlock Text="Account" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsAudibleAccountTab}"/>
             <TextBlock Text="Account" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#FFFFFF" FontWeight="SemiBold" IsVisible="{Binding IsAudibleAccountTab}"/>
@@ -1821,8 +1821,8 @@
                 Background="Transparent" BorderThickness="0" Click="SettingsTabClicked">
           <StackPanel HorizontalAlignment="Center" Spacing="4">
             <Grid Width="28" Height="28" HorizontalAlignment="Center">
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 10,2.5 H 14 L 14.7,5.1 L 16.7,6.1 L 19.1,4.9 L 22,7.8 L 20.8,10.2 L 21.5,12.3 L 24,13 V 17 L 21.5,17.7 L 20.8,19.8 L 22,22.2 L 19.1,25.1 L 16.7,23.9 L 14.7,24.9 L 14,27.5 H 10 L 9.3,24.9 L 7.3,23.9 L 4.9,25.1 L 2,22.2 L 3.2,19.8 L 2.5,17.7 L 0,17 V 13 L 2.5,12.3 L 3.2,10.2 L 2,7.8 L 4.9,4.9 L 7.3,6.1 L 9.3,5.1 Z M 12,9 A 3,3 0 1 0 12,15 A 3,3 0 1 0 12,9" Stroke="#8E92A4" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsSettingsTab}"/>
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 10,2.5 H 14 L 14.7,5.1 L 16.7,6.1 L 19.1,4.9 L 22,7.8 L 20.8,10.2 L 21.5,12.3 L 24,13 V 17 L 21.5,17.7 L 20.8,19.8 L 22,22.2 L 19.1,25.1 L 16.7,23.9 L 14.7,24.9 L 14,27.5 H 10 L 9.3,24.9 L 7.3,23.9 L 4.9,25.1 L 2,22.2 L 3.2,19.8 L 2.5,17.7 L 0,17 V 13 L 2.5,12.3 L 3.2,10.2 L 2,7.8 L 4.9,4.9 L 7.3,6.1 L 9.3,5.1 Z M 12,9 A 3,3 0 1 0 12,15 A 3,3 0 1 0 12,9" Fill="#FFFFFF" Stroke="#FFFFFF" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsSettingsTab}"/>
+              <Path Width="28" Height="28" Stretch="Uniform" Data="M 9.5,2.8 H 14.5 L 15.2,5.3 Q 16.4,5.6 17.3,6.3 L 19.7,5.2 L 22.2,8.7 L 20.5,10.7 Q 20.9,12 20.5,13.3 L 22.2,15.3 L 19.7,18.8 L 17.3,17.7 Q 16.4,18.4 15.2,18.7 L 14.5,21.2 H 9.5 L 8.8,18.7 Q 7.6,18.4 6.7,17.7 L 4.3,18.8 L 1.8,15.3 L 3.5,13.3 Q 3.1,12 3.5,10.7 L 1.8,8.7 L 4.3,5.2 L 6.7,6.3 Q 7.6,5.6 8.8,5.3 Z M 12,8.8 A 3.2,3.2 0 1 0 12,15.2 A 3.2,3.2 0 1 0 12,8.8" Stroke="#8E92A4" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsSettingsTab}"/>
+              <Path Width="28" Height="28" Stretch="Uniform" Data="M 9.5,2.8 H 14.5 L 15.2,5.3 Q 16.4,5.6 17.3,6.3 L 19.7,5.2 L 22.2,8.7 L 20.5,10.7 Q 20.9,12 20.5,13.3 L 22.2,15.3 L 19.7,18.8 L 17.3,17.7 Q 16.4,18.4 15.2,18.7 L 14.5,21.2 H 9.5 L 8.8,18.7 Q 7.6,18.4 6.7,17.7 L 4.3,18.8 L 1.8,15.3 L 3.5,13.3 Q 3.1,12 3.5,10.7 L 1.8,8.7 L 4.3,5.2 L 6.7,6.3 Q 7.6,5.6 8.8,5.3 Z M 12,8.8 A 3.2,3.2 0 1 0 12,15.2 A 3.2,3.2 0 1 0 12,8.8" Stroke="#FFFFFF" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsSettingsTab}"/>
             </Grid>
             <TextBlock Text="Settings" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsSettingsTab}"/>
             <TextBlock Text="Settings" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#FFFFFF" FontWeight="SemiBold" IsVisible="{Binding IsSettingsTab}"/>
