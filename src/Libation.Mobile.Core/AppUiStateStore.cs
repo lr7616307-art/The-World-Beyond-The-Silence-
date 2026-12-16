@@ -16,6 +16,10 @@ public static class AppUiStateStore
     private static readonly object Gate = new();
     private static string? _directoryOverride;
 
+    /// <summary>Off by default so tests never share state; the Android app turns it on.</summary>
+    public static bool Enabled { get; set; }
+    private static bool Active => Enabled || _directoryOverride is not null;
+
     public static void UseDirectory(string? directory) { lock (Gate) _directoryOverride = directory; }
 
     private static string FilePath => Path.Combine(
@@ -26,6 +30,7 @@ public static class AppUiStateStore
 
     public static AppUiState Load()
     {
+        if (!Active) return new AppUiState();
         try
         {
             lock (Gate)
@@ -39,6 +44,7 @@ public static class AppUiStateStore
 
     public static void Save(AppUiState state)
     {
+        if (!Active) return;
         try
         {
             lock (Gate)

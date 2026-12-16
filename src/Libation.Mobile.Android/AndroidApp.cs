@@ -187,6 +187,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
                 return resolver.OpenInputStream(viaTree) ?? throw new System.IO.IOException("That file could not be opened.");
             }
         };
+        Libation.Mobile.Core.AppUiStateStore.Enabled = true;
         Libation.Mobile.Core.AudioPath.ReferencePersister = path =>
         {
             try
