@@ -92,7 +92,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool HasNoRecentlyPlayedBooks => !HasRecentlyPlayedBooks;
     public string AudibleLibraryEmptyMessage => HasAudibleBooks ? string.Empty : "Your Audible library will appear here after you sign in and sync.";
     public bool HasLocalAudioBooks => LocalAudioBooks.Count > 0;
-    public bool HasNoLocalAudioBooks => !HasLocalAudioBooks;
+    public bool HasNoLocalAudioBooks => ShowEmptyLibraryState;
     public string LocalAudioEmptyMessage => HasLocalAudioBooks ? string.Empty : "Your library is empty. Import an audiobook file to get started.";
     public ObservableCollection<DownloadQueueItem> QueueItems { get; } = [];
     public ObservableCollection<Audiobook> DownloadedBooks { get; } = new RangeObservableCollection<Audiobook>();
@@ -1729,6 +1729,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (status is not ("All" or "Not started" or "In progress" or "Finished")) return;
         if (_listeningStatusFilter == status) return;
         _listeningStatusFilter = status;
+        ScheduleUiStateSave();
         RefreshFilteredLocalAudioBooks();
         OnPropertyChanged(nameof(ListeningStatusFilter));
         OnPropertyChanged(nameof(IsAllFilter));
@@ -2258,6 +2259,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public void SelectTab(int index)
     {
         _selectedTabIndex = Math.Clamp(index, 0, 3);
+        ScheduleUiStateSave();
         _isDownloadsPageVisible = false;
         _isHomeSearchVisible = false;
         _isFullPlayerVisible = false;
@@ -2696,6 +2698,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         RestoreTelegramUploads();
+        var savedUiState = _hasLoadedLibraryOnce ? null : await Task.Run(AppUiStateStore.Load, cancellationToken);
         await _loadGate.WaitAsync(cancellationToken);
         try
         {
@@ -2707,6 +2710,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (_syncStateStore is not null)
                 LastSuccessfulSync = await _syncStateStore.GetLastSuccessfulSyncAsync(cancellationToken);
             var stored = await _repository.GetBooksAsync(cancellationToken);
+            if (!_hasLoadedLibraryOnce)
+            {
+                // Show the library as soon as it can be read; the slower repair steps below run after it.
+                _allBooks = stored;
+                ApplyFilter(_allBooks);
+                RefreshAudibleBooks(_allBooks);
+            }
             // Remove only the three seeded demo rows from older installations.
             foreach (var demo in stored.Where(book => book.Status == "Demo" || book.Id.StartsWith("demo-", StringComparison.Ordinal)).ToArray())
                 await _repository.RemoveAsync(demo.Id, cancellationToken);
@@ -2718,10 +2728,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             RefreshAudibleBooks(_allBooks);
             _ = ClassifyPodcastsAsync();
             await ReloadQueueAsync(cancellationToken);
+            if (savedUiState is not null)
+            {
+                RestoreUiState(savedUiState);
+                RestoreOpenBook(savedUiState.OpenBookId);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception) { ErrorMessage = "Could not load local data. Check app storage and try again."; _allBooks = []; ApplyFilter(_allBooks); }
-        finally { IsLoading = false; _loadGate.Release(); }
+        finally { IsLoading = false; FinishInitialLibraryLoad(); _loadGate.Release(); }
     }
 
     /// <summary>
@@ -3967,7 +3982,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             nameof(AllCount), nameof(AllTabLabel), nameof(NotStartedCount), nameof(InProgressCount),
             nameof(FinishedCount), nameof(NotStartedTabLabel), nameof(InProgressTabLabel),
             nameof(FinishedTabLabel), nameof(HasRecentlyPlayedBooks), nameof(HasNoRecentlyPlayedBooks),
-            nameof(HasLocalAudioBooks), nameof(HasNoLocalAudioBooks), nameof(LocalAudioEmptyMessage)
+            nameof(HasLocalAudioBooks), nameof(HasNoLocalAudioBooks), nameof(ShowEmptyLibraryState), nameof(LocalAudioEmptyMessage)
         }) OnPropertyChanged(name);
     }
 

@@ -33,6 +33,12 @@ public partial class MainView : UserControl
             Avalonia.Threading.Dispatcher.UIThread.Post(() => view._viewModel.OpenFullPlayer());
     }
 
+    /// <summary>Called from the Android activity when the app leaves the foreground.</summary>
+    public static void SaveUiStateOnPause()
+    {
+        if (_activeView is not null && _activeView.TryGetTarget(out var view)) view._viewModel.SaveUiStateNow();
+    }
+
     public static bool TryHandleSystemBack()
     {
         return _activeView is not null

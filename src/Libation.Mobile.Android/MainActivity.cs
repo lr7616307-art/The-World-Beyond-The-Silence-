@@ -11,9 +11,9 @@ namespace Libation.Mobile.Android;
     Label = "VØRATH",
     // AvaloniaMainActivity derives from AppCompatActivity. A platform Material
     // theme does not satisfy AppCompatDelegate and crashes during onCreate.
-    Theme = "@style/Theme.AppCompat.Light.NoActionBar",
+    Theme = "@style/VorathLaunchTheme",
     MainLauncher = true,
-    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode,
+    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode | ConfigChanges.KeyboardHidden,
     LaunchMode = LaunchMode.SingleTask)]
 [IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable],
     DataScheme = "vorath", DataHost = "telegram-add")]
@@ -24,6 +24,18 @@ public class MainActivity : AvaloniaMainActivity
         base.OnCreate(savedInstanceState);
         HandleAddonIntent(Intent);
         if (savedInstanceState is null && Intent?.GetBooleanExtra("open_player", false) == true) MainView.OpenPlayerFromNotification();
+    }
+
+    protected override void OnPause()
+    {
+        MainView.SaveUiStateOnPause();
+        base.OnPause();
+    }
+
+    protected override void OnStop()
+    {
+        MainView.SaveUiStateOnPause();
+        base.OnStop();
     }
 
     protected override void OnNewIntent(Intent? intent)

@@ -215,7 +215,12 @@
                 <TextBlock Text="Your audiobooks" FontSize="21" FontWeight="Bold"/>
                 <TextBlock Grid.Column="1" Text="{Binding CatalogueSummaryLabel}" FontSize="11" Opacity="0.6" VerticalAlignment="Center"/>
               </Grid>
-              <TextBlock Text="{Binding LocalAudioEmptyMessage}" FontSize="13" Opacity="0.65" IsVisible="{Binding HasNoLocalAudioBooks}"/>
+              <TextBlock Text="{Binding LocalAudioEmptyMessage}" FontSize="13" Opacity="0.65" IsVisible="{Binding ShowEmptyLibraryState}"/>
+              <StackPanel Spacing="8" IsVisible="{Binding IsInitialLibraryLoading}">
+                <Border Height="72" CornerRadius="14" Background="#171321" Opacity="0.7"/>
+                <Border Height="72" CornerRadius="14" Background="#171321" Opacity="0.5"/>
+                <Border Height="72" CornerRadius="14" Background="#171321" Opacity="0.3"/>
+              </StackPanel>
               <ItemsControl ItemsSource="{Binding VisibleLocalAudioBooks}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
