@@ -26,6 +26,13 @@ public partial class MainView : UserControl
         return live ?? _lastStorageProvider;
     }
     
+    /// <summary>Tapping the playback notification opens the full player.</summary>
+    public static void OpenPlayerFromNotification()
+    {
+        if (_activeView is not null && _activeView.TryGetTarget(out var view))
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => view._viewModel.OpenFullPlayer());
+    }
+
     public static bool TryHandleSystemBack()
     {
         return _activeView is not null

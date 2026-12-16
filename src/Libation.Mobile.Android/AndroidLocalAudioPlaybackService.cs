@@ -956,7 +956,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         var builder = Build.VERSION.SdkInt >= BuildVersionCodes.O
             ? new Notification.Builder(this, ChannelId)
             : new Notification.Builder(this);
-        var launchIntent = new Intent(this, typeof(MainActivity));
+        var launchIntent = new Intent(this, typeof(MainActivity)).PutExtra("open_player", true).SetFlags(ActivityFlags.NewTask | ActivityFlags.SingleTop);
         var contentPendingIntent = PendingIntent.GetActivity(
             this, 4102, launchIntent,
             PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
@@ -1024,7 +1024,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         UpdateMediaSession(chapter);
         builder.SetStyle(new Notification.MediaStyle()
             .SetMediaSession(_mediaSession?.SessionToken)
-            .SetShowActionsInCompactView(0, 2, 4));
+            .SetShowActionsInCompactView(1, 2, 3));
         if (chapter.DurationMilliseconds > 0)
             builder.SetProgress(
                 (int)Math.Min(chapter.DurationMilliseconds, int.MaxValue),

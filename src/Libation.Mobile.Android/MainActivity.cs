@@ -23,12 +23,14 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnCreate(savedInstanceState);
         HandleAddonIntent(Intent);
+        if (savedInstanceState is null && Intent?.GetBooleanExtra("open_player", false) == true) MainView.OpenPlayerFromNotification();
     }
 
     protected override void OnNewIntent(Intent? intent)
     {
         base.OnNewIntent(intent);
         HandleAddonIntent(intent);
+        if (intent?.GetBooleanExtra("open_player", false) == true) MainView.OpenPlayerFromNotification();
     }
 
     /// <summary>vorath://telegram-add?chat=&lt;id&gt;&amp;mode=one|separate&amp;ids=1,2,3 from the Telegram X add-on.</summary>
