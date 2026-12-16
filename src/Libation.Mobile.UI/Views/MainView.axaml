@@ -814,7 +814,7 @@
                            FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
                 <TextBox Text="{Binding TorrentMagnetInput, UpdateSourceTrigger=PropertyChanged}"
                          PlaceholderText="Paste magnet link here"
-                         IsEnabled="{Binding CanUseTorrents}"
+                         IsEnabled="{Binding CanUseTorrents}"/>
                 <Button Content="Add magnet link" HorizontalAlignment="Stretch"
                         IsEnabled="{Binding CanAddTorrentMagnet}"
                         Click="AddTorrentMagnetClicked"/>
