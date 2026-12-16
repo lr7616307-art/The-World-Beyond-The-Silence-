@@ -22,7 +22,9 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
 
     public override void OnCreate()
     {
+        var startupClock = System.Diagnostics.Stopwatch.StartNew();
         base.OnCreate();
+        Libation.Mobile.Core.DiagnosticLog.Write($"startup milestone: Android Application base OnCreate completed at {startupClock.ElapsedMilliseconds}ms");
 
         // Record any crash so Settings → Diagnostics shows why the app closed.
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
