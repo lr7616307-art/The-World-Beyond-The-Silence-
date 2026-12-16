@@ -516,6 +516,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool HasNoTorrentBooks => TorrentBooks.Count == 0;
     public bool CanAddTorrentMagnet => _torrentLibrary is not null && !_torrentBusy && !string.IsNullOrWhiteSpace(_torrentMagnetInput);
     public bool CanAddTorrentFile => _torrentLibrary is not null && !_torrentBusy;
+    public bool IsTorrentBusy => _torrentBusy;
     public bool HasTorrentStatus => !string.IsNullOrWhiteSpace(_torrentStatus);
     public string TorrentStatus { get => _torrentStatus; private set { if (_torrentStatus == value) return; _torrentStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasTorrentStatus)); } }
     public string TorrentMagnetInput
@@ -533,6 +534,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         OnPropertyChanged(nameof(CanAddTorrentMagnet));
         OnPropertyChanged(nameof(CanAddTorrentFile));
+        OnPropertyChanged(nameof(IsTorrentBusy));
     }
 
     /// <summary>Restores the encrypted Audiobook Bay web session without storing the password.</summary>
