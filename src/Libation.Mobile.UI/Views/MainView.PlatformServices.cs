@@ -116,7 +116,7 @@ public partial class MainView
 
     private void RunPendingTelegramAdd()
     {
-        if (_pendingTelegramAdd is not { } job) return;
+        if (!_viewInitialized || _pendingTelegramAdd is not { } job) return;
         _pendingTelegramAdd = null;
         Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
         {
@@ -146,6 +146,10 @@ public partial class MainView
 
     /// <summary>Creates a converter for already-unprotected local audio. Protected AAX/AAXC is rejected.</summary>
     public static Func<IUnprotectedAudioConverter>? PlatformUnprotectedAudioConverterFactory { get; set; }
+
+    public static Func<Task>? PlatformStartupInitializer { get; set; }
+    public static Action<string>? PlatformStartupMilestoneAction { get; set; }
+    public static void ReportStartupMilestone(string milestone) => PlatformStartupMilestoneAction?.Invoke(milestone);
 
     public static MainView CreatePlatformView()
     {

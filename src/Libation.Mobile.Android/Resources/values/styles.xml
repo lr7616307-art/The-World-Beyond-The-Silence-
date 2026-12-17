@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <!-- Shown by Android the instant the app is tapped, before any .NET code runs. -->
-  <style name="VorathLaunchTheme" parent="Theme.AppCompat.Light.NoActionBar">
-    <item name="android:windowBackground">@drawable/launch_screen</item>
+  <style name="Vorath.SplashTheme" parent="Theme.AppCompat.Light.NoActionBar">
+    <item name="android:windowBackground">@drawable/vorath_void_splash</item>
+    <item name="android:windowNoTitle">true</item>
+    <item name="android:windowActionBar">false</item>
     <item name="android:statusBarColor">#05050A</item>
     <item name="android:navigationBarColor">#05050A</item>
     <item name="android:windowLightStatusBar">false</item>

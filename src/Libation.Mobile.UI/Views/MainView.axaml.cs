@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Markup.Xaml;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using Libation.Mobile.Core;
 using Libation.Mobile.UI.ViewModels;
@@ -12,11 +13,15 @@ namespace Libation.Mobile.UI.Views;
 
 public partial class MainView : UserControl
 {
-    private readonly MainViewModel _viewModel;
+    private MainViewModel _viewModel = null!;
     private readonly System.Diagnostics.Stopwatch _viewConstructionClock = System.Diagnostics.Stopwatch.StartNew();
     private CancellationTokenSource? _startupSplashFadeCancellation;
     private static WeakReference<MainView>? _activeView;
     private static IStorageProvider? _lastStorageProvider;
+    private bool _viewInitialized;
+    private bool _telegramGesturesAttached;
+    private static bool _pendingOpenPlayerRequest;
+    private Task? _viewInitializationTask;
 
     /// <summary>
     /// The folder picker/SAF provider belongs to the window. A running download can outlive the
@@ -33,25 +38,35 @@ public partial class MainView : UserControl
     public static void OpenPlayerFromNotification()
     {
         if (_activeView is not null && _activeView.TryGetTarget(out var view))
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => view._viewModel.OpenFullPlayer());
+        {
+            if (view._viewInitialized)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => view._viewModel.OpenFullPlayer());
+            else
+                _pendingOpenPlayerRequest = true;
+        }
+        else
+        {
+            _pendingOpenPlayerRequest = true;
+        }
     }
 
     /// <summary>Called from the Android activity when the app leaves the foreground.</summary>
     public static void SaveUiStateOnPause()
     {
-        if (_activeView is not null && _activeView.TryGetTarget(out var view)) view._viewModel.SaveUiStateNow();
+        if (_activeView is not null && _activeView.TryGetTarget(out var view) && view._viewInitialized) view._viewModel.SaveUiStateNow();
     }
 
     public static bool TryHandleSystemBack()
     {
         return _activeView is not null
             && _activeView.TryGetTarget(out var view)
+            && view._viewInitialized
             && view._viewModel.TryNavigateBack();
     }
     private ILocalAudioPlayer? _localAudioPlayer;
-    private readonly IDownloadQueue? _downloadQueue;
-    private readonly DownloadQueueWorker? _downloadWorker;
-    private readonly IAudioDownloadCompletionHandler? _downloadCompletionHandler;
+    private IDownloadQueue? _downloadQueue;
+    private DownloadQueueWorker? _downloadWorker;
+    private IAudioDownloadCompletionHandler? _downloadCompletionHandler;
     private CancellationTokenSource? _downloadRunCts;
     private TaskCompletionSource? _downloadRunCompletion;
     private readonly System.Threading.SemaphoreSlim _downloadRunGate = new(1, 1);
@@ -92,7 +107,7 @@ public partial class MainView : UserControl
     {
         if (_audibleSignInPanelAttached || PlatformSignInViewModelFactory?.Invoke() is not { } signInViewModel)
             return;
-        if (this.FindControl<StackPanel>("AccountContentPanel") is not { } accountStack)
+        if (FindNamedControl<StackPanel>("AccountContentPanel") is not { } accountStack)
             return;
 
         accountStack.Children.Insert(
@@ -106,8 +121,14 @@ public partial class MainView : UserControl
 
     public MainView()
     {
-        DiagnosticLog.Write("app view created");
         _stallWatchdog = new UiStallWatchdog();
+        InitializeComponent();
+        Loaded += MainViewLoaded;
+        Unloaded += MainViewUnloaded;
+    }
+
+    private void InitializePlatformView()
+    {
         var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var repository = new JsonLibraryRepository(Path.Combine(dataDirectory, "library.json"));
         var queue = MeasureStartupStep("download queue factory", () => PlatformDownloadQueueFactory?.Invoke())
@@ -177,8 +198,6 @@ public partial class MainView : UserControl
                 torrentServices?.Transport
             }.OfType<IDownloadTransport>().ToArray());
         // The platform player adapter is created after the first Home frame.
-        InitializeComponent();
-        DiagnosticLog.Write($"startup milestone: MainView constructed and XAML loaded in {_viewConstructionClock.ElapsedMilliseconds}ms");
         DataContext = _viewModel;
         ConfigureVoidSplashOverlay();
         // Some Android/Avalonia startup paths do not populate generated x:Name fields.
@@ -210,7 +229,6 @@ public partial class MainView : UserControl
         AttachLongPress();
         AttachHomeScrollRestore();
         AttachTopOverscrollClamp();
-        AttachTelegramGestures();
         AttachHandleDrag("PlayerDragHandle", "FullPlayerRoot", () => _viewModel.CloseFullPlayer());
         AttachHandleDrag("DetailsDragHandle", "MainScrollViewer", () => _viewModel.CloseBookDetails());
         AttachPlaybackStateNotifications();
@@ -254,8 +272,12 @@ public partial class MainView : UserControl
                 }
             });
         };
-        Loaded += MainViewLoaded;
-        Unloaded += MainViewUnloaded;
+        _viewInitialized = true;
+        if (_pendingOpenPlayerRequest)
+        {
+            _pendingOpenPlayerRequest = false;
+            _viewModel.OpenFullPlayer();
+        }
     }
 
     public MainView(ILibraryRepository repository, IDownloadQueue downloadQueue, LibrarySyncService? syncService = null)
@@ -266,6 +288,7 @@ public partial class MainView : UserControl
         InitializeComponent();
         DataContext = _viewModel;
         ConfigureVoidSplashOverlay();
+        _viewInitialized = true;
         _activeView = new WeakReference<MainView>(this);
         Loaded += MainViewLoaded;
         Unloaded += MainViewUnloaded;
@@ -273,7 +296,7 @@ public partial class MainView : UserControl
 
     private void ConfigureVoidSplashOverlay()
     {
-        var overlay = this.FindControl<Border>("VoidSplashOverlay");
+        var overlay = FindNamedControl<Border>("VoidSplashOverlay");
         if (overlay is null)
             return;
 
@@ -282,8 +305,87 @@ public partial class MainView : UserControl
         _viewModel.PropertyChanged += MainViewModelPropertyChanged;
     }
 
+    private void EnsureLazyTabContent()
+    {
+        if (!_viewInitialized) return;
+        if (_viewModel.IsHomeNavigationSelected && FindNamedControl<ContentControl>("HomeTabHost") is { Content: null } homeHost)
+            homeHost.Content = _viewModel;
+        if (_viewModel.IsAudibleLibraryTab && FindNamedControl<ContentControl>("LibraryTabHost") is { Content: null } libraryHost)
+            libraryHost.Content = _viewModel;
+        if (_viewModel.IsAudibleAccountTab && FindNamedControl<ContentControl>("AccountTabHost") is { Content: null } accountHost)
+            accountHost.Content = _viewModel;
+        if (_viewModel.IsSettingsTab && FindNamedControl<ContentControl>("SettingsTabHost") is { Content: null } settingsHost)
+            settingsHost.Content = _viewModel;
+    }
+
+    private void EnsureModalOverlayContent()
+    {
+        if (!_viewInitialized) return;
+        if (_viewModel.IsBookMenuVisible || _viewModel.IsNoteMenuVisible ||
+            _viewModel.IsNoteRenameVisible || _viewModel.IsNoteDeleteVisible ||
+            _viewModel.HasNoteToast || _viewModel.IsCoverEditorVisible ||
+            _viewModel.IsInfoVisible || _viewModel.IsStatusPickerVisible ||
+            _viewModel.IsQueueRemovalConfirmationVisible ||
+            _viewModel.IsRemovalConfirmationVisible || _viewModel.IsAddAccountSheetVisible)
+        {
+            if (FindNamedControl<ContentControl>("ModalOverlayHost") is { Content: null } host)
+                host.Content = _viewModel;
+        }
+    }
+
+    private void EnsureTelegramFullScreenContent()
+    {
+        if (!_viewInitialized || !_viewModel.IsTelegramFullScreen) return;
+        if (FindNamedControl<ContentControl>("TelegramFullScreenHost") is { Content: null } host)
+        {
+            host.Content = _viewModel;
+            if (!_telegramGesturesAttached)
+            {
+                _telegramGesturesAttached = true;
+                Dispatcher.UIThread.Post(AttachTelegramGestures, DispatcherPriority.Background);
+            }
+        }
+    }
+
+    private void AttachAccountTabServices()
+    {
+        if (!_viewInitialized || !_viewModel.IsAudibleAccountTab) return;
+        AttachAudibleSignInPanel();
+        RefreshTelegramXAddon();
+    }
+
     private void MainViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(MainViewModel.IsHomeNavigationSelected)
+            or nameof(MainViewModel.IsAudibleLibraryTab)
+            or nameof(MainViewModel.IsAudibleAccountTab)
+            or nameof(MainViewModel.IsSettingsTab))
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                EnsureLazyTabContent();
+                if (_viewModel.IsAudibleAccountTab)
+                    Dispatcher.UIThread.Post(AttachAccountTabServices, DispatcherPriority.Background);
+            }, DispatcherPriority.Render);
+        }
+
+        if (e.PropertyName is nameof(MainViewModel.IsBookMenuVisible)
+            or nameof(MainViewModel.IsNoteMenuVisible)
+            or nameof(MainViewModel.IsNoteRenameVisible)
+            or nameof(MainViewModel.IsNoteDeleteVisible)
+            or nameof(MainViewModel.HasNoteToast)
+            or nameof(MainViewModel.IsCoverEditorVisible)
+            or nameof(MainViewModel.IsInfoVisible)
+            or nameof(MainViewModel.IsStatusPickerVisible)
+            or nameof(MainViewModel.IsQueueRemovalConfirmationVisible)
+            or nameof(MainViewModel.IsRemovalConfirmationVisible)
+            or nameof(MainViewModel.IsAddAccountSheetVisible))
+            Dispatcher.UIThread.Post(EnsureModalOverlayContent, DispatcherPriority.Render);
+
+        if (e.PropertyName == nameof(MainViewModel.IsTelegramFullScreen))
+            Dispatcher.UIThread.Post(EnsureTelegramFullScreenContent, DispatcherPriority.Render);
+
+
         if (e.PropertyName == nameof(MainViewModel.IsInitialLibraryLoading))
         {
             Dispatcher.UIThread.Post(UpdateVoidSplashOverlay, DispatcherPriority.Render);
@@ -298,7 +400,7 @@ public partial class MainView : UserControl
 
     private void UpdateVoidSplashOverlay()
     {
-        var overlay = this.FindControl<Border>("VoidSplashOverlay");
+        var overlay = FindNamedControl<Border>("VoidSplashOverlay");
         if (overlay is null)
             return;
 
@@ -325,7 +427,7 @@ public partial class MainView : UserControl
     {
         try
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken).ConfigureAwait(false);
             Dispatcher.UIThread.Post(() =>
             {
                 if (cancellationToken.IsCancellationRequested || _viewModel.IsInitialLibraryLoading)
@@ -343,7 +445,7 @@ public partial class MainView : UserControl
 
     private void FadeMainContentForNavigation()
     {
-        var content = this.FindControl<Grid>("MainContentRoot");
+        var content = FindNamedControl<Grid>("MainContentRoot");
         if (content is null || !content.IsVisible)
             return;
 
@@ -355,60 +457,74 @@ public partial class MainView : UserControl
         }, DispatcherPriority.Render);
     }
 
-    private void MainViewLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async void MainViewLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _liveInstance = this;
-        UpdateVoidSplashOverlay();
-        DiagnosticLog.Write($"startup milestone: MainView attached after {_viewConstructionClock.ElapsedMilliseconds}ms");
-        RunPendingTelegramAdd();
-        if (this.FindControl<Avalonia.Controls.StackPanel>("AccountContentPanel") is { } accountPanel)
+        try
         {
-            accountPanel.PropertyChanged += (_, args) =>
+            if (!_viewInitialized)
             {
-                if (args.Property == Avalonia.Visual.IsVisibleProperty && accountPanel.IsVisible)
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        AttachAudibleSignInPanel();
-                        RefreshTelegramXAddon();
-                    }, DispatcherPriority.Background);
-            };
-            if (accountPanel.IsVisible)
-                Dispatcher.UIThread.Post(() =>
-                {
-                    AttachAudibleSignInPanel();
-                    RefreshTelegramXAddon();
-                }, DispatcherPriority.Background);
+                _viewInitializationTask ??= InitializeAfterFirstFrameAsync();
+                await _viewInitializationTask;
+            }
         }
+        catch (Exception exception)
+        {
+            ReportStartupMilestone("MainView initialization failed: " + exception.GetType().Name);
+            return;
+        }
+
+        if (!_viewInitialized) return;
+        UpdateVoidSplashOverlay();
+        ReportStartupMilestone("MainView.AttachedToVisualTree");
+        EnsureLazyTabContent();
+        EnsureModalOverlayContent();
+        EnsureTelegramFullScreenContent();
+        RunPendingTelegramAdd();
+        if (_viewModel.IsAudibleAccountTab)
+            Dispatcher.UIThread.Post(AttachAccountTabServices, DispatcherPriority.Background);
+
         _playbackProgressTimer.Tick -= PlaybackProgressTimerTick;
         _playbackProgressTimer.Tick += PlaybackProgressTimerTick;
         _playbackCheckpointTimer.Tick -= PlaybackCheckpointTimerTick;
         _playbackCheckpointTimer.Tick += PlaybackCheckpointTimerTick;
         _sleepTimer.Tick -= SleepTimerTick;
         _sleepTimer.Tick += SleepTimerTick;
-        // The view can be unloaded (app in background) and loaded again while the book keeps
-        // playing. Keep the clock moving whenever something is playing.
         if (_localAudioPlayer?.IsPlaying == true || _playingAudiobookId is not null)
             _playbackProgressTimer.Start();
 
-        // Let Avalonia present the first Home frame before opening the local
-        // catalogue and restoring the playback adapter. This avoids making
-        // disk initialization part of the first visible frame.
-        Dispatcher.UIThread.Post(
-            async () =>
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try { await InitializeAndRestorePlaybackAsync(); }
+            catch (Exception ex)
             {
-                try
-                {
-                    await InitializeAndRestorePlaybackAsync();
-                }
-                catch (Exception ex)
-                {
-                    // A catalogue or playback-restore failure must not crash the UI thread.
-                    System.Diagnostics.Debug.WriteLine($"Audiobook startup initialization failed: {ex}");
-                    _viewModel.ReportAudioStatus("Your library could not be fully loaded. The app is still available; try Reload from Home.");
-                }
-            },
-            DispatcherPriority.Background);
+                System.Diagnostics.Debug.WriteLine($"Audiobook startup initialization failed: {ex}");
+                _viewModel.ReportAudioStatus("Your library could not be fully loaded. The app is still available; try Reload from Home.");
+            }
+        }, DispatcherPriority.Background);
     }
+
+    private async Task InitializeAfterFirstFrameAsync()
+    {
+        var firstFramePresented = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(() =>
+        {
+            ReportStartupMilestone("MainView.FirstFrameRendered");
+            firstFramePresented.TrySetResult(true);
+        }, DispatcherPriority.Background);
+        await firstFramePresented.Task;
+        if (PlatformStartupInitializer is { } initializePlatform)
+        {
+            try { await initializePlatform(); }
+            catch (Exception exception)
+            {
+                ReportStartupMilestone("Platform service startup failed: " + exception.GetType().Name);
+            }
+        }
+        InitializePlatformView();
+    }
+
+
 
     private async Task InitializeAndRestorePlaybackAsync()
     {
@@ -418,6 +534,8 @@ public partial class MainView : UserControl
         AttachPlaybackStateNotifications();
 
         await _viewModel.InitializeForFastStartupAsync();
+        EnsureLazyTabContent();
+        ReportStartupMilestone("Library.InitialLoadComplete");
         DiagnosticLog.Write($"startup milestone: local Home data ready after {startupClock.ElapsedMilliseconds}ms");
 
         RestoreCurrentPlaybackFromLocalState();
@@ -914,6 +1032,7 @@ public partial class MainView : UserControl
 
     private async void MainViewUnloaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        if (!_viewInitialized) return;
         // Do not cancel the ADRM queue when the UI unloads or the activity
         // moves to the background. The foreground notification service keeps
         // the process alive while the worker continues independently of this view.
@@ -1055,8 +1174,16 @@ public partial class MainView : UserControl
         finally { _isUpdatingPlaybackSlider = false; }
     }
 
+    private T? FindNamedControl<T>(string name) where T : Control
+    {
+        var direct = this.FindControl<T>(name);
+        if (direct is not null) return direct;
+        return this.GetVisualDescendants().OfType<T>()
+            .FirstOrDefault(control => string.Equals(control.Name, name, StringComparison.Ordinal));
+    }
+
     private T? ResolveControl<T>(T? generatedControl, string name) where T : Control
-        => generatedControl ?? this.FindControl<T>(name);
+        => generatedControl ?? FindNamedControl<T>(name);
 
     private void AttachPlaybackStateNotifications()
     {
@@ -1385,8 +1512,8 @@ public partial class MainView : UserControl
     /// <summary>Drag a handle bar down: the page follows the finger live, then closes or springs back.</summary>
     private void AttachHandleDrag(string handleName, string targetName, Action close)
     {
-        var handle = this.FindControl<Control>(handleName);
-        var target = this.FindControl<Control>(targetName);
+        var handle = FindNamedControl<Control>(handleName);
+        var target = FindNamedControl<Control>(targetName);
         if (handle is null || target is null) return;
         if (target.RenderTransform is not Avalonia.Media.TranslateTransform) target.RenderTransform = new Avalonia.Media.TranslateTransform();
         Avalonia.Point? start = null;
@@ -1478,7 +1605,7 @@ public partial class MainView : UserControl
                 // Keep the current page button in view in the scrollable page row.
                 var x = Math.Max(0, (_viewModel.AudiobookBayCurrentPage - 3) * 50d);
                 foreach (var name in new[] { "AbbPageScrollA", "AbbPageScrollB" })
-                    if (this.FindControl<Avalonia.Controls.ScrollViewer>(name) is { } row) row.Offset = new Avalonia.Vector(x, 0);
+                    if (FindNamedControl<Avalonia.Controls.ScrollViewer>(name) is { } row) row.Offset = new Avalonia.Vector(x, 0);
             });
         _viewModel.PropertyChanged += (_, args) =>
         {
@@ -2015,14 +2142,14 @@ public partial class MainView : UserControl
         {
             _viewModel.OpenAudiobookBaySearchPage(returnToLibraryRoot: true);
             if (_viewModel.IsAudiobookBaySearchPage
-                && this.FindControl<TextBox>("AudiobookBaySearchBox") is { } audiobookBaySearch)
+                && FindNamedControl<TextBox>("AudiobookBaySearchBox") is { } audiobookBaySearch)
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => audiobookBaySearch.Focus());
             ResetVisibleScrollToTop();
             return;
         }
 
         _viewModel.ToggleLibrarySearch();
-        if (_viewModel.IsLibrarySearchOpen && this.FindControl<TextBox>("LibrarySearchBox") is { } box)
+        if (_viewModel.IsLibrarySearchOpen && FindNamedControl<TextBox>("LibrarySearchBox") is { } box)
             Avalonia.Threading.Dispatcher.UIThread.Post(() => box.Focus());
     }
 
@@ -2219,7 +2346,7 @@ public partial class MainView : UserControl
     private void AttachTelegramGestures()
     {
         _viewModel.SaveTelegramFileFunc = SaveTelegramFileToSelectedFolderAsync;
-        if (this.FindControl<ScrollViewer>("TgListScroll") is { } list)
+        if (FindNamedControl<ScrollViewer>("TgListScroll") is { } list)
         {
             list.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_, e) =>
             {
@@ -2239,7 +2366,7 @@ public partial class MainView : UserControl
                 else if (Math.Abs(d.X) < 14 && Math.Abs(d.Y) < 14) _viewModel.OpenTgArchive();
             }, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
         }
-        if (this.FindControl<ScrollViewer>("TgChatScroll") is { } chatScroll)
+        if (FindNamedControl<ScrollViewer>("TgChatScroll") is { } chatScroll)
         {
             chatScroll.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_, e) =>
             {
@@ -2274,7 +2401,7 @@ public partial class MainView : UserControl
                 if (Math.Abs(d.X) < 12 && Math.Abs(d.Y) < 12 && _viewModel.IsTgSelecting) _viewModel.ToggleTgSelect(row);
             }, Avalonia.Interactivity.RoutingStrategies.Tunnel, true);
 
-            var toBottom = this.FindControl<Button>("TgToBottomButton");
+            var toBottom = FindNamedControl<Button>("TgToBottomButton");
             var lastChatOffset = 0d;
             chatScroll.ScrollChanged += async (_, _) =>
             {
@@ -2383,7 +2510,7 @@ public partial class MainView : UserControl
     private void TgComposeExpandClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _viewModel.IsTgComposeExpanded = true;
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => this.FindControl<TextBox>("TgComposeFullBox")?.Focus());
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => FindNamedControl<TextBox>("TgComposeFullBox")?.Focus());
     }
     private void TgComposeCollapseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.IsTgComposeExpanded = false;
     private async void TgComposeExpandedSendClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -2421,7 +2548,7 @@ public partial class MainView : UserControl
         if (sender is Button { DataContext: TelegramChatItem chat }) await _viewModel.ForwardTgToAsync(chat);
     }
     private void TgToBottomClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => this.FindControl<ScrollViewer>("TgChatScroll")?.ScrollToEnd();
+        => FindNamedControl<ScrollViewer>("TgChatScroll")?.ScrollToEnd();
     private void LibraryPageBackClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseLibraryPage();
     private async void TelegramChannelOpenClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
@@ -3946,12 +4073,12 @@ public partial class MainView : UserControl
     private void RefreshTelegramXAddon()
     {
         var addon = PlatformTelegramXAddon;
-        var card = this.FindControl<Avalonia.Controls.Border>("TelegramXAddonCard");
+        var card = FindNamedControl<Avalonia.Controls.Border>("TelegramXAddonCard");
         if (card is null) return;
         card.IsVisible = addon is not null;
         if (addon is null) return;
-        var status = this.FindControl<Avalonia.Controls.TextBlock>("TelegramXAddonStatus");
-        var button = this.FindControl<Avalonia.Controls.Button>("TelegramXAddonButton");
+        var status = FindNamedControl<Avalonia.Controls.TextBlock>("TelegramXAddonStatus");
+        var button = FindNamedControl<Avalonia.Controls.Button>("TelegramXAddonButton");
         var installed = addon.IsInstalled;
         if (status is not null) status.Text = installed
             ? "Installed. Select files in Telegram X, tap the 3 dots, and choose Add as audiobook."
@@ -3964,7 +4091,7 @@ public partial class MainView : UserControl
         var addon = PlatformTelegramXAddon;
         if (addon is null) return;
         var ok = addon.IsInstalled ? addon.TryOpen() : addon.TryOpenDownloadPage();
-        var status = this.FindControl<Avalonia.Controls.TextBlock>("TelegramXAddonStatus");
+        var status = FindNamedControl<Avalonia.Controls.TextBlock>("TelegramXAddonStatus");
         if (!ok && status is not null) status.Text = "Could not open it. Try again or install the add-on manually.";
         else RefreshTelegramXAddon();
     }

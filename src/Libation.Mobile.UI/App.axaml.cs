@@ -12,9 +12,14 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IActivityApplicationLifetime activityLifetime)
+        {
             activityLifetime.MainViewFactory = MainView.CreatePlatformView;
+            MainView.ReportStartupMilestone("Avalonia.FrameworkInitComplete");
+        }
         else if (ApplicationLifetime is ISingleViewApplicationLifetime singleViewLifetime)
+        {
             singleViewLifetime.MainView = MainView.CreatePlatformView();
+        }
 
         base.OnFrameworkInitializationCompleted();
     }

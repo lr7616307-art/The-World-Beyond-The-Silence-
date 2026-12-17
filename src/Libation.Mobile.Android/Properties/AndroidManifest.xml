@@ -13,7 +13,8 @@
   <application android:allowBackup="false"
                android:label="VØRATH Lab"
                android:icon="@mipmap/ic_launcher"
-               android:usesCleartextTraffic="false">
+               android:usesCleartextTraffic="false"
+               android:theme="@style/Vorath.SplashTheme">
     <service android:name="org.libationmobile.app.AndroidLocalAudioPlaybackService"
              android:exported="false"
              android:foregroundServiceType="mediaPlayback" />
