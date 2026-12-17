@@ -22,58 +22,18 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
 
     public override void OnCreate()
     {
-        StartupProfiler.Start();
-        MainView.PlatformStartupMilestoneAction = StartupProfiler.Mark;
-        MainView.PlatformStartupInitializer = InitializePlatformServicesAsync;
+        var startupClock = System.Diagnostics.Stopwatch.StartNew();
         base.OnCreate();
+        Libation.Mobile.Core.DiagnosticLog.Write($"startup milestone: Android Application base OnCreate completed at {startupClock.ElapsedMilliseconds}ms");
 
+        // Record any crash so Settings → Diagnostics shows why the app closed.
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             Libation.Mobile.Core.DiagnosticLog.WriteFatal("UnhandledException: " + args.ExceptionObject);
         TaskScheduler.UnobservedTaskException += (_, args) =>
             Libation.Mobile.Core.DiagnosticLog.WriteFatal("UnobservedTask: " + args.Exception);
         global::Android.Runtime.AndroidEnvironment.UnhandledExceptionRaiser += (_, args) =>
             Libation.Mobile.Core.DiagnosticLog.WriteFatal("AndroidUnhandled: " + args.Exception);
-    }
 
-    internal static global::Android.Net.Uri? GrantedTreeDocumentUri(global::Android.Content.ContentResolver resolver, global::Android.Net.Uri document)
-    {
-        try
-        {
-            var docId = global::Android.Provider.DocumentsContract.GetDocumentId(document);
-            foreach (var grant in resolver.PersistedUriPermissions)
-            {
-                if (!grant.IsReadPermission || grant.Uri is not { } tree) continue;
-                var treeId = global::Android.Provider.DocumentsContract.GetTreeDocumentId(tree);
-                if (docId is not null && treeId is not null && (docId == treeId || docId.StartsWith(treeId + "/", System.StringComparison.Ordinal)))
-                    return global::Android.Provider.DocumentsContract.BuildDocumentUriUsingTree(tree, docId);
-            }
-        }
-        catch (System.Exception) { }
-        return null;
-    }
-
-
-    private int _platformServicesInitialized;
-
-    private Task InitializePlatformServicesAsync() => Task.Run(() =>
-    {
-        if (Interlocked.CompareExchange(ref _platformServicesInitialized, 1, 0) != 0)
-            return;
-        try
-        {
-            StartupProfiler.Mark("Android platform services initialization started");
-            InitializePlatformServices();
-            StartupProfiler.Mark("Android platform services initialization completed");
-        }
-        catch
-        {
-            Volatile.Write(ref _platformServicesInitialized, 0);
-            throw;
-        }
-    });
-
-    private void InitializePlatformServices()
-    {
         // One shared queue instance and file, so status/progress cannot race.
         var queuePath = Path.Combine(
             global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.LocalApplicationData),
@@ -253,6 +213,23 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             Libation.Mobile.Torrent.TorrentPlatform.Create(library, dataDirectory, deleteArchives);
         MainView.PlatformUnprotectedAudioConverterFactory =
             () => new AndroidUnprotectedAudioConverter(this);
+    }
+
+    internal static global::Android.Net.Uri? GrantedTreeDocumentUri(global::Android.Content.ContentResolver resolver, global::Android.Net.Uri document)
+    {
+        try
+        {
+            var docId = global::Android.Provider.DocumentsContract.GetDocumentId(document);
+            foreach (var grant in resolver.PersistedUriPermissions)
+            {
+                if (!grant.IsReadPermission || grant.Uri is not { } tree) continue;
+                var treeId = global::Android.Provider.DocumentsContract.GetTreeDocumentId(tree);
+                if (docId is not null && treeId is not null && (docId == treeId || docId.StartsWith(treeId + "/", System.StringComparison.Ordinal)))
+                    return global::Android.Provider.DocumentsContract.BuildDocumentUriUsingTree(tree, docId);
+            }
+        }
+        catch (System.Exception) { }
+        return null;
     }
 
 }
