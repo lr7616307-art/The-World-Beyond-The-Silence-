@@ -5,4 +5,10 @@
       <solid android:color="#05050A"/>
     </shape>
   </item>
+  <item>
+    <bitmap
+        android:src="@drawable/vorath_splash"
+        android:gravity="center"
+        android:filter="true"/>
+  </item>
 </layer-list>
