@@ -1,0 +1,121 @@
+namespace Libation.Mobile.Core.ArchiveOrg;
+
+/// <summary>Search criteria for the Internet Archive advanced-search catalogue.</summary>
+public sealed record ArchiveOrgSearchQuery(
+    string Query,
+    int Page = 1,
+    int Rows = 50,
+    string? Sort = null,
+    IReadOnlyList<string>? Fields = null);
+
+/// <summary>A possibly sparse search result. Archive.org may omit fields for some records.</summary>
+public sealed record ArchiveOrgSearchItem(
+    string Identifier,
+    string? Title = null,
+    string? Description = null,
+    IReadOnlyList<string>? Creators = null,
+    IReadOnlyList<string>? Subjects = null,
+    string? Mediatype = null,
+    string? Date = null,
+    string? Collection = null);
+
+/// <summary>One page of catalogue results and the server-reported total hit count.</summary>
+public sealed record ArchiveOrgSearchPage(
+    IReadOnlyList<ArchiveOrgSearchItem> Items,
+    int Page,
+    int Rows,
+    long TotalResults);
+
+/// <summary>Full item metadata. All catalogue fields are optional except the stable identifier.</summary>
+public sealed record ArchiveOrgItemMetadata(
+    string Identifier,
+    string? Title = null,
+    string? Description = null,
+    IReadOnlyList<string>? Creators = null,
+    IReadOnlyList<string>? Subjects = null,
+    IReadOnlyList<string>? Languages = null,
+    IReadOnlyList<string>? Publishers = null,
+    IReadOnlyList<string>? Dates = null,
+    IReadOnlyList<string>? Collections = null,
+    IReadOnlyList<string>? Mediatypes = null,
+    IReadOnlyList<string>? Rights = null,
+    IReadOnlyDictionary<string, string>? AdditionalMetadata = null,
+    IReadOnlyList<ArchiveOrgFile>? Files = null,
+    ArchiveOrgAccessStatus AccessStatus = ArchiveOrgAccessStatus.Unknown);
+
+/// <summary>Archive.org file metadata, including revision/version information when supplied.</summary>
+public sealed record ArchiveOrgFile(
+    string Name,
+    string? Source = null,
+    string? Format = null,
+    long? SizeBytes = null,
+    string? Md5 = null,
+    string? Sha1 = null,
+    long? ModifiedUnixTime = null,
+    string? Version = null,
+    string? OriginalName = null,
+    bool? IsPrivate = null,
+    bool? IsEncrypted = null,
+    IReadOnlyDictionary<string, string>? AdditionalMetadata = null);
+
+/// <summary>An ordered playable audio resource resolved from an item's file metadata.</summary>
+public sealed record ArchiveOrgAudioTrack(
+    string FileName,
+    string? Title = null,
+    int Order = 0,
+    long? DurationMilliseconds = null,
+    long? SizeBytes = null,
+    string? Format = null,
+    string? Version = null,
+    IReadOnlyList<ArchiveOrgChapter>? Chapters = null);
+
+/// <summary>Optional chapter timing supplied by a catalogue or embedded track manifest.</summary>
+public sealed record ArchiveOrgChapter(string? Title, long? StartPositionMilliseconds, int Order = 0);
+
+/// <summary>Access state reported or inferred for an Archive.org item or file.</summary>
+public enum ArchiveOrgAccessStatus
+{
+    Unknown = 0,
+    Public = 1,
+    Restricted = 2,
+    Authenticated = 3,
+    Unavailable = 4
+}
+
+/// <summary>Explicit result of evaluating whether an item or file can be accessed.</summary>
+public sealed record ArchiveOrgAccessDecision(
+    ArchiveOrgAccessStatus Status,
+    bool IsAllowed,
+    string? Reason = null,
+    bool RequiresAuthentication = false,
+    Uri? AccessUri = null);
+
+/// <summary>Stable Archive.org identifiers used by VØRATH. Does not modify AudiobookSource.</summary>
+public static class ArchiveOrgIds
+{
+    public const string Prefix = "archiveorg:";
+
+    public static bool IsArchiveOrg(string? id)
+        => id is not null && id.StartsWith(Prefix, StringComparison.Ordinal);
+
+    public static string ForItem(string identifier)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(identifier);
+        var normalized = identifier.Trim();
+        if (normalized.StartsWith(Prefix, StringComparison.Ordinal))
+            normalized = normalized[Prefix.Length..];
+        if (normalized.Length == 0 || normalized.Contains(':'))
+            throw new ArgumentException("A valid Archive.org item identifier is required.", nameof(identifier));
+        return Prefix + normalized;
+    }
+
+    public static bool TryGetIdentifier(string? id, out string identifier)
+    {
+        identifier = string.Empty;
+        if (!IsArchiveOrg(id)) return false;
+        var value = id![Prefix.Length..].Trim();
+        if (value.Length == 0 || value.Contains(':')) return false;
+        identifier = value;
+        return true;
+    }
+}
