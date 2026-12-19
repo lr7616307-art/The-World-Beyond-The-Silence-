@@ -616,7 +616,33 @@ public partial class MainView : UserControl
 
     private void ToggleUpNextPanelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        _viewModel.IsUpNextPanelVisible = !_viewModel.IsUpNextPanelVisible;
+        var show = !_viewModel.IsUpNextPanelVisible;
+        _viewModel.IsPlayerHistoryPanelVisible = false;
+        _viewModel.IsPlayerDetailsPanelVisible = false;
+        _viewModel.IsUpNextPanelVisible = show;
+    }
+    private void TogglePlayerHistoryPanelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var show = !_viewModel.IsPlayerHistoryPanelVisible;
+        _viewModel.IsUpNextPanelVisible = false;
+        _viewModel.IsPlayerDetailsPanelVisible = false;
+        _viewModel.IsPlayerHistoryPanelVisible = show;
+    }
+    private void TogglePlayerDetailsPanelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var show = !_viewModel.IsPlayerDetailsPanelVisible;
+        _viewModel.IsUpNextPanelVisible = false;
+        _viewModel.IsPlayerHistoryPanelVisible = false;
+        _viewModel.IsPlayerDetailsPanelVisible = show;
+    }
+    private void AddNowPlayingToUpNextClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.NowPlayingBook is not { } book) return;
+        var added = _viewModel.AddToUpNext(book.Id);
+        _viewModel.ReportAudioStatus(added ? "Added to Up Next: " + book.Title : "This audiobook is already in Up Next.");
+        _viewModel.IsUpNextPanelVisible = true;
+        _viewModel.IsPlayerHistoryPanelVisible = false;
+        _viewModel.IsPlayerDetailsPanelVisible = false;
     }
 
     private async void PlayUpNextNowClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -626,6 +652,8 @@ public partial class MainView : UserControl
         if (book is null) return;
         _viewModel.RemoveFromUpNext(audiobookId);
         _viewModel.IsUpNextPanelVisible = false;
+        _viewModel.IsPlayerHistoryPanelVisible = false;
+        _viewModel.IsPlayerDetailsPanelVisible = false;
         await PlayAudiobookAsync(book);
     }
 
@@ -691,7 +719,11 @@ public partial class MainView : UserControl
     {
         if (sender is not Button { Tag: string audiobookId }) return;
         var book = _viewModel.LocalAudioBooks.FirstOrDefault(item => item.Id == audiobookId);
-        if (book is not null) await PlayAudiobookAsync(book);
+        if (book is not null)
+        {
+            _viewModel.IsPlayerHistoryPanelVisible = false;
+            await PlayAudiobookAsync(book);
+        }
     }
 
     private async void PlayAudioClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

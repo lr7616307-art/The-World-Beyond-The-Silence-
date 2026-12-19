@@ -10,6 +10,10 @@ public sealed partial class MainViewModel
     public ObservableCollection<Audiobook> UpNextBooks { get; } = [];
     public bool HasUpNextBooks => UpNextBooks.Count > 0;
     public bool HasNoUpNextBooks => !HasUpNextBooks;
+    private bool _isPlayerHistoryPanelVisible;
+    public bool IsPlayerHistoryPanelVisible { get => _isPlayerHistoryPanelVisible; set { if (_isPlayerHistoryPanelVisible == value) return; _isPlayerHistoryPanelVisible = value; OnPropertyChanged(nameof(IsPlayerHistoryPanelVisible)); } }
+    private bool _isPlayerDetailsPanelVisible;
+    public bool IsPlayerDetailsPanelVisible { get => _isPlayerDetailsPanelVisible; set { if (_isPlayerDetailsPanelVisible == value) return; _isPlayerDetailsPanelVisible = value; OnPropertyChanged(nameof(IsPlayerDetailsPanelVisible)); } }
     private bool _isUpNextPanelVisible;
     public bool IsUpNextPanelVisible { get => _isUpNextPanelVisible; set { if (_isUpNextPanelVisible == value) return; _isUpNextPanelVisible = value; OnPropertyChanged(nameof(IsUpNextPanelVisible)); } }
     public void RefreshUpNext()
