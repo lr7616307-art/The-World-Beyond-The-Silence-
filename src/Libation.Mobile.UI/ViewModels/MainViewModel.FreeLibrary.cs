@@ -13,7 +13,7 @@ public sealed partial class MainViewModel
     public bool HasNoFreeLibraryBooks => FreeLibraryBooks.Count == 0;
 
     public string FreeLibraryEmptyMessage => string.IsNullOrWhiteSpace(_freeLibrarySearchText)
-        ? "Your Free Library is empty. Import audiobooks from Telegram or search online."
+        ? "Your Free Library is empty. Import from Telegram or find free audiobooks online."
         : "No free-library audiobooks match your search.";
 
     private void RefreshFreeLibraryBooks(IReadOnlyList<Audiobook> source)

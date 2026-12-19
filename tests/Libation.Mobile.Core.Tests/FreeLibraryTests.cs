@@ -7,7 +7,7 @@ namespace Libation.Mobile.Core.Tests;
 public sealed class FreeLibraryTests
 {
     [Fact]
-    public async Task FreeLibrary_CombinesTelegramAndTorrent_AndExcludesAudible()
+    public async Task FreeLibrary_CombinesTelegramTorrentAndLibriVox_AndExcludesAudible()
     {
         var dir = Path.Combine(Path.GetTempPath(), "FreeLibrary", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);

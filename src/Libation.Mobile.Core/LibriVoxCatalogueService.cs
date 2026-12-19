@@ -36,7 +36,7 @@ public sealed class LibriVoxCatalogueService
         var byTitle = await GetBooksAsync("title", "^" + query.Trim(), offset, limit, cancellationToken);
         return byTitle.Count > 0
             ? byTitle
-            : await GetBooksAsync("author", query.Trim(), offset, limit, cancellationToken);
+            : await GetBooksAsync("author", query.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? query.Trim(), offset, limit, cancellationToken);
     }
 
     public async Task<IReadOnlyList<LibriVoxBook>> GetLatestAsync(int offset = 0, int limit = 30,
