@@ -32,7 +32,7 @@ public sealed class ArchiveOrgCatalogueServiceTests
     [Fact]
     public async Task Search_UsesArchiveOrgDefaultRelevanceSortWhenSortIsNotSpecified()
     {
-        var handler = new StubHandler(_ => Json(HttpStatusCode.OK, """{\"response\":{\"numFound\":0,\"docs\":[]}}"""));
+        var handler = new StubHandler(_ => Json(HttpStatusCode.OK, """{"response":{"numFound":0,"docs":[]}}"""));
         await Create(handler).SearchAsync(new ArchiveOrgSearchQuery("mediatype:audio AND (Hindi)"));
         Assert.DoesNotContain("sort%5B%5D", handler.LastUri!.Query, StringComparison.OrdinalIgnoreCase);
     }
@@ -40,7 +40,7 @@ public sealed class ArchiveOrgCatalogueServiceTests
     [Fact]
     public async Task Search_UsesExplicitSortWhenRequested()
     {
-        var handler = new StubHandler(_ => Json(HttpStatusCode.OK, """{\"response\":{\"numFound\":0,\"docs\":[]}}"""));
+        var handler = new StubHandler(_ => Json(HttpStatusCode.OK, """{"response":{"numFound":0,"docs":[]}}"""));
         await Create(handler).SearchAsync(new ArchiveOrgSearchQuery("mediatype:audio", Sort: "date desc"));
         Assert.Contains("sort%5B%5D=date%20desc", handler.LastUri!.Query, StringComparison.OrdinalIgnoreCase);
     }
