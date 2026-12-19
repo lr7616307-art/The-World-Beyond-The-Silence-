@@ -14,6 +14,12 @@ public static class AudioPath
     public static Func<string, Stream>? ReferenceOpener { get; set; }
 
     /// <summary>File name of a content:// reference (for example "Book.m4b"). Set by the platform.</summary>
+    /// <summary>Permanently deletes a picked/saved file reference. Returns false when it could not be deleted.</summary>
+    public static Func<string, bool>? ReferenceDeleter { get; set; }
+
+    /// <summary>Deletes the folder holding a reference, only when safe (never the user's chosen root folder). Returns false when not deleted.</summary>
+    public static Func<string, bool>? ReferenceFolderDeleter { get; set; }
+
     public static Func<string, string?>? ReferenceNameResolver { get; set; }
 
     /// <summary>Asks the platform to keep read access to a picked reference after the app restarts. Best effort.</summary>

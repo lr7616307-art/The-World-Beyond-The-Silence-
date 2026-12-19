@@ -1252,13 +1252,6 @@
                               <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent}" Height="6"/>
                               <TextBlock Text="{Binding ProgressLabel}" FontSize="11" Opacity="0.72"/>
                             </StackPanel>
-                            <StackPanel IsVisible="{Binding IsConfirmingRemove}" Spacing="8">
-                              <TextBlock Text="Delete this download? Anything already saved stays on your phone." FontSize="12" TextWrapping="Wrap"/>
-                              <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="Cancel" Padding="14,6" Click="TgDlRemoveCancelClicked"/>
-                                <Button Content="Delete" Padding="14,6" Background="#B3363B" Foreground="White" Click="TgDlRemoveConfirmClicked"/>
-                              </StackPanel>
-                            </StackPanel>
                           </StackPanel>
                           <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center">
                             <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22" Background="#161424" BorderThickness="0"
@@ -1270,7 +1263,7 @@
                               <Path Width="16" Height="16" Stretch="Uniform" Fill="#E4E6F0" Data="M 7,4 L 20,12 L 7,20 Z"/>
                             </Button>
                             <Button Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0" CornerRadius="22" Background="Transparent" BorderThickness="0"
-                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Delete" Click="TgDownloadRemoveClicked">
+                                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Delete" IsVisible="{Binding IsNotConfirmingRemove}" Click="TgDownloadRemoveClicked">
                               <Path Width="18" Height="18" Stretch="Uniform" Stroke="#E89A9A" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
                                     Data="M 4,7 H 20 M 9,7 V 4 H 15 V 7 M 6,7 L 7,21 H 17 L 18,7 M 10,11 V 17 M 14,11 V 17"/>
                             </Button>
@@ -1816,6 +1809,20 @@
       </Border>
     </Border>
 
+    <Border Grid.Row="0" Background="#B8000000" IsVisible="{Binding IsTgDeleteConfirmVisible}" ZIndex="33">
+      <Border Background="#161424" CornerRadius="20" Padding="20" Margin="20"
+              VerticalAlignment="Center" HorizontalAlignment="Stretch" BorderBrush="#262338" BorderThickness="1">
+        <StackPanel Spacing="16">
+          <TextBlock Text="Delete download?" FontSize="20" FontWeight="Bold"/>
+          <TextBlock Text="{Binding TgDeleteConfirmMessage}" TextWrapping="Wrap"/>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+            <Button Grid.Column="0" Content="Cancel" Click="TgDeletePopupCancelClicked"/>
+            <Button Grid.Column="1" Content="Delete" Foreground="#FF7B83" Click="TgDeletePopupConfirmClicked"/>
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Border>
+
     <Border Grid.Row="0" Background="#B8000000" IsVisible="{Binding IsRemovalConfirmationVisible}" ZIndex="30">
       <Border Background="#161424" CornerRadius="20" Padding="20" Margin="20"
               VerticalAlignment="Center" HorizontalAlignment="Stretch"
@@ -1823,9 +1830,24 @@
         <StackPanel Spacing="16">
           <TextBlock Text="Confirm removal" FontSize="20" FontWeight="Bold"/>
           <TextBlock Text="{Binding RemovalConfirmationMessage}" TextWrapping="Wrap"/>
+          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+            <Button Grid.Column="0" Content="Cancel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="CancelRemovalClicked"/>
+            <Button Grid.Column="1" Content="Delete" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#B3363B" Foreground="White" Click="BeginPermanentDeleteClicked"/>
+            <Button Grid.Column="2" Content="Remove" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Foreground="#FF7B83" Click="ConfirmRemovalClicked"/>
+          </Grid>
+        </StackPanel>
+      </Border>
+    </Border>
+
+    <Border Grid.Row="0" Background="#CC000000" IsVisible="{Binding IsPermanentDeleteConfirmVisible}" ZIndex="34">
+      <Border Background="#161424" CornerRadius="20" Padding="20" Margin="20"
+              VerticalAlignment="Center" HorizontalAlignment="Stretch" BorderBrush="#B3363B" BorderThickness="1">
+        <StackPanel Spacing="16">
+          <TextBlock Text="Delete permanently?" FontSize="20" FontWeight="Bold" Foreground="#FF7B83"/>
+          <TextBlock Text="{Binding PermanentDeleteMessage}" TextWrapping="Wrap"/>
           <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-            <Button Grid.Column="0" Content="Cancel" Click="CancelRemovalClicked"/>
-            <Button Grid.Column="1" Content="Remove" Foreground="#FF7B83" Click="ConfirmRemovalClicked"/>
+            <Button Grid.Column="0" Content="Cancel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="CancelPermanentDeleteClicked"/>
+            <Button Grid.Column="1" Content="Delete permanently" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#B3363B" Foreground="White" Click="ConfirmPermanentDeleteClicked"/>
           </Grid>
         </StackPanel>
       </Border>

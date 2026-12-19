@@ -189,6 +189,46 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
                 return resolver.OpenInputStream(viaTree) ?? throw new System.IO.IOException("That file could not be opened.");
             }
         };
+        Libation.Mobile.Core.AudioPath.ReferenceDeleter = path =>
+        {
+            try
+            {
+                var resolver = global::Android.App.Application.Context.ContentResolver!;
+                var uri = global::Android.Net.Uri.Parse(path)!;
+                try { return global::Android.Provider.DocumentsContract.DeleteDocument(resolver, uri); }
+                catch (global::Java.Lang.SecurityException)
+                {
+                    var viaTree = GrantedTreeDocumentUri(resolver, uri);
+                    return viaTree is not null && global::Android.Provider.DocumentsContract.DeleteDocument(resolver, viaTree);
+                }
+            }
+            catch (System.Exception) { return false; }
+        };
+        Libation.Mobile.Core.AudioPath.ReferenceFolderDeleter = path =>
+        {
+            try
+            {
+                var resolver = global::Android.App.Application.Context.ContentResolver!;
+                var uri = global::Android.Net.Uri.Parse(path)!;
+                var docId = global::Android.Provider.DocumentsContract.GetDocumentId(uri);
+                var slash = docId.LastIndexOf('/');
+                if (slash <= 0) return false;
+                var parentId = docId[..slash];
+                var authority = uri.Authority!;
+                foreach (var grant in resolver.PersistedUriPermissions)
+                {
+                    if (!grant.IsWritePermission || grant.Uri is null) continue;
+                    string rootId;
+                    try { rootId = global::Android.Provider.DocumentsContract.GetTreeDocumentId(grant.Uri); } catch (System.Exception) { continue; }
+                    // Only folders strictly inside the chosen root are ever deleted, never the root itself.
+                    if (!parentId.StartsWith(rootId + "/", System.StringComparison.Ordinal)) continue;
+                    var parentUri = global::Android.Provider.DocumentsContract.BuildDocumentUriUsingTree(grant.Uri, parentId);
+                    return global::Android.Provider.DocumentsContract.DeleteDocument(resolver, parentUri!);
+                }
+            }
+            catch (System.Exception) { }
+            return false;
+        };
         Libation.Mobile.Core.AppUiStateStore.Enabled = true;
         Libation.Mobile.Core.AudioPath.ReferencePersister = path =>
         {

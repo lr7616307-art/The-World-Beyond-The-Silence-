@@ -2370,6 +2370,8 @@ public partial class MainView : UserControl
     private async void TgUpRemoveConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     { await Task.Yield(); if (sender is Button { DataContext: TelegramUploadRow r }) _viewModel.RemoveTelegramUpload(r); }
     private void TgDownloadSelectedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.DownloadSelectedTelegramFiles();
+    private void TgDeletePopupCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CancelPendingTelegramDelete();
+    private void TgDeletePopupConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ConfirmPendingTelegramDelete();
     private void TgDlRemoveCancelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     { if (sender is Button { DataContext: TelegramDownloadRow r }) _viewModel.CancelRemoveTelegramDownload(r); }
     private void TgDlRemoveConfirmClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -3936,6 +3938,10 @@ public partial class MainView : UserControl
 
     private async void ConfirmRemovalClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => await _viewModel.ConfirmPendingRemovalAsync();
+
+    private void BeginPermanentDeleteClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.BeginPermanentDelete();
+    private void CancelPermanentDeleteClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CancelPermanentDelete();
+    private async void ConfirmPermanentDeleteClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ConfirmPermanentDeleteAsync();
 
     private void CancelRemovalClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.CancelPendingRemoval();

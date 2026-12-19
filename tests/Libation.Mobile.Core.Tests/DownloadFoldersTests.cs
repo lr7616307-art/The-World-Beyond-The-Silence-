@@ -55,6 +55,15 @@ public sealed class DownloadFoldersTests
     }
 
     [Fact]
+    public void BookOnly_UsesOnlyTheBookFolder()
+    {
+        var book = new Audiobook("a:1", "My Book", "Some Author", "N", "1h", "Not started");
+        var segments = DownloadFolders.GetOrganizationSegments(book, DownloadFolderOrganization.BookOnly);
+        Assert.Single(segments);
+        Assert.Contains("My Book", segments[0]);
+    }
+
+    [Fact]
     public void AuthorSeriesBook_UsesOtherWhenSeriesIsMissing()
     {
         var book = CreateBook(AudiobookSource.Telegram) with { Series = string.Empty };

@@ -54,12 +54,32 @@ public sealed partial class MainViewModel
     public bool IsTgComposeExpanded { get => _tgComposeExpanded; set { if (_tgComposeExpanded == value) return; _tgComposeExpanded = value; OnPropertyChanged(); } }
 
     // ---- confirm removing a finished download (shown inside the row) ----
+    private TelegramDownloadRow? _pendingTgDelete;
+    public bool IsTgDeleteConfirmVisible => _pendingTgDelete is not null;
+    public string TgDeleteConfirmMessage => _pendingTgDelete is null ? string.Empty
+        : $"Delete “{_pendingTgDelete.DisplayName}”? Anything already saved stays on your phone.";
     public void AskRemoveTelegramDownload(TelegramDownloadRow row)
     {
         row.IsConfirmingRemove = true;
+        _pendingTgDelete = row;
+        OnPropertyChanged(nameof(IsTgDeleteConfirmVisible));
+        OnPropertyChanged(nameof(TgDeleteConfirmMessage));
     }
-    public void CancelRemoveTelegramDownload(TelegramDownloadRow row) => row.IsConfirmingRemove = false;
-    public void ConfirmRemoveTelegramDownload(TelegramDownloadRow row) => RemoveTelegramDownload(row);
+    public void CancelRemoveTelegramDownload(TelegramDownloadRow row)
+    {
+        row.IsConfirmingRemove = false;
+        if (ReferenceEquals(_pendingTgDelete, row)) _pendingTgDelete = null;
+        OnPropertyChanged(nameof(IsTgDeleteConfirmVisible));
+    }
+    public void ConfirmRemoveTelegramDownload(TelegramDownloadRow row)
+    {
+        if (ReferenceEquals(_pendingTgDelete, row)) _pendingTgDelete = null;
+        OnPropertyChanged(nameof(IsTgDeleteConfirmVisible));
+        row.IsConfirmingRemove = false;
+        RemoveTelegramDownload(row);
+    }
+    public void CancelPendingTelegramDelete() { if (_pendingTgDelete is { } r) CancelRemoveTelegramDownload(r); }
+    public void ConfirmPendingTelegramDelete() { if (_pendingTgDelete is { } r) ConfirmRemoveTelegramDownload(r); }
 
     public bool CanTgDelete => IsTgSelecting && TelegramChannelFiles.Where(r => r.IsSelected).All(r => r.Outgoing && r.MessageId > 0);
     public bool CanAddTelegramFiles => !_chatLoading && TelegramChannelFiles.Any(r => r.IsSelected && r.IsImportable);

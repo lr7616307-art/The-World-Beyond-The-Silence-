@@ -155,6 +155,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             DownloadFolderOrganization.Flat => DownloadFolderOrganization.AuthorBook,
             DownloadFolderOrganization.AuthorBook => DownloadFolderOrganization.AuthorSeriesBook,
+            DownloadFolderOrganization.AuthorSeriesBook => DownloadFolderOrganization.BookOnly,
             _ => DownloadFolderOrganization.Flat
         };
         _downloadSettings = (_downloadSettings with { FolderOrganization = next }).Normalize();
@@ -2123,10 +2124,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (book is null) return;
         _pendingRemovalIds = [book.Id];
         _removalConfirmationMessage = book.IsProviderCatalogueEntry
-            ? $"Remove \"{book.Title}\" from this device? It stays in your Audible library and can be downloaded again."
+            ? $"Remove \"{book.Title}\" from this device? It stays in your Audible library and can be downloaded again. Choose Delete to also erase its files from your phone."
             : book.Source == AudiobookSource.Torrent
             ? $"Remove \"{book.Title}\" from your torrent list and delete its audio from this device?"
-            : $"Remove \"{book.Title}\" from your library?";
+            : $"Remove \"{book.Title}\" from your library? The files stay on your phone. Choose Delete to erase them too.";
         _isRemovalConfirmationVisible = true;
         OnPropertyChanged(nameof(RemovalConfirmationMessage));
         OnPropertyChanged(nameof(IsRemovalConfirmationVisible));
@@ -2143,7 +2144,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _pendingRemovalIds = selected.Select(book => book.Id).ToArray();
         _removalConfirmationMessage = selected.Any(b => b.IsProviderCatalogueEntry)
             ? $"Remove {selected.Length} selected audiobook(s) from this device? Audible titles stay in your Audible library."
-            : $"Remove {selected.Length} selected audiobook(s) from your library?";
+            : $"Remove {selected.Length} selected audiobook(s) from your library? The files stay on your phone. Choose Delete to erase them too.";
         _isRemovalConfirmationVisible = true;
         OnPropertyChanged(nameof(RemovalConfirmationMessage));
         OnPropertyChanged(nameof(IsRemovalConfirmationVisible));
@@ -2166,7 +2167,114 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         foreach (var id in ids)
             await RemoveBookAsync(id, cancellationToken);
         if (_isSelectionMode) ExitSelectionMode();
-        AudioImportStatus = $"Removed {ids.Length} audiobook(s).";
+        AudioImportStatus = ids.Length == 1
+            ? "Removed from the app. The audio files were kept on your phone."
+            : $"Removed {ids.Length} audiobooks from the app. Their audio files were kept on your phone.";
+    }
+
+    // ---- permanent delete (second confirmation, cannot be undone) ----
+    private bool _isPermanentDeleteConfirmVisible;
+    private string[] _permanentDeleteIds = [];
+    private string _permanentDeleteMessage = string.Empty;
+    public bool IsPermanentDeleteConfirmVisible => _isPermanentDeleteConfirmVisible;
+    public string PermanentDeleteMessage => _permanentDeleteMessage;
+
+    /// <summary>"Delete" in the first dialog: ask once more before anything is erased.</summary>
+    public void BeginPermanentDelete()
+    {
+        if (_pendingRemovalIds.Length == 0) return;
+        _permanentDeleteIds = _pendingRemovalIds.ToArray();
+        var count = _permanentDeleteIds.Length;
+        var only = count == 1 ? _allBooks.FirstOrDefault(b => b.Id == _permanentDeleteIds[0]) : null;
+        _permanentDeleteMessage = (only is not null
+                ? $"\"{only.Title}\" and its audio files, cover and book folder will be permanently deleted from your phone."
+                : $"{count} audiobooks and their audio files, covers and book folders will be permanently deleted from your phone.")
+            + "\n\nThis action can't be undone. Are you sure you want to delete?";
+        CancelPendingRemoval();
+        _isPermanentDeleteConfirmVisible = true;
+        OnPropertyChanged(nameof(IsPermanentDeleteConfirmVisible));
+        OnPropertyChanged(nameof(PermanentDeleteMessage));
+    }
+
+    public void CancelPermanentDelete()
+    {
+        _isPermanentDeleteConfirmVisible = false;
+        _permanentDeleteIds = [];
+        OnPropertyChanged(nameof(IsPermanentDeleteConfirmVisible));
+    }
+
+    public async Task ConfirmPermanentDeleteAsync(CancellationToken cancellationToken = default)
+    {
+        if (!_isPermanentDeleteConfirmVisible || _permanentDeleteIds.Length == 0) return;
+        var ids = _permanentDeleteIds.ToArray();
+        CancelPermanentDelete();
+        var failed = 0;
+        foreach (var id in ids)
+        {
+            var book = _allBooks.FirstOrDefault(b => b.Id == id);
+            if (book is null) continue;
+            if (!DeleteBookFilesAndFolders(book)) failed++;
+            await RemoveBookAsync(id, cancellationToken);
+        }
+        if (_isSelectionMode) ExitSelectionMode();
+        AudioImportStatus = failed == 0
+            ? (ids.Length == 1 ? "Permanently deleted from your phone." : $"Permanently deleted {ids.Length} audiobooks from your phone.")
+            : $"Removed from the app, but {failed} audiobook(s) could not be fully deleted from storage (no delete permission for that folder).";
+    }
+
+    private static string? ReferenceFolderKey(string path)
+    {
+        var i = path.LastIndexOf("%2F", StringComparison.OrdinalIgnoreCase);
+        return i > 0 ? path[..i] : null;
+    }
+
+    /// <summary>Erases a book's audio files and the folder made for it. Another book's files and the chosen root folder are never touched.</summary>
+    private bool DeleteBookFilesAndFolders(Audiobook book)
+    {
+        var allOk = true;
+        var others = _allBooks.Where(o => o.Id != book.Id)
+            .SelectMany(o => o.Tracks.Select(t => t.Path).Append(o.AudioFilePath))
+            .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!).ToArray();
+        var mine = book.Tracks.Select(t => t.Path).Append(book.AudioFilePath)
+            .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!).Distinct(StringComparer.Ordinal).ToArray();
+        var folderRefs = new Dictionary<string, string>();
+        var folderDirs = new HashSet<string>();
+        foreach (var path in mine)
+        {
+            if (others.Contains(path, StringComparer.Ordinal)) continue;
+            if (AudioPath.IsReference(path))
+            {
+                var key = ReferenceFolderKey(path);
+                if (key is not null) folderRefs[key] = path;
+                try { if (AudioPath.ReferenceDeleter?.Invoke(path) != true) allOk = false; } catch (Exception) { allOk = false; }
+            }
+            else
+            {
+                try
+                {
+                    var dir = Path.GetDirectoryName(path);
+                    if (File.Exists(path)) File.Delete(path);
+                    if (!string.IsNullOrEmpty(dir)) folderDirs.Add(dir);
+                }
+                catch (Exception) { allOk = false; }
+            }
+        }
+        foreach (var (key, anyRef) in folderRefs)
+        {
+            if (others.Any(o => AudioPath.IsReference(o) && ReferenceFolderKey(o) == key)) continue;
+            try { AudioPath.ReferenceFolderDeleter?.Invoke(anyRef); } catch (Exception) { }
+        }
+        foreach (var dir in folderDirs)
+        {
+            if (others.Any(o => !AudioPath.IsReference(o) && o.StartsWith(dir + Path.DirectorySeparatorChar, StringComparison.Ordinal))) continue;
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception) { allOk = false; }
+        }
+        try
+        {
+            foreach (var note in ChapterNoteStore.Get(book.Id)) ChapterNoteStore.Delete(note.Id);
+        }
+        catch (Exception) { }
+        return allOk;
     }
 
     public async Task ApplyListeningStatusAsync(string status, CancellationToken cancellationToken = default)
@@ -2220,6 +2328,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (_isAddAccountSheetVisible) { CloseAddAccountSheet(); return true; }
         if (IsQueueRemovalConfirmationVisible) { CancelQueueRemoval(); return true; }
         if (IsDownloadsPageVisible) { CloseDownloadsPage(); return true; }
+        if (_isPermanentDeleteConfirmVisible) { CancelPermanentDelete(); return true; }
         if (IsRemovalConfirmationVisible) { CancelPendingRemoval(); return true; }
         if (_isStatusPickerVisible) { CloseStatusPicker(); return true; }
         if (_isBookMenuVisible) { CloseBookMenu(); return true; }

@@ -12,7 +12,8 @@ public enum DownloadFolderOrganization
 {
     Flat,
     AuthorBook,
-    AuthorSeriesBook
+    AuthorSeriesBook,
+    BookOnly
 }
 
 public sealed record DownloadSettings(
@@ -35,6 +36,7 @@ public sealed record DownloadSettings(
         DownloadFolderOrganization.Flat => "All books in one folder",
         DownloadFolderOrganization.AuthorBook => "Author / Book",
         DownloadFolderOrganization.AuthorSeriesBook => "Author / Series / Book",
+        DownloadFolderOrganization.BookOnly => "Book Title",
         _ => "Author / Book"
     };
 
@@ -43,6 +45,7 @@ public sealed record DownloadSettings(
         DownloadFolderOrganization.Flat => "Downloads/Book Title.m4b",
         DownloadFolderOrganization.AuthorBook => "Downloads/Author/Book Title/Book Title.m4b",
         DownloadFolderOrganization.AuthorSeriesBook => "Downloads/Author/Series/Book Title/Book Title.m4b",
+        DownloadFolderOrganization.BookOnly => "Downloads/Book Title/Book Title.m4b",
         _ => "Downloads/Author/Book Title/Book Title.m4b"
     };
 
@@ -103,6 +106,8 @@ public static class DownloadFolders
 
         var author = SafeSegment(book.Author);
         var title = BookFolderName(book);
+        if (organization == DownloadFolderOrganization.BookOnly)
+            return [title];
         if (organization == DownloadFolderOrganization.AuthorSeriesBook)
             return [author, SafeSegment(string.IsNullOrWhiteSpace(book.Series) ? "Other" : book.Series), title];
 
