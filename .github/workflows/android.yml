@@ -2,7 +2,7 @@ name: Android lab build
 
 on:
   push:
-    branches: [ pass46-base, main, claude/telegram-audiobook-bay, feature/free-library-librivox ]
+    branches: [ pass46-base, main, claude/telegram-audiobook-bay ]
   workflow_dispatch:
 
 jobs:
@@ -135,11 +135,17 @@ jobs:
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           bt=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1)
           echo "build-tools: $bt"
-          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee apksigner.txt || { echo "apksigner verify FAILED"; exit 1; }
-          "$bt/aapt2" dump badging "$apk" | grep -E "^package:|[sS]dkVersion:|native-code|application-label:" | tee badging.txt || true
+          # Validate alignment and signature using the app minimum SDK (Android 10 / API 29).
+          "$bt/zipalign" -c -p 4 "$apk"
+          "$bt/apksigner" verify --min-sdk-version 29 --verbose --print-certs "$apk" | tee apksigner.txt
+          grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" apksigner.txt
+          "$bt/aapt2" dump badging "$apk" | grep -E "^package:|[sS]dkVersion:|native-code|application-label:" | tee badging.txt
+          grep -q "minSdkVersion:'29'" badging.txt
+          grep -q "native-code: '${{ matrix.abi }}'" badging.txt
+          grep -q "package: name='org.libationmobile.lab'" badging.txt
           {
-            echo "### ${{ matrix.name }} APK";
-            echo '```'; cat badging.txt; grep -E "certificate SHA-256" apksigner.txt || true; echo '```';
+            echo "### ${{ matrix.name }} APK — Android 10 install compatibility";
+            echo '```' ; cat badging.txt; grep -E "certificate SHA-256" apksigner.txt || true; echo '```' ;
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
