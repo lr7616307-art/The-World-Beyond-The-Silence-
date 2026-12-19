@@ -2174,6 +2174,8 @@ public partial class MainView : UserControl
 
     // ---- Library ⋮ pages ----
     private void OpenLibraryMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenLibraryMenu();
+    private void FreeLibraryTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryTelegram();
+    private void FreeLibraryOnlineClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryOnline();
     private void PodcastEpisodesClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: Audiobook book }) _viewModel.OpenPodcastEpisodesPage(book);
