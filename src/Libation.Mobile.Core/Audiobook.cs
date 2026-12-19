@@ -105,10 +105,6 @@ public sealed record Audiobook(
     public string? StreamingAudioUri { get; init; }
     public string? StreamingTrackTitle { get; init; }
 
-    /// <summary>Last permitted Archive.org HTTPS stream used for this item; local audio remains in AudioFilePath.</summary>
-    public string? StreamingAudioUri { get; init; }
-    public string? StreamingTrackTitle { get; init; }
-
     /// <summary>
     /// Ordered audio files when the book is made of several. Empty for ordinary single-file books,
     /// which keep using <see cref="AudioFilePath"/> only. For multi-track books AudioFilePath is the first track.
