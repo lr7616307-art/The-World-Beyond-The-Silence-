@@ -285,6 +285,35 @@
               </ItemsControl>
             </StackPanel>
 
+            <StackPanel Spacing="10" IsVisible="{Binding IsNotSelectionMode}">
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="Listening history" FontSize="21" FontWeight="Bold"/>
+                <TextBlock Grid.Column="1" Text="RECENT" FontSize="10" LetterSpacing="2" Foreground="#A68CFF" VerticalAlignment="Center"/>
+              </Grid>
+              <TextBlock Text="Your listening sessions will appear here." FontSize="13" Opacity="0.65" IsVisible="{Binding HasNoPlaybackHistory}"/>
+              <ItemsControl ItemsSource="{Binding PlaybackHistoryEntries}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border CornerRadius="14" Padding="12" Margin="0,0,0,7" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2"/>
+                          <TextBlock Text="{Binding ChapterTitle}" FontSize="11" Foreground="#A68CFF"/>
+                          <TextBlock Text="{Binding LastUpdatedAtUtc, StringFormat='Last listened: {0:dd MMM yyyy, HH:mm}'}" FontSize="10" Opacity="0.6"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Tag="{Binding AudiobookId}" Width="38" Height="38" MinWidth="38" MinHeight="38"
+                                Padding="0" VerticalAlignment="Center" CornerRadius="19" Background="Transparent"
+                                BorderBrush="#262338" BorderThickness="1" Click="PlayHistoryEntryClicked"
+                                ToolTip.Tip="Resume audiobook">
+                          <Path Data="{StaticResource PlayIconGeometry}" Fill="#E4E6F0" Width="14" Height="14" Stretch="Uniform" Margin="2,0,0,0"/>
+                        </Button>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Text="Your audiobooks" FontSize="21" FontWeight="Bold"/>

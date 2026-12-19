@@ -114,6 +114,7 @@ public partial class MainView : UserControl
         DiagnosticLog.Write("app view created");
         _stallWatchdog = new UiStallWatchdog();
         var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        PlaybackHistoryStore.UseDirectory(dataDirectory);
         var repository = new JsonLibraryRepository(Path.Combine(dataDirectory, "library.json"));
         var queue = MeasureStartupStep("download queue factory", () => PlatformDownloadQueueFactory?.Invoke())
             ?? new JsonDownloadQueue(Path.Combine(dataDirectory, "download-queue.json"));
@@ -271,6 +272,7 @@ public partial class MainView : UserControl
     {
         _stallWatchdog = new UiStallWatchdog();
         _viewModel = new MainViewModel(repository, downloadQueue, syncService);
+        PlaybackHistoryStore.UseDirectory(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         _downloadQueue = downloadQueue;
         InitializeComponent();
         DataContext = _viewModel;
@@ -427,6 +429,7 @@ public partial class MainView : UserControl
         AttachPlaybackStateNotifications();
 
         await _viewModel.InitializeForFastStartupAsync();
+        _viewModel.RefreshPlaybackHistory();
         DiagnosticLog.Write($"startup milestone: local Home data ready after {startupClock.ElapsedMilliseconds}ms");
 
         RestoreCurrentPlaybackFromLocalState();
@@ -451,6 +454,7 @@ public partial class MainView : UserControl
         _playingAudiobookId = currentBook.Id;
         System.Threading.Interlocked.Increment(ref _playbackSessionGeneration);
         _viewModel.SetNowPlayingBook(currentBook.Id);
+        _ = _viewModel.RecordPlaybackHistoryAsync(currentBook.Id, _localAudioPlayer.PositionMilliseconds, _localAudioPlayer.DurationMilliseconds);
         _localAudioPlayer.SetArtwork(currentBook.CoverImagePath);
         _viewModel.ReportAudioStatus((_localAudioPlayer.IsPlaying ? "Playing: " : "Paused: ") + currentBook.Title);
         _playbackProgressTimer.Start();
@@ -605,6 +609,13 @@ public partial class MainView : UserControl
         await _viewModel.LoadProviderBookDetailsAsync(book.Id);
     }
 
+    private async void PlayHistoryEntryClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string audiobookId }) return;
+        var book = _viewModel.LocalAudioBooks.FirstOrDefault(item => item.Id == audiobookId);
+        if (book is not null) await PlayAudiobookAsync(book);
+    }
+
     private async void PlayAudioClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: Audiobook book })
@@ -664,6 +675,7 @@ public partial class MainView : UserControl
             _playingAudiobookId = book.Id;
             ApplySavedBookSpeed(book.Id);
             _viewModel.SetNowPlayingBook(book.Id);
+            await _viewModel.RecordPlaybackHistoryAsync(book.Id, resumeAt, _localAudioPlayer.DurationMilliseconds);
             _playbackProgressTimer.Start();
             _playbackCheckpointTimer.Start();
             _viewModel.ReportAudioStatus("Playing: " + book.Title);
@@ -690,6 +702,7 @@ public partial class MainView : UserControl
             // Keep UI polling active while paused so notification controls stay in sync.
             _playbackCheckpointTimer.Stop();
             await _viewModel.SavePlaybackPositionForBookAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds);
+            await _viewModel.RecordPlaybackHistoryAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds, _localAudioPlayer.DurationMilliseconds);
             UpdatePlaybackProgressUi();
             _viewModel.ReportAudioStatus("Playback paused. Your position has been saved.");
         }
@@ -1104,6 +1117,7 @@ public partial class MainView : UserControl
         if (completedBook is null)
             return;
 
+        await _viewModel.RecordPlaybackHistoryAsync(completedBook.Id, e.DurationMilliseconds, e.DurationMilliseconds, completed: true);
         await _viewModel.MarkPlaybackCompletedAsync(completedBook.Id);
 
         // Do not let an earlier completion callback clear a replay of the same
@@ -1873,7 +1887,11 @@ public partial class MainView : UserControl
     {
         if (_isSavingPlaybackPosition || _localAudioPlayer is null || _playingAudiobookId is null) return;
         _isSavingPlaybackPosition = true;
-        try { await _viewModel.SavePlaybackPositionForBookAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds); }
+        try
+        {
+            await _viewModel.SavePlaybackPositionForBookAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds);
+            await _viewModel.RecordPlaybackHistoryAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds, _localAudioPlayer.DurationMilliseconds);
+        }
         catch (Exception) { /* Checkpoint failure must not interrupt playback. */ }
         finally { _isSavingPlaybackPosition = false; }
     }
