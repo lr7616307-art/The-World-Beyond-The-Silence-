@@ -2,7 +2,7 @@ name: Android lab build
 
 on:
   push:
-    branches: [ pass46-base, main, claude/telegram-audiobook-bay ]
+    branches: [ pass46-base, main, claude/telegram-audiobook-bay, feature/free-library-librivox ]
   workflow_dispatch:
 
 jobs:

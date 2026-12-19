@@ -29,18 +29,32 @@ public sealed class LibriVoxCatalogueService
         return client;
     }
 
-    public Task<IReadOnlyList<LibriVoxBook>> SearchAsync(string query, int offset = 0, int limit = 30,
+    public async Task<IReadOnlyList<LibriVoxBook>> SearchAsync(string query, int offset = 0, int limit = 30,
         CancellationToken cancellationToken = default)
-        => GetBooksAsync(query, offset, limit, cancellationToken);
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(query);
+        var byTitle = await GetBooksAsync("title", "^" + query.Trim(), offset, limit, cancellationToken);
+        return byTitle.Count > 0
+            ? byTitle
+            : await GetBooksAsync("author", query.Trim(), offset, limit, cancellationToken);
+    }
 
-    public Task<IReadOnlyList<LibriVoxBook>> GetLatestAsync(int offset = 0, int limit = 30,
+    public async Task<IReadOnlyList<LibriVoxBook>> GetLatestAsync(int offset = 0, int limit = 30,
         CancellationToken cancellationToken = default)
-        => GetBooksAsync(string.Empty, offset, limit, cancellationToken);
+    {
+        // This is the catalogue's dedicated latest-releases route, not an ID-sorted catalogue page.
+        var uri = new Uri(ApiRoot + "latest_releases?format=json&extended=1&coverart=1");
+        using var response = await Http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        return ReadBooks(document.RootElement).Skip(Math.Max(0, offset)).Take(Math.Clamp(limit, 1, 100)).ToArray();
+    }
 
     public async Task<LibriVoxBook> GetBookAsync(string id, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        using var response = await Http.GetAsync(BuildUri(string.Empty, 0, 1, id),
+        using var response = await Http.GetAsync(BuildUri(null, null, 0, 1, id),
             HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -49,12 +63,12 @@ public sealed class LibriVoxCatalogueService
             ?? throw new InvalidDataException("LibriVox did not return that audiobook.");
     }
 
-    private static async Task<IReadOnlyList<LibriVoxBook>> GetBooksAsync(string query, int offset, int limit,
-        CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<LibriVoxBook>> GetBooksAsync(string? searchField, string? query,
+        int offset, int limit, CancellationToken cancellationToken)
     {
         limit = Math.Clamp(limit, 1, 100);
         offset = Math.Max(0, offset);
-        using var response = await Http.GetAsync(BuildUri(query, offset, limit, null),
+        using var response = await Http.GetAsync(BuildUri(searchField, query, offset, limit, null),
             HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -62,12 +76,13 @@ public sealed class LibriVoxCatalogueService
         return ReadBooks(document.RootElement);
     }
 
-    private static Uri BuildUri(string query, int offset, int limit, string? id)
+    private static Uri BuildUri(string? searchField, string? query, int offset, int limit, string? id)
     {
         var fields = new List<string> { "format=json", "extended=1", "coverart=1",
             "limit=" + limit.ToString(CultureInfo.InvariantCulture),
             "offset=" + offset.ToString(CultureInfo.InvariantCulture), "sort_order=desc" };
-        if (!string.IsNullOrWhiteSpace(query)) fields.Add("title=" + Uri.EscapeDataString(query.Trim()));
+        if (!string.IsNullOrWhiteSpace(searchField) && !string.IsNullOrWhiteSpace(query))
+            fields.Add(searchField + "=" + Uri.EscapeDataString(query.Trim()));
         if (!string.IsNullOrWhiteSpace(id)) fields.Add("id=" + Uri.EscapeDataString(id.Trim()));
         return new Uri(ApiRoot + "?" + string.Join("&", fields));
     }
@@ -95,11 +110,11 @@ public sealed class LibriVoxCatalogueService
                 }
 
             var duration = ReadInt(item, "totaltime");
-            if (duration <= 0) duration = ReadInt(item, "totaltime_seconds") / 60;
+            if (duration <= 0) duration = ReadInt(item, "totaltimesecs") / 60;
             if (duration <= 0) duration = ReadInt(item, "length_in_minutes");
             results.Add(new LibriVoxBook(id, title, authors.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
                 ReadString(item, "description"), ReadString(item, "language"), Math.Max(0, duration),
-                ReadString(item, "url_cover"), ReadString(item, "url_zip_file"), ReadString(item, "url_librivox")));
+                ReadString(item, "coverart_jpg"), ReadString(item, "url_zip_file"), ReadString(item, "url_librivox")));
         }
         return results;
     }
