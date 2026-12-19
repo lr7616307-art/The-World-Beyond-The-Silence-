@@ -26,7 +26,7 @@ public sealed class ArchiveOrgCatalogueServiceTests
         Assert.Contains("mediatype%3Aaudio", handler.LastUri!.Query, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("page=2", handler.LastUri.Query);
         Assert.Contains("rows=30", handler.LastUri.Query);
-        Assert.Contains("fl[]=identifier", handler.LastUri.Query, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("fl%5B%5D=identifier", handler.LastUri.Query, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
