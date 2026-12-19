@@ -161,9 +161,11 @@ public sealed class AudiobookDownloaderTests : IDisposable
     {
         var bridge = new DownloadBridge { FinalStatus = "downloading" };
         var (downloader, _, _) = await Create(bridge);
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        using var cts = new CancellationTokenSource();
+        var cancelWhenTransferStarts = new CancelOnStageProgress(cts, DownloadStage.Downloading);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            downloader.DownloadAsync(new AudiobookDownloadRequest(Metadata()), cancellationToken: cts.Token));
+            downloader.DownloadAsync(new AudiobookDownloadRequest(Metadata()), cancelWhenTransferStarts, cts.Token));
+        Assert.Contains("EnqueueDownload", bridge.Calls);
         Assert.Contains("CancelDownload", bridge.Calls);
     }
 
@@ -219,6 +221,14 @@ public sealed class AudiobookDownloaderTests : IDisposable
             => Task.FromResult(_values.TryGetValue(key, out var v) ? v : null);
         public Task RemoveAsync(string key, CancellationToken cancellationToken = default)
         { _values.Remove(key); return Task.CompletedTask; }
+    }
+
+    private sealed class CancelOnStageProgress(CancellationTokenSource cancellation, DownloadStage target) : IProgress<AudiobookDownloadProgress>
+    {
+        public void Report(AudiobookDownloadProgress value)
+        {
+            if (value.Stage == target) cancellation.Cancel();
+        }
     }
 
     private sealed class FakeDecryptor : IAudiobookDecryptor
