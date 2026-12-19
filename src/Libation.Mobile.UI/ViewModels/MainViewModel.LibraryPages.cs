@@ -61,6 +61,7 @@ public sealed partial class MainViewModel
     {
         _libraryPage = LibraryPage.TorrentAdd;
         RaiseNavigationState();
+        _ = LoadLatestLibriVoxAsync();
     }
 
     private LibraryPage _audiobookBayBrowseReturnPage = LibraryPage.TorrentAdd;

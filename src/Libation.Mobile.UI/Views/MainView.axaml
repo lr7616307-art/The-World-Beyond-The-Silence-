@@ -873,6 +873,37 @@
 
             <Border CornerRadius="16" Padding="14" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
               <StackPanel Spacing="10">
+                <TextBlock Text="LIBRIVOX · FREE PUBLIC-DOMAIN AUDIOBOOKS" FontSize="11" LetterSpacing="1.5" Foreground="#A68CFF"/>
+                <TextBox Text="{Binding LibriVoxSearchText, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Search LibriVox by title or author"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                  <Button Grid.Column="0" Content="Search LibriVox" Click="LibriVoxSearchClicked"/>
+                  <Button Grid.Column="1" Content="Latest releases" Click="LibriVoxLatestClicked"/>
+                </Grid>
+                <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsLibriVoxBusy}"/>
+                <TextBlock Text="{Binding LibriVoxStatus}" IsVisible="{Binding HasLibriVoxStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
+                <ItemsControl ItemsSource="{Binding LibriVoxResults}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border CornerRadius="10" Padding="10" Margin="0,0,0,7" Background="#171522">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                          <StackPanel Grid.Column="0" Spacing="3">
+                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding AuthorsLabel}" FontSize="11" Opacity="0.75" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding LengthLabel}" FontSize="11" Opacity="0.65"/>
+                          </StackPanel>
+                          <Button Grid.Column="1" Content="Add" VerticalAlignment="Center" Click="LibriVoxAddClicked"/>
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="LibriVox recordings are public domain in the United States. Check the copyright rules that apply in your country before downloading or sharing."
+                           FontSize="10" Opacity="0.6" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
+
+            <Border CornerRadius="16" Padding="14" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
+              <StackPanel Spacing="10">
                 <TextBlock Text="ADD TORRENT" FontSize="11" LetterSpacing="2" Foreground="#A68CFF"/>
                 <TextBlock Text="Add an audiobook using a magnet link or a .torrent file."
                            FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>

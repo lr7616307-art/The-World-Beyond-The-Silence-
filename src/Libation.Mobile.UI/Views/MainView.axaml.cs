@@ -174,7 +174,9 @@ public partial class MainView : UserControl
                 MeasureStartupStep("Telegram transport factory", () => PlatformTelegramTransportFactory?.Invoke(
                     telegramStore, Path.Combine(dataDirectory, "telegram-staging"),
                     () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport)),
-                torrentServices?.Transport
+                torrentServices?.Transport,
+                new LibriVoxDownloadTransport(new LibriVoxCatalogueService(),
+                    Path.Combine(dataDirectory, "librivox-staging"))
             }.OfType<IDownloadTransport>().ToArray());
         // The platform player adapter is created after the first Home frame.
         InitializeComponent();
@@ -2166,6 +2168,18 @@ public partial class MainView : UserControl
     private void OpenLibraryMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenLibraryMenu();
     private void FreeLibraryTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryTelegram();
     private void FreeLibraryOnlineClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryOnline();
+    private async void LibriVoxSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await _viewModel.SearchLibriVoxAsync();
+
+    private async void LibriVoxLatestClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await _viewModel.LoadLatestLibriVoxAsync();
+
+    private async void LibriVoxAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: LibriVoxBook book })
+            await _viewModel.AddLibriVoxBookAsync(book);
+    }
+
     private void PodcastEpisodesClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: Audiobook book }) _viewModel.OpenPodcastEpisodesPage(book);

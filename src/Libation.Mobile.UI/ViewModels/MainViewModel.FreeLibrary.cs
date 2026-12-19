@@ -20,7 +20,7 @@ public sealed partial class MainViewModel
     {
         var query = _freeLibrarySearchText.Trim();
         var wanted = source
-            .Where(book => book.Source is AudiobookSource.Telegram or AudiobookSource.Torrent)
+            .Where(book => book.Source is AudiobookSource.Telegram or AudiobookSource.Torrent or AudiobookSource.LibriVox)
             .Where(book => query.Length == 0
                 || book.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || book.Author.Contains(query, StringComparison.OrdinalIgnoreCase))
