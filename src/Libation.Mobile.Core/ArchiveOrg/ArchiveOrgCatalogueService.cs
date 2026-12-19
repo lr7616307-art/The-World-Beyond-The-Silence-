@@ -157,14 +157,14 @@ public sealed class ArchiveOrgCatalogueService : IArchiveOrgCatalogueService
         var parameters = new List<string>
         {
             "q=" + Uri.EscapeDataString(query),
-            "fl[]=identifier",
+            "fl%5B%5D=identifier",
             "page=" + page.ToString(CultureInfo.InvariantCulture),
             "rows=" + rows.ToString(CultureInfo.InvariantCulture),
             "output=json",
-            "sort[]=" + Uri.EscapeDataString(sort)
+            "sort%5B%5D=" + Uri.EscapeDataString(sort)
         };
         foreach (var field in fields.Where(f => !string.Equals(f, "identifier", StringComparison.OrdinalIgnoreCase)))
-            parameters.Add("fl[]=" + Uri.EscapeDataString(field));
+            parameters.Add("fl%5B%5D=" + Uri.EscapeDataString(field));
         return new Uri(AdvancedSearchUri + "?" + string.Join("&", parameters));
     }
 

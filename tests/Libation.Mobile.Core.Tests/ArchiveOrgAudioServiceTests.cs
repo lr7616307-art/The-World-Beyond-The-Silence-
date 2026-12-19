@@ -127,9 +127,9 @@ public sealed class ArchiveOrgAudioServiceTests
     private sealed class Access : IArchiveOrgAccessService
     {
         public Task<ArchiveOrgAccessDecision> EvaluateItemAccessAsync(ArchiveOrgItemMetadata metadata, CancellationToken cancellationToken = default)
-            => Task.FromResult(new ArchiveOrgAccessDecision(ArchiveOrgAccessStatus.Public, true));
+            => Task.FromResult(new ArchiveOrgAccessDecision(metadata.AccessStatus, metadata.AccessStatus == ArchiveOrgAccessStatus.Public));
         public Task<ArchiveOrgAccessDecision> EvaluateFileAccessAsync(ArchiveOrgItemMetadata metadata, ArchiveOrgFile file, CancellationToken cancellationToken = default)
-            => Task.FromResult(new ArchiveOrgAccessDecision(ArchiveOrgAccessStatus.Public, true));
+            => Task.FromResult(new ArchiveOrgAccessDecision(metadata.AccessStatus, metadata.AccessStatus == ArchiveOrgAccessStatus.Public));
     }
 
     private sealed class Resolver(ArchiveOrgAudioTrack track) : IArchiveOrgFileResolver

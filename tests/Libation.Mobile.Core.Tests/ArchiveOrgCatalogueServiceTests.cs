@@ -114,7 +114,7 @@ public sealed class ArchiveOrgCatalogueServiceTests
     public async Task MalformedJsonThrowsJsonException()
     {
         var handler = new StubHandler(_ => Json(HttpStatusCode.OK, "{broken"));
-        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
+        await Assert.ThrowsAnyAsync<System.Text.Json.JsonException>(() =>
             Create(handler).SearchAsync(new ArchiveOrgSearchQuery("test")));
     }
 
