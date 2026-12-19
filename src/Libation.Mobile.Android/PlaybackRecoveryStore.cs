@@ -31,7 +31,7 @@ internal static class PlaybackRecoveryStore
             preferences?.GetString(TitleKey, "Audiobook") ?? "Audiobook",
             Math.Max(0, preferences?.GetLong(PositionKey, 0) ?? 0),
             Math.Max(0, preferences?.GetLong(DurationKey, 0) ?? 0),
-            Math.Clamp(speed, 0.5f, 3f), preferences?.GetBoolean(WasPlayingKey, false) ?? false,
+            Libation.Mobile.Core.PlaybackSpeedRules.Normalize(speed), preferences?.GetBoolean(WasPlayingKey, false) ?? false,
             preferences?.GetString(CoverImagePathKey, null),
             ReadTrackPaths(preferences), ReadTrackDurations(preferences));
     }
@@ -43,7 +43,7 @@ internal static class PlaybackRecoveryStore
         editor?.PutString(TitleKey, snapshot.Title);
         editor?.PutLong(PositionKey, Math.Max(0, snapshot.PositionMilliseconds));
         editor?.PutLong(DurationKey, Math.Max(0, snapshot.DurationMilliseconds));
-        editor?.PutFloat(SpeedKey, Math.Clamp(snapshot.PlaybackSpeed, 0.5f, 3f));
+        editor?.PutFloat(SpeedKey, Libation.Mobile.Core.PlaybackSpeedRules.Normalize(snapshot.PlaybackSpeed));
         editor?.PutBoolean(WasPlayingKey, snapshot.WasPlaying);
         editor?.PutString(CoverImagePathKey, snapshot.CoverImagePath);
         var multi = snapshot.TrackPaths is { Length: > 1 };

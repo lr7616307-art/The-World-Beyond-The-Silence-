@@ -335,7 +335,7 @@ public sealed class AndroidLocalAudioPlayer : ILocalAudioPlayer, IStreamingAudio
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (float.IsNaN(speed) || float.IsInfinity(speed)) throw new ArgumentOutOfRangeException(nameof(speed));
         var intent = CreateIntent(AndroidLocalAudioPlaybackService.ActionSetSpeed);
-        intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraSpeed, Math.Clamp(speed, 0.5f, 3f));
+        intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraSpeed, Libation.Mobile.Core.PlaybackSpeedRules.Normalize(speed));
         AppContext.StartService(intent);
     }
 

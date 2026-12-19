@@ -157,6 +157,7 @@ public partial class MainView
             streamingPlayer.PlayStream(streamUri, Math.Max(0, book.PlaybackPositionMilliseconds), title);
             _localAudioPlayer.SetArtwork(book.CoverImagePath);
             _playingAudiobookId = book.Id;
+            ApplySavedBookSpeed(book.Id);
             _viewModel.SetNowPlayingBook(book.Id);
             _playbackProgressTimer.Start();
             _playbackCheckpointTimer.Start();

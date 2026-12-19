@@ -44,9 +44,14 @@ public partial class MainView : UserControl
 
     public static bool TryHandleSystemBack()
     {
-        return _activeView is not null
-            && _activeView.TryGetTarget(out var view)
-            && view._viewModel.TryNavigateBack();
+        if (_activeView is null || !_activeView.TryGetTarget(out var view)) return false;
+        // Back first dismisses the speed panel; it must not close the player underneath it.
+        if (view.ResolveControl(view.SpeedSheet, "SpeedSheet") is { IsVisible: true } speedSheet)
+        {
+            speedSheet.IsVisible = false;
+            return true;
+        }
+        return view._viewModel.TryNavigateBack();
     }
     private ILocalAudioPlayer? _localAudioPlayer;
     private readonly IDownloadQueue? _downloadQueue;
@@ -208,6 +213,7 @@ public partial class MainView : UserControl
             Avalonia.AvaloniaObjectExtensions.GetObservable(
                 previewSlider, Avalonia.Controls.Primitives.RangeBase.ValueProperty)
                 .Subscribe(new SeekPreviewObserver(this));
+        WireSpeedPanel();
         AttachSwipeToMiniPlayer();
         AttachImportFabScroll();
         AttachLongPress();
@@ -656,6 +662,7 @@ public partial class MainView : UserControl
                 _localAudioPlayer.Play(book.AudioFilePath, resumeAt, book.Title);
             _localAudioPlayer.SetArtwork(book.CoverImagePath);
             _playingAudiobookId = book.Id;
+            ApplySavedBookSpeed(book.Id);
             _viewModel.SetNowPlayingBook(book.Id);
             _playbackProgressTimer.Start();
             _playbackCheckpointTimer.Start();
@@ -878,29 +885,6 @@ public partial class MainView : UserControl
         }
     }
 
-    private void PlaybackSpeedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (_localAudioPlayer is null)
-        {
-            _viewModel.ReportAudioStatus("Playback speed is available when an audiobook is playing.");
-            return;
-        }
-
-        float[] speeds = [0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f];
-        var currentIndex = Array.FindIndex(speeds, speed => Math.Abs(speed - _localAudioPlayer.PlaybackSpeed) < 0.01f);
-        var nextSpeed = speeds[(currentIndex + 1) % speeds.Length];
-        try
-        {
-            _localAudioPlayer.SetPlaybackSpeed(nextSpeed);
-            UpdatePlaybackProgressUi();
-            _viewModel.ReportAudioStatus($"Playback speed set to {nextSpeed:0.##}×.");
-        }
-        catch (Exception)
-        {
-            _viewModel.ReportAudioStatus("Could not change playback speed.");
-        }
-    }
-
     private async void ForwardAudioClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => await SeekRelativeAsync(PlayerSettingsStore.Current.SkipForwardSeconds * 1000L);
 
@@ -1030,7 +1014,7 @@ public partial class MainView : UserControl
         if (speedButton is not null)
         {
             var speed = player?.PlaybackSpeed ?? 1f;
-            speedButton.Content = $"{speed:0.##}x";
+            speedButton.Content = PlaybackSpeedRules.Format(speed);
         }
 
         UpdateCurrentChapterUi(position, duration);

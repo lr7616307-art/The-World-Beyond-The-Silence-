@@ -1694,6 +1694,56 @@
           </StackPanel>
         </Border>
       </Border>
+
+      <Border x:Name="SpeedSheet" Grid.RowSpan="7" IsVisible="False" Background="#CC000000" ZIndex="31"
+              Tapped="CloseSpeedSheetClicked">
+        <Border Background="#161424" CornerRadius="18" Margin="10,0,10,10" Padding="14,16,14,16"
+                VerticalAlignment="Bottom" BorderBrush="#262338" BorderThickness="1"
+                Tapped="SpeedSheetBodyTapped">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="48,*,48">
+              <Border Grid.Column="1" HorizontalAlignment="Center" Background="#0F0E18" CornerRadius="10" Padding="22,8">
+                <TextBlock x:Name="SpeedValueLabel" Text="1.00×" FontSize="30" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+              </Border>
+              <Button Grid.Column="2" Width="44" Height="44" Padding="0" CornerRadius="22" Background="Transparent"
+                      BorderThickness="0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                      ToolTip.Tip="Reset to 1.00×" Click="SpeedResetClicked">
+                <Viewbox Width="26" Height="26">
+                  <Canvas Width="24" Height="24">
+                    <Path Data="M 4.2,12 A 7.8,7.8 0 1 0 7,6 M 7,2.5 V 6.5 H 3" Stroke="White" StrokeThickness="1.8"
+                          StrokeLineCap="Round" StrokeJoin="Round"/>
+                    <Path Data="M 10,10 L 14,14 M 14,10 L 10,14" Stroke="White" StrokeThickness="1.8" StrokeLineCap="Round"/>
+                  </Canvas>
+                </Viewbox>
+              </Button>
+            </Grid>
+            <Grid ColumnDefinitions="48,*,48" ColumnSpacing="6">
+              <Button Grid.Column="0" Width="44" Height="44" Padding="0" CornerRadius="22" Content="−" FontSize="22"
+                      HorizontalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                      Click="SpeedMinusClicked"/>
+              <Slider x:Name="SpeedSlider" Grid.Column="1" Minimum="0.25" Maximum="4" Value="1" MinHeight="44"
+                      Ticks="0.25,0.5,0.75,1,1.25,1.5,2,2.5,3,4" TickPlacement="BottomRight" IsSnapToTickEnabled="False"
+                      VerticalAlignment="Center"/>
+              <Button Grid.Column="2" Width="44" Height="44" Padding="0" CornerRadius="22" Content="+" FontSize="22"
+                      HorizontalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                      Click="SpeedPlusClicked"/>
+            </Grid>
+            <UniformGrid Columns="5">
+              <Button Content="0.25×" Tag="0.25" Click="SpeedPresetClicked" Margin="2" Padding="0,10" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Content="0.5×" Tag="0.5" Click="SpeedPresetClicked" Margin="2" Padding="0,10" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Content="0.75×" Tag="0.75" Click="SpeedPresetClicked" Margin="2" Padding="0,10" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Content="1×" Tag="1" Click="SpeedPresetClicked" Margin="2" Padding="0,10" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Content="1.25×" Tag="1.25" Click="SpeedPresetClicked" Margin="2" Padding="0,10" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Content="1.5×" Tag="1.5" Click="SpeedPresetClicked" Margin="2" Padding="0,10" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Content="2×" Tag="2" Click="SpeedPresetClicked" Margin="2" Padding="0,10" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Content="2.5×" Tag="2.5" Click="SpeedPresetClicked" Margin="2" Padding="0,10" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Content="3×" Tag="3" Click="SpeedPresetClicked" Margin="2" Padding="0,10" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Content="4×" Tag="4" Click="SpeedPresetClicked" Margin="2" Padding="0,10" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+            </UniformGrid>
+          </StackPanel>
+        </Border>
+      </Border>
     </Grid>
 
     <Border Grid.Row="1" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1,1,1,0"
@@ -2035,7 +2085,8 @@
     </Border>
 
     <Border Grid.Row="2" HorizontalAlignment="Stretch" Background="#05050A"
-            BorderBrush="#262338" BorderThickness="0,1,0,0" Padding="6,5">
+            BorderBrush="#262338" BorderThickness="0,1,0,0" Padding="6,5"
+            IsVisible="{Binding !IsFullPlayerVisible}">
       <Grid HorizontalAlignment="Stretch" ColumnDefinitions="*,*,*,*" ColumnSpacing="0">
         <Button Grid.Column="0" Classes="quiet-nav" MinWidth="0" HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,5"

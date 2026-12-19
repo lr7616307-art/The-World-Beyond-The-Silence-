@@ -406,7 +406,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         var speed = intent.GetFloatExtra(ExtraSpeed, Libation.Mobile.Core.PlayerSettingsStore.Current.DefaultSpeed);
         if (!float.IsNaN(speed) && !float.IsInfinity(speed))
         {
-            _playbackSpeed = Math.Clamp(speed, 0.5f, 3f);
+            _playbackSpeed = Libation.Mobile.Core.PlaybackSpeedRules.Normalize(speed);
             _player.PlaybackParameters = new PlaybackParameters(_playbackSpeed, 1f);
         }
         if (intent.GetBooleanExtra(ExtraAutoPlay, true))
@@ -553,7 +553,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         var speed = intent.GetFloatExtra(ExtraSpeed, Libation.Mobile.Core.PlayerSettingsStore.Current.DefaultSpeed);
         if (!float.IsNaN(speed) && !float.IsInfinity(speed))
         {
-            _playbackSpeed = Math.Clamp(speed, 0.5f, 3f);
+            _playbackSpeed = Libation.Mobile.Core.PlaybackSpeedRules.Normalize(speed);
             _player.PlaybackParameters = new PlaybackParameters(_playbackSpeed, 1f);
         }
         if (intent.GetBooleanExtra(ExtraAutoPlay, true))
@@ -733,7 +733,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public void OnPlaybackParametersChanged(PlaybackParameters? parameters)
     {
         if (parameters is not null && float.IsFinite(parameters.Speed) && parameters.Speed > 0)
-            _playbackSpeed = Math.Clamp(parameters.Speed, 0.5f, 3f);
+            _playbackSpeed = Libation.Mobile.Core.PlaybackSpeedRules.Normalize(parameters.Speed);
         SavePlaybackSnapshot();
         UpdateNotification();
         PublishPlaybackState();
@@ -857,7 +857,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private void SetPlaybackSpeed(float speed)
     {
         if (_player is null || float.IsNaN(speed) || float.IsInfinity(speed)) return;
-        speed = Math.Clamp(speed, 0.5f, 3f);
+        speed = Libation.Mobile.Core.PlaybackSpeedRules.Normalize(speed);
         _player.PlaybackParameters = new PlaybackParameters(speed, 1f);
         _playbackSpeed = speed;
     }
