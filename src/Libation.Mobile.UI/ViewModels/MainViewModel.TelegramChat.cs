@@ -55,26 +55,26 @@ public sealed partial class MainViewModel
 
     // ---- confirm removing a finished download (shown inside the row) ----
     private TelegramDownloadRow? _pendingTgDelete;
-    public bool IsTgDeleteConfirmVisible => _pendingTgDelete is not null;
-    public string TgDeleteConfirmMessage => _pendingTgDelete is null ? string.Empty
+    public bool IsTgFileDeletePopupVisible => _pendingTgDelete is not null;
+    public string TgFileDeletePopupMessage => _pendingTgDelete is null ? string.Empty
         : $"Delete “{_pendingTgDelete.DisplayName}”? Anything already saved stays on your phone.";
     public void AskRemoveTelegramDownload(TelegramDownloadRow row)
     {
         row.IsConfirmingRemove = true;
         _pendingTgDelete = row;
-        OnPropertyChanged(nameof(IsTgDeleteConfirmVisible));
-        OnPropertyChanged(nameof(TgDeleteConfirmMessage));
+        OnPropertyChanged(nameof(IsTgFileDeletePopupVisible));
+        OnPropertyChanged(nameof(TgFileDeletePopupMessage));
     }
     public void CancelRemoveTelegramDownload(TelegramDownloadRow row)
     {
         row.IsConfirmingRemove = false;
         if (ReferenceEquals(_pendingTgDelete, row)) _pendingTgDelete = null;
-        OnPropertyChanged(nameof(IsTgDeleteConfirmVisible));
+        OnPropertyChanged(nameof(IsTgFileDeletePopupVisible));
     }
     public void ConfirmRemoveTelegramDownload(TelegramDownloadRow row)
     {
         if (ReferenceEquals(_pendingTgDelete, row)) _pendingTgDelete = null;
-        OnPropertyChanged(nameof(IsTgDeleteConfirmVisible));
+        OnPropertyChanged(nameof(IsTgFileDeletePopupVisible));
         row.IsConfirmingRemove = false;
         RemoveTelegramDownload(row);
     }

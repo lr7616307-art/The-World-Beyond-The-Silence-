@@ -1859,12 +1859,12 @@
       </Border>
     </Border>
 
-    <Border Grid.Row="0" Background="#B8000000" IsVisible="{Binding IsTgDeleteConfirmVisible}" ZIndex="33">
+    <Border Grid.Row="0" Background="#B8000000" IsVisible="{Binding IsTgFileDeletePopupVisible}" ZIndex="33">
       <Border Background="#161424" CornerRadius="20" Padding="20" Margin="20"
               VerticalAlignment="Center" HorizontalAlignment="Stretch" BorderBrush="#262338" BorderThickness="1">
         <StackPanel Spacing="16">
           <TextBlock Text="Delete download?" FontSize="20" FontWeight="Bold"/>
-          <TextBlock Text="{Binding TgDeleteConfirmMessage}" TextWrapping="Wrap"/>
+          <TextBlock Text="{Binding TgFileDeletePopupMessage}" TextWrapping="Wrap"/>
           <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
             <Button Grid.Column="0" Content="Cancel" Click="TgDeletePopupCancelClicked"/>
             <Button Grid.Column="1" Content="Delete" Foreground="#FF7B83" Click="TgDeletePopupConfirmClicked"/>
