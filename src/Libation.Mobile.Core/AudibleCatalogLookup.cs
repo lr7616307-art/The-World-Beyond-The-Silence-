@@ -311,8 +311,10 @@ public sealed class AudibleCatalogLookup(HttpClient http)
     /// <summary>The long summary when Audible has one, else the short marketing blurb.</summary>
     private static string Summary(JsonElement p)
     {
-        var text = Str(p, "publisher_summary");
-        return text.Length > 0 ? text : Str(p, "merchandising_summary");
+        // Take the fullest text Audible gave: the publisher summary is usually longest, the merchandising blurb shortest.
+        var publisher = Str(p, "publisher_summary");
+        var merchandising = Str(p, "merchandising_summary");
+        return merchandising.Length > publisher.Length ? merchandising : publisher;
     }
 
     private static string Str(JsonElement e, string name)

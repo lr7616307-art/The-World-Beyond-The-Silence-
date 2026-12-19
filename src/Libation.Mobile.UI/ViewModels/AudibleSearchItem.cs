@@ -15,7 +15,7 @@ public sealed class AudibleSearchItem(AudibleSearchResult result, bool isAdded) 
     {
         Result = Result with
         {
-            Description = string.IsNullOrWhiteSpace(Result.Description) ? better.Description : Result.Description,
+            Description = (better.Description?.Length ?? 0) > (Result.Description?.Length ?? 0) ? better.Description! : Result.Description,
             Series = string.IsNullOrWhiteSpace(Result.Series) ? better.Series : Result.Series,
             Narrator = string.IsNullOrWhiteSpace(Result.Narrator) ? better.Narrator : Result.Narrator,
             Length = string.IsNullOrWhiteSpace(Result.Length) ? better.Length : Result.Length,

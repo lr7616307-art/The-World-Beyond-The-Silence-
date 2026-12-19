@@ -234,6 +234,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                         if (!_player.IsPlaying)
                         {
                             PromoteToForeground(BuildNotification());
+                            AutoRewindBeforeResume();
                             _player.Play();
                         }
                     }
@@ -255,10 +256,10 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                     }
                     break;
                 case ActionRewind:
-                    SeekBy(-10_000);
+                    SeekBy(-Libation.Mobile.Core.PlayerSettingsStore.Current.SkipBackSeconds * 1000L);
                     break;
                 case ActionForward:
-                    SeekBy(10_000);
+                    SeekBy(Libation.Mobile.Core.PlayerSettingsStore.Current.SkipForwardSeconds * 1000L);
                     break;
                 case ActionPreviousChapter:
                     SeekChapter(forward: false);
@@ -317,6 +318,12 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         return StartCommandResult.NotSticky;
     }
 
+    private void AutoRewindBeforeResume()
+    {
+        var seconds = Libation.Mobile.Core.PlayerSettingsStore.Current.AutoRewindSeconds;
+        if (seconds > 0) { try { SeekBy(-seconds * 1000L); } catch (Exception) { } }
+    }
+
     private void SatisfyForegroundRequirement()
     {
         if (_isForeground) return;
@@ -366,7 +373,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         RestoreChapterPositionsForCurrentBook();
         _lastSessionMetadataKey = null;
         SetArtwork(intent.GetStringExtra(ExtraArtworkPath));
-        _playbackSpeed = 1f;
+        _playbackSpeed = Libation.Mobile.Core.PlayerSettingsStore.Current.DefaultSpeed;
         _notificationDismissed = false;
 
         // A new foreground-service launch must promote promptly. A recovery of an
@@ -396,7 +403,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             if (position > 0) _player.SeekTo(position);
         }
         _player.Prepare();
-        var speed = intent.GetFloatExtra(ExtraSpeed, 1f);
+        var speed = intent.GetFloatExtra(ExtraSpeed, Libation.Mobile.Core.PlayerSettingsStore.Current.DefaultSpeed);
         if (!float.IsNaN(speed) && !float.IsInfinity(speed))
         {
             _playbackSpeed = Math.Clamp(speed, 0.5f, 3f);
@@ -483,7 +490,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _chapterTitles = [];
         _lastSessionMetadataKey = null;
         SetArtwork(intent.GetStringExtra(ExtraArtworkPath));
-        _playbackSpeed = 1f;
+        _playbackSpeed = Libation.Mobile.Core.PlayerSettingsStore.Current.DefaultSpeed;
         _notificationDismissed = false;
 
         PromoteToForeground(BuildNotification());
@@ -536,7 +543,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         if (position > 0) _player.SeekTo(position);
         _player.Prepare();
 
-        var speed = intent.GetFloatExtra(ExtraSpeed, 1f);
+        var speed = intent.GetFloatExtra(ExtraSpeed, Libation.Mobile.Core.PlayerSettingsStore.Current.DefaultSpeed);
         if (!float.IsNaN(speed) && !float.IsInfinity(speed))
         {
             _playbackSpeed = Math.Clamp(speed, 0.5f, 3f);
@@ -1012,9 +1019,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             .SetVisibility(NotificationVisibility.Public)
             .SetCategory(Notification.CategoryTransport)
             .AddAction(global::Android.Resource.Drawable.IcMediaPrevious, "Previous chapter", previousPendingIntent)
-            .AddAction(global::Android.Resource.Drawable.IcMediaRew, "−10 sec", rewindPendingIntent)
+            .AddAction(global::Android.Resource.Drawable.IcMediaRew, $"−{Libation.Mobile.Core.PlayerSettingsStore.Current.SkipBackSeconds} sec", rewindPendingIntent)
             .AddAction(actionIcon, actionLabel, controlPendingIntent)
-            .AddAction(global::Android.Resource.Drawable.IcMediaFf, "+10 sec", forwardPendingIntent)
+            .AddAction(global::Android.Resource.Drawable.IcMediaFf, $"+{Libation.Mobile.Core.PlayerSettingsStore.Current.SkipForwardSeconds} sec", forwardPendingIntent)
             .AddAction(global::Android.Resource.Drawable.IcMediaNext, "Next chapter", nextPendingIntent);
         if (_coverBitmap is not null) builder.SetLargeIcon(_coverBitmap);
         // Android's media style gives the expanded notification a dedicated artwork area.
@@ -1160,6 +1167,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         else if (!_player.IsPlaying)
         {
             PromoteToForeground(BuildNotification());
+            AutoRewindBeforeResume();
             _player.Play();
         }
         SavePlaybackSnapshot();
@@ -1201,9 +1209,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         public override void OnSkipToNext()
             => service.DispatchMediaSessionCommand(() => service.SeekChapter(forward: true));
         public override void OnRewind()
-            => service.DispatchMediaSessionCommand(() => service.SeekBy(-10_000));
+            => service.DispatchMediaSessionCommand(() => service.SeekBy(-Libation.Mobile.Core.PlayerSettingsStore.Current.SkipBackSeconds * 1000L));
         public override void OnFastForward()
-            => service.DispatchMediaSessionCommand(() => service.SeekBy(10_000));
+            => service.DispatchMediaSessionCommand(() => service.SeekBy(Libation.Mobile.Core.PlayerSettingsStore.Current.SkipForwardSeconds * 1000L));
     }
 
     private void PublishPlaybackState()

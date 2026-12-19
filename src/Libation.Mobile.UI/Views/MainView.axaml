@@ -438,14 +438,7 @@
                   <TextBlock Text="{Binding DetailBookSourceStateLabel}" FontWeight="SemiBold" FontSize="12" Foreground="#E4E6F0"/>
                 </Border>
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                  <Button Grid.Column="0" FontSize="16" Padding="14,12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                          IsVisible="{Binding DetailCanPlay}" Click="PlayDetailBookClicked">
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
-                      <Path Data="{StaticResource PlayIconGeometry}" Fill="#E4E6F0" Width="16" Height="16" Stretch="Uniform"/>
-                      <TextBlock Text="Play" VerticalAlignment="Center"/>
-                    </StackPanel>
-                  </Button>
-                  <Button Grid.Column="1" Content="Scan" FontSize="16" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12"
+                  <Button Grid.Column="0" Grid.ColumnSpan="2" Content="Scan" FontSize="16" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12"
                           IsVisible="{Binding DetailCanScan}" Click="ScanDetailBookClicked"/>
                 </Grid>
                 <Button Content="Scan chapters in the files" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="14,12"
@@ -1116,6 +1109,54 @@
               </StackPanel>
             </Border>
             <Border CornerRadius="16" Padding="16" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
+              <StackPanel Spacing="11">
+                <TextBlock Text="Player settings" FontSize="19" FontWeight="Bold"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Skip back" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding SkipBackLabel}" FontSize="12" Foreground="#A68CFF"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="CycleSkipBackClicked"/>
+                </Grid>
+                <TextBlock Text="Used by the player buttons and the notification." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+                <Border Height="1" Background="#161424" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Skip forward" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding SkipForwardLabel}" FontSize="12" Foreground="#A68CFF"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="CycleSkipForwardClicked"/>
+                </Grid>
+                <Border Height="1" Background="#161424" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Default playback speed" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding DefaultSpeedLabel}" FontSize="12" Foreground="#A68CFF"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="CycleDefaultSpeedClicked"/>
+                </Grid>
+                <TextBlock Text="Used when you start a book you have not listened to before. Books you already play remember their own speed." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+                <Border Height="1" Background="#161424" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Rewind when resuming" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding AutoRewindLabel}" FontSize="12" Foreground="#A68CFF"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="CycleAutoRewindClicked"/>
+                </Grid>
+                <TextBlock Text="Steps back a few seconds each time you press play after a pause, so you do not miss a sentence." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+                <Border Height="1" Background="#161424" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Keep screen on" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding KeepScreenOnLabel}" FontSize="12" Foreground="#A68CFF"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="ToggleKeepScreenOnClicked"/>
+                </Grid>
+                <TextBlock Text="Stops the screen turning off while the app is open." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
+            <Border CornerRadius="16" Padding="16" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
               <StackPanel Spacing="10">
                 <TextBlock Text="Diagnostics" FontSize="18" FontWeight="Bold"/>
                 <TextBlock Text="A short trace of what the app was doing, with no passwords, keys or links. If a download freezes, reopen the app, tap Copy log and paste it to me."
@@ -1450,6 +1491,15 @@
         <TextBlock Text="＋" FontSize="30" FontWeight="Light"
                    HorizontalAlignment="Center" VerticalAlignment="Center"
                    TextAlignment="Center"/>
+      </Button>
+      <Button x:Name="DetailPlayFab" IsVisible="{Binding IsDetailPlayFabVisible}"
+              Width="56" Height="56" MinWidth="56" MinHeight="56"
+              HorizontalAlignment="Right" VerticalAlignment="Bottom"
+              Margin="0,0,18,12" Padding="0"
+              Background="#161424" BorderBrush="#A68CFF" BorderThickness="1" CornerRadius="28"
+              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+              ZIndex="12" ToolTip.Tip="Play" Click="PlayDetailBookClicked">
+        <Path Data="{StaticResource PlayIconGeometry}" Fill="#E4E6F0" Width="20" Height="20" Stretch="Uniform"/>
       </Button>
       <Button x:Name="LibraryFab" IsVisible="{Binding IsLibraryFabVisible}"
               Width="56" Height="56" MinWidth="56" MinHeight="56"

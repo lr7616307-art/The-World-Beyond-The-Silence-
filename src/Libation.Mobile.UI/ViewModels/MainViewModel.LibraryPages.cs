@@ -351,7 +351,7 @@ public sealed partial class MainViewModel
                 AudibleSearchResults.Add(item);
                 if (checker is not null) _ = CheckMembershipAsync(checker, item, token); // each card appears as soon as it is parsed…
                 _ = LoadAudibleSearchCoverAsync(item, token); // …and its cover loads on its own, not after the whole batch
-                if (string.IsNullOrWhiteSpace(r.Description)) _ = EnrichSearchItemAsync(item, token);
+                if ((r.Description?.Length ?? 0) < 700) _ = EnrichSearchItemAsync(item, token); // short blurb: fetch the full summary
             }
             if (addedNew == 0) _audibleHasMore = false; // a page of nothing new means the catalogue has no more for this search
             AudibleSearchStatus = AudibleSearchResults.Count == 0 ? "No audiobooks found. Try a different title or author." : string.Empty;
@@ -394,7 +394,7 @@ public sealed partial class MainViewModel
             {
                 var better = await new AudibleCatalogLookup(ScanHttp).GetByAsinAsync(item.Result.Asin, token);
                 if (better is not null) Avalonia.Threading.Dispatcher.UIThread.Post(() => item.Update(better));
-                else Avalonia.Threading.Dispatcher.UIThread.Post(() => item.Update(item.Result with { Description = "Audible has no description for this title." }));
+                else if (string.IsNullOrWhiteSpace(item.Result.Description)) Avalonia.Threading.Dispatcher.UIThread.Post(() => item.Update(item.Result with { Description = "Audible has no description for this title." }));
             }
             finally { AudibleCoverGate.Release(); }
         }

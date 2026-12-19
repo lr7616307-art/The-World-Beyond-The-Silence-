@@ -2,6 +2,7 @@ using Android.App;
 using Android.Content;
 using Android.Content.PM;
 using Android.OS;
+using Android.Views;
 using Avalonia.Android;
 using Libation.Mobile.UI.Views;
 
@@ -21,10 +22,32 @@ public class MainActivity : AvaloniaMainActivity
 {
     private static readonly System.Diagnostics.Stopwatch ColdStartClock = System.Diagnostics.Stopwatch.StartNew();
 
+    private void OnPlayerSettingsChanged() => RunOnUiThread(ApplyKeepScreenOn);
+
+    private void ApplyKeepScreenOn()
+    {
+        try
+        {
+            if (Libation.Mobile.Core.PlayerSettingsStore.Current.KeepScreenOn)
+                Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
+            else
+                Window?.ClearFlags(WindowManagerFlags.KeepScreenOn);
+        }
+        catch (Exception) { }
+    }
+
+    protected override void OnDestroy()
+    {
+        Libation.Mobile.Core.PlayerSettingsStore.Changed -= OnPlayerSettingsChanged;
+        base.OnDestroy();
+    }
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         Libation.Mobile.Core.DiagnosticLog.Write($"startup milestone: MainActivity OnCreate entered at {ColdStartClock.ElapsedMilliseconds}ms");
         base.OnCreate(savedInstanceState);
+        ApplyKeepScreenOn();
+        Libation.Mobile.Core.PlayerSettingsStore.Changed += OnPlayerSettingsChanged;
         Libation.Mobile.Core.DiagnosticLog.Write($"startup milestone: Avalonia Activity base OnCreate completed at {ColdStartClock.ElapsedMilliseconds}ms");
         HandleAddonIntent(Intent);
         if (savedInstanceState is null && Intent?.GetBooleanExtra("open_player", false) == true) MainView.OpenPlayerFromNotification();

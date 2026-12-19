@@ -699,8 +699,14 @@ public partial class MainView : UserControl
         }
     }
 
+    private void CycleSkipBackClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleSkipBack();
+    private void CycleSkipForwardClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleSkipForward();
+    private void CycleDefaultSpeedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleDefaultSpeed();
+    private void CycleAutoRewindClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleAutoRewind();
+    private void ToggleKeepScreenOnClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ToggleKeepScreenOn();
+
     private async void RewindAudioClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => await SeekRelativeAsync(-10_000);
+        => await SeekRelativeAsync(-PlayerSettingsStore.Current.SkipBackSeconds * 1000L);
 
     private void SetSleepSheetVisible(bool visible)
     {
@@ -885,7 +891,7 @@ public partial class MainView : UserControl
     }
 
     private async void ForwardAudioClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => await SeekRelativeAsync(10_000);
+        => await SeekRelativeAsync(PlayerSettingsStore.Current.SkipForwardSeconds * 1000L);
 
     private async Task SeekRelativeAsync(long offsetMilliseconds)
     {

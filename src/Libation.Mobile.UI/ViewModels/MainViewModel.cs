@@ -1645,6 +1645,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// <summary>Imported books can be edited or removed; downloaded Audible books only play and show info.</summary>
     public bool IsMenuBookOwned => _menuBook is not null && !_menuBook.IsProviderCatalogueEntry;
     public bool DetailCanPlay => _detailBook?.HasPlayableAudio == true;
+    public bool IsDetailPlayFabVisible => IsBookDetailsVisible && DetailCanPlay && !IsEditVisible;
     public bool DetailCanDownload => IsDetailProviderBook && !DetailCanPlay && !IsDetailPodcast;
     public bool IsDetailProviderBook => _detailBook?.IsProviderCatalogueEntry == true;
     private bool _isScanningInfo;
@@ -1764,7 +1765,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         LoadDetailPodcastEpisodes();
         OnPropertyChanged(nameof(IsDetailProviderBook));
         OnPropertyChanged(nameof(IsDetailLocalBook));
-        OnPropertyChanged(nameof(DetailCanPlay));
+        OnPropertyChanged(nameof(DetailCanPlay)); OnPropertyChanged(nameof(IsDetailPlayFabVisible));
         OnPropertyChanged(nameof(DetailCanDownload));
         OnPropertyChanged(nameof(CanEditDetailBook));
         OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
@@ -1783,7 +1784,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
         OnPropertyChanged(nameof(DetailBookSourceStateLabel)); OnPropertyChanged(nameof(HasDetailBookSourceStateLabel));
-        OnPropertyChanged(nameof(DetailCanPlay)); OnPropertyChanged(nameof(CanEditDetailBook));
+        OnPropertyChanged(nameof(DetailCanPlay)); OnPropertyChanged(nameof(IsDetailPlayFabVisible)); OnPropertyChanged(nameof(CanEditDetailBook));
         OnPropertyChanged(nameof(HasPlayableDetailAudio));
         OnPropertyChanged(nameof(DetailBookDescription)); OnPropertyChanged(nameof(DetailFileSizeLabel));
         OnPropertyChanged(nameof(DetailDurationLabel)); OnPropertyChanged(nameof(DetailChapterLabel));
@@ -1810,7 +1811,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged(nameof(DetailAudibleAvailabilityLabel));
             OnPropertyChanged(nameof(DetailProtectedDownloadLabel));
             OnPropertyChanged(nameof(HasPlayableDetailAudio));
-            OnPropertyChanged(nameof(DetailCanPlay));
+            OnPropertyChanged(nameof(DetailCanPlay)); OnPropertyChanged(nameof(IsDetailPlayFabVisible));
             OnPropertyChanged(nameof(DetailCanDownload));
             OnPropertyChanged(nameof(HasProtectedDetailDownload));
             OnPropertyChanged(nameof(DetailFileSizeLabel));
@@ -2474,6 +2475,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     }
     private void RaiseNavigationState()
     {
+        OnPropertyChanged(nameof(IsDetailPlayFabVisible));
         OnPropertyChanged(nameof(IsHomeTab));
         OnPropertyChanged(nameof(IsHomeNavigationSelected));
         OnPropertyChanged(nameof(IsHomeBrandingVisible));
