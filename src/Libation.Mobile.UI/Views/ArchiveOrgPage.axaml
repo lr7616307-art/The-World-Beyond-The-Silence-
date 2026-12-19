@@ -19,7 +19,7 @@
       <ScrollViewer IsVisible="{Binding IsSearchVisible}">
         <StackPanel Spacing="12">
           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
-            <TextBox x:Name="SearchBox" Watermark="Title, author, narrator or subject" Text="{Binding SearchText, Mode=TwoWay}" KeyDown="SearchKeyDown"/>
+            <TextBox x:Name="SearchBox" PlaceholderText="Title, author, narrator or subject" Text="{Binding SearchText, Mode=TwoWay}" KeyDown="SearchKeyDown"/>
             <Button Grid.Column="1" Content="×" ToolTip.Tip="Clear search" Click="ClearSearchClicked"/>
             <Button Grid.Column="2" Content="Search" Classes="primary" Click="SearchClicked"/>
           </Grid>
@@ -30,7 +30,7 @@
           <TextBlock Text="Recently discovered" FontSize="17" FontWeight="Bold"/>
           <ItemsControl ItemsSource="{Binding RecentlyDiscovered}"><ItemsControl.ItemTemplate><DataTemplate>
             <Button HorizontalContentAlignment="Stretch" Background="#0F0E18" Click="ResultClicked" Tag="{Binding}"><Grid ColumnDefinitions="46,*" ColumnSpacing="10">
-              <Border Width="42" Height="54" CornerRadius="6" Background="#211D35"><ctl:ArchiveOrgCoverImage Identifier="{Binding Identifier}" Stretch="UniformToFill"/><TextBlock Text="♫" FontSize="20" Foreground="#A68CFF" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+              <Border Width="42" Height="54" CornerRadius="6" Background="#211D35"><Grid><TextBlock Text="♫" FontSize="20" Foreground="#A68CFF" HorizontalAlignment="Center" VerticalAlignment="Center"/><ctl:ArchiveOrgCoverImage Identifier="{Binding Identifier}" Stretch="UniformToFill"/></Grid></Border>
               <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2"/><TextBlock Text="{Binding Creators[0]}" FontSize="11" Opacity="0.65"/></StackPanel>
             </Grid></Button>
           </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
