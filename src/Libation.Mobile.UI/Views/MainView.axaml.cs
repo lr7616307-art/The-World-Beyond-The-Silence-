@@ -176,7 +176,8 @@ public partial class MainView : UserControl
                     () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport)),
                 torrentServices?.Transport,
                 new LibriVoxDownloadTransport(new LibriVoxCatalogueService(),
-                    Path.Combine(dataDirectory, "librivox-staging"))
+                    Path.Combine(dataDirectory, "librivox-staging")),
+                CreateArchiveOrgDownloadTransport(dataDirectory)
             }.OfType<IDownloadTransport>().ToArray());
         // The platform player adapter is created after the first Home frame.
         InitializeComponent();
@@ -435,8 +436,9 @@ public partial class MainView : UserControl
         if (_localAudioPlayer?.CurrentFilePath is not { Length: > 0 } currentPath)
             return;
 
-        var currentBook = _viewModel.LocalAudioBooks.FirstOrDefault(book =>
-            string.Equals(book.AudioFilePath, currentPath, StringComparison.Ordinal));
+        var currentBook = _viewModel.FindArchiveOrgBookForPlayback(currentPath)
+            ?? _viewModel.LocalAudioBooks.FirstOrDefault(book =>
+                string.Equals(book.AudioFilePath, currentPath, StringComparison.Ordinal));
         if (currentBook is null)
             return;
 
@@ -449,7 +451,8 @@ public partial class MainView : UserControl
         if (_localAudioPlayer.IsPlaying)
             _playbackCheckpointTimer.Start();
         RestoreSleepTimerUi();
-        BeginChapterMetadataLoad(currentBook.Id);
+        if (string.IsNullOrWhiteSpace(currentBook.StreamingAudioUri))
+            BeginChapterMetadataLoad(currentBook.Id);
         UpdatePlaybackProgressUi();
     }
 
@@ -627,6 +630,12 @@ public partial class MainView : UserControl
             else ResumeAudioClicked(null, new Avalonia.Interactivity.RoutedEventArgs());
             return;
         }
+        if (string.IsNullOrWhiteSpace(book.AudioFilePath) &&
+            book.Source == AudiobookSource.ArchiveOrg && !string.IsNullOrWhiteSpace(book.StreamingAudioUri))
+        {
+            await PlayArchiveOrgAudiobookAsync(book);
+            return;
+        }
         if (string.IsNullOrWhiteSpace(book.AudioFilePath))
         {
             _viewModel.ReportAudioStatus("Import an audio file for this audiobook before playing it.");
@@ -673,7 +682,7 @@ public partial class MainView : UserControl
             _localAudioPlayer.Pause();
             // Keep UI polling active while paused so notification controls stay in sync.
             _playbackCheckpointTimer.Stop();
-            await _viewModel.SavePlaybackPositionAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds);
+            await _viewModel.SavePlaybackPositionForBookAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds);
             UpdatePlaybackProgressUi();
             _viewModel.ReportAudioStatus("Playback paused. Your position has been saved.");
         }
@@ -859,7 +868,7 @@ public partial class MainView : UserControl
         try
         {
             playerToStop.Pause();
-            await _viewModel.SavePlaybackPositionAsync(bookId, playerToStop.PositionMilliseconds);
+            await _viewModel.SavePlaybackPositionForBookAsync(bookId, playerToStop.PositionMilliseconds);
             UpdatePlaybackProgressUi();
             _viewModel.ReportAudioStatus("Sleep timer finished. Playback paused and position saved.");
         }
@@ -909,7 +918,7 @@ public partial class MainView : UserControl
             var duration = _localAudioPlayer.DurationMilliseconds;
             if (duration > 0) target = Math.Min(target, duration);
             _localAudioPlayer.Seek(target);
-            await _viewModel.SavePlaybackPositionAsync(_playingAudiobookId, target);
+            await _viewModel.SavePlaybackPositionForBookAsync(_playingAudiobookId, target);
             _viewModel.ReportAudioStatus(offsetMilliseconds < 0
                 ? "Moved back 10 seconds. Playback position saved."
                 : "Moved forward 10 seconds. Playback position saved.");
@@ -952,7 +961,7 @@ public partial class MainView : UserControl
                 // The Android foreground service owns playback independently of
                 // this view. Unloading the UI must checkpoint progress, not pause
                 // the audiobook; the service continues while the app is backgrounded.
-                await _viewModel.SavePlaybackPositionAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds);
+                await _viewModel.SavePlaybackPositionForBookAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds);
             }
         }
         catch (Exception) { /* Cleanup must continue even if saving progress fails. */ }
@@ -1765,7 +1774,7 @@ public partial class MainView : UserControl
             player.Seek(target);
             UpdateCurrentChapterUi(target, duration);
             UpdatePlaybackProgressUi();
-            await _viewModel.SavePlaybackPositionAsync(audiobookId, target);
+            await _viewModel.SavePlaybackPositionForBookAsync(audiobookId, target);
         }
         catch (Exception)
         {
@@ -1788,7 +1797,7 @@ public partial class MainView : UserControl
             var target = GetAudiobookSeekTarget(
                 seekSlider.Value, _localAudioPlayer.PositionMilliseconds, duration);
             _localAudioPlayer.Seek(target);
-            await _viewModel.SavePlaybackPositionAsync(_playingAudiobookId, target);
+            await _viewModel.SavePlaybackPositionForBookAsync(_playingAudiobookId, target);
             UpdatePlaybackProgressUi();
             _viewModel.ReportAudioStatus("Playback position updated.");
         }
@@ -1848,7 +1857,7 @@ public partial class MainView : UserControl
         try
         {
             _localAudioPlayer.Seek(target);
-            await _viewModel.SavePlaybackPositionAsync(_playingAudiobookId, target);
+            await _viewModel.SavePlaybackPositionForBookAsync(_playingAudiobookId, target);
             var targetIndex = AudiobookChapterService.FindCurrentChapterIndex(chapters, target);
             var chapterTitle = targetIndex >= 0 ? chapters[targetIndex].Title : "chapter";
             UpdatePlaybackProgressUi();
@@ -1877,7 +1886,7 @@ public partial class MainView : UserControl
     {
         if (_isSavingPlaybackPosition || _localAudioPlayer is null || _playingAudiobookId is null) return;
         _isSavingPlaybackPosition = true;
-        try { await _viewModel.SavePlaybackPositionAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds); }
+        try { await _viewModel.SavePlaybackPositionForBookAsync(_playingAudiobookId, _localAudioPlayer.PositionMilliseconds); }
         catch (Exception) { /* Checkpoint failure must not interrupt playback. */ }
         finally { _isSavingPlaybackPosition = false; }
     }
@@ -2488,8 +2497,14 @@ public partial class MainView : UserControl
 
     private async Task DownloadOrPlayAudibleBookAsync(Audiobook book)
     {
-        if (book.Source is AudiobookSource.Telegram or AudiobookSource.Torrent)
+        if (book.Source is AudiobookSource.Telegram or AudiobookSource.Torrent or AudiobookSource.ArchiveOrg)
         {
+            if (book.Source == AudiobookSource.ArchiveOrg && string.IsNullOrWhiteSpace(book.AudioFilePath) &&
+                !string.IsNullOrWhiteSpace(book.StreamingAudioUri))
+            {
+                await PlayArchiveOrgAudiobookAsync(book);
+                return;
+            }
             await DownloadOrPlayTelegramBookAsync(book);
             return;
         }
@@ -2550,7 +2565,12 @@ public partial class MainView : UserControl
             _viewModel.ReportAudioStatus("The download queue is not available in this build.");
             return;
         }
-        _viewModel.ReportAudioStatus(book.Source == AudiobookSource.Torrent ? "Downloading the torrent…" : "Downloading from Telegram…");
+        _viewModel.ReportAudioStatus(book.Source switch
+        {
+            AudiobookSource.Torrent => "Downloading the torrent…",
+            AudiobookSource.ArchiveOrg => "Downloading from Archive.org…",
+            _ => "Downloading from Telegram…"
+        });
         await _viewModel.EnqueueSourceDownloadAsync(book);
         await _viewModel.RefreshDownloadQueueAsync();
         await StartPendingDownloadsAsync(book.Id);
@@ -3773,7 +3793,7 @@ public partial class MainView : UserControl
         try
         {
             _localAudioPlayer.Seek(startPositionMilliseconds);
-            await _viewModel.SavePlaybackPositionAsync(_playingAudiobookId, startPositionMilliseconds);
+            await _viewModel.SavePlaybackPositionForBookAsync(_playingAudiobookId, startPositionMilliseconds);
             _viewModel.CloseChapters();
             UpdatePlaybackProgressUi();
             _viewModel.ReportAudioStatus("Jumped to selected chapter.");

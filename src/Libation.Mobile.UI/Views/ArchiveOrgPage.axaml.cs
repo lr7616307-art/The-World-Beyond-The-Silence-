@@ -18,6 +18,8 @@ public partial class ArchiveOrgPage : UserControl
     public event Action<ArchiveOrgItemMetadata>? AddToLibraryRequested { add => vm.AddToLibraryRequested += value; remove => vm.AddToLibraryRequested -= value; }
     public event Action<Uri>? OpenOriginalRequested { add => vm.OpenOriginalRequested += value; remove => vm.OpenOriginalRequested -= value; }
     public event Action<string>? ShareRequested { add => vm.ShareRequested += value; remove => vm.ShareRequested -= value; }
+    public event Action? CloseRequested;
+    private void CloseClicked(object? s, RoutedEventArgs e) => CloseRequested?.Invoke();
     private async void SearchClicked(object? s, RoutedEventArgs e) => await vm.SearchAsync();
     private async void SearchKeyDown(object? s, KeyEventArgs e) { if (e.Key == Key.Enter) { e.Handled = true; await vm.SearchAsync(); } }
     private async void ClearSearchClicked(object? s, RoutedEventArgs e) { vm.SearchText = ""; SearchBox.Focus(); await vm.SearchAsync(); }

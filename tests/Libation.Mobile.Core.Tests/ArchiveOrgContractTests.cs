@@ -21,6 +21,18 @@ public sealed class ArchiveOrgContractTests
     }
 
     [Fact]
+    public void AudiobookIdAndSourceMappingPreserveArchiveOrgIdentity()
+    {
+        var id = AudiobookIds.ForArchiveOrg("sample-audio");
+
+        Assert.Equal("archiveorg:sample-audio", id);
+        Assert.True(AudiobookIds.IsArchiveOrg(id));
+        Assert.Equal(AudiobookSource.ArchiveOrg, AudiobookIds.SourceOf(id));
+        Assert.True(ArchiveOrgIds.TryGetIdentifier(id, out var identifier));
+        Assert.Equal("sample-audio", identifier);
+    }
+
+    [Fact]
     public void MetadataSupportsMissingFieldsAndMultipleCreators()
     {
         var metadata = new ArchiveOrgItemMetadata(

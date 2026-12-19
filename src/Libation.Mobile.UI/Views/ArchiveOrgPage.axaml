@@ -9,7 +9,9 @@
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,*" Margin="16,12">
     <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding IsSearchVisible}" Margin="0,0,0,14">
-      <Border Width="42" Height="42" CornerRadius="13" Background="#171526"><TextBlock Text="◉" FontSize="23" Foreground="#A68CFF" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+      <Button Width="42" Height="42" Padding="0" Click="CloseClicked" ToolTip.Tip="Close Archive.org">
+        <TextBlock Text="←" FontSize="23" Foreground="#A68CFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Button>
       <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center" Spacing="2"><TextBlock Text="Archive.org" FontSize="21" FontWeight="Bold"/><TextBlock Text="Discover open audio collections" FontSize="11" Foreground="#9295A8"/></StackPanel>
       <Button Grid.Column="2" Content="↻" Click="RefreshClicked"/>
     </Grid>
@@ -59,13 +61,13 @@
         <TextBlock Text="{Binding ItemTitle}" FontSize="22" FontWeight="Bold" TextWrapping="Wrap"/><TextBlock Text="{Binding ItemAuthor}" Foreground="#A68CFF" TextWrapping="Wrap"/><TextBlock Text="{Binding ItemNarrator}" FontSize="12" Opacity="0.7" TextWrapping="Wrap"/>
         <TextBlock Text="{Binding ItemDescription}" TextWrapping="Wrap" LineHeight="20"/><TextBlock Text="{Binding ItemLanguage, StringFormat='Language: {0}'}" FontSize="12"/><TextBlock Text="{Binding ItemYear, StringFormat='Year: {0}'}" FontSize="12"/><TextBlock Text="{Binding ItemSubjects, StringFormat='Subjects: {0}'}" FontSize="12" TextWrapping="Wrap"/><TextBlock Text="{Binding ItemIdentifier, StringFormat='Identifier: {0}'}" FontSize="11" Opacity="0.65"/>
         <Border CornerRadius="10" Background="#11101A" Padding="12"><StackPanel Spacing="4"><TextBlock Text="{Binding AccessLabel}" Foreground="#B9A5FF" FontWeight="Bold"/><TextBlock Text="{Binding AccessExplanation}" FontSize="11" TextWrapping="Wrap"/><TextBlock Text="{Binding ItemRights, StringFormat='Rights: {0}'}" FontSize="11" TextWrapping="Wrap"/></StackPanel></Border>
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="8"><Button Content="Listen" Classes="primary" Click="ListenClicked"/><Button Grid.Column="1" Content="Download" Click="DownloadOptionsClicked"/></Grid>
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="8"><Button Content="Add to library" Click="AddClicked"/><Button Grid.Column="1" Content="Open Archive.org" Click="OpenOriginalClicked"/></Grid><Button Content="Share item link" Click="ShareClicked" HorizontalAlignment="Left"/>
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8"><Button Content="Listen" Classes="primary" Click="ListenClicked" IsEnabled="{Binding CanListen}"/><Button Grid.Column="1" Content="Download" Click="DownloadOptionsClicked" IsEnabled="{Binding CanDownload}"/></Grid>
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8"><Button Content="Add to library" Click="AddClicked" IsEnabled="{Binding CanAddToLibrary}"/><Button Grid.Column="1" Content="Open Archive.org" Click="OpenOriginalClicked"/></Grid><Button Content="Share item link" Click="ShareClicked" HorizontalAlignment="Left"/>
         <TextBlock Text="{Binding TrackCountLabel}" FontSize="15" FontWeight="Bold"/>
         <ItemsControl ItemsSource="{Binding Tracks}"><ItemsControl.ItemTemplate><DataTemplate>
           <Border Background="#0F0E18" BorderBrush="#262338" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,6"><Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
             <StackPanel Spacing="2"><TextBlock Text="{Binding Order, StringFormat='Track {0}'}" FontSize="10" Foreground="#A68CFF"/><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Text="{Binding Format}" FontSize="10" Opacity="0.6"/><TextBlock Text="{Binding SizeBytes, StringFormat='Size: {0} bytes'}" FontSize="10" Opacity="0.6"/></StackPanel>
-            <Button Grid.Column="1" Content="▶" Tag="{Binding}" Click="TrackPlayClicked"/><Button Grid.Column="2" Content="↓" Tag="{Binding}" Click="TrackDownloadClicked"/>
+            <Button Grid.Column="1" Content="▶" Tag="{Binding}" Click="TrackPlayClicked" IsEnabled="{Binding CanListen}"/><Button Grid.Column="2" Content="↓" Tag="{Binding}" Click="TrackDownloadClicked" IsEnabled="{Binding CanDownload}"/>
           </Grid></Border>
         </DataTemplate></ItemsControl.ItemTemplate></ItemsControl><TextBlock Text="{Binding StatusMessage}" Foreground="#D7B8FF" TextWrapping="Wrap"/>
       </StackPanel></ScrollViewer>
@@ -73,7 +75,7 @@
         <Button Content="← Back to details" HorizontalAlignment="Left" Click="BackToDetailsClicked"/><TextBlock Text="Download selection" FontSize="22" FontWeight="Bold"/><TextBlock Text="{Binding ItemTitle}" FontSize="15" TextWrapping="Wrap"/><TextBlock Text="Only files approved by Archive.org access checks can be queued." FontSize="12" Opacity="0.7" TextWrapping="Wrap"/>
         <ComboBox x:Name="DownloadScopeBox" SelectedIndex="0" SelectionChanged="DownloadScopeChanged"><ComboBoxItem Content="Complete audiobook"/><ComboBoxItem Content="Individual track"/></ComboBox>
         <TextBlock Text="Select track" FontWeight="SemiBold"/><ItemsControl ItemsSource="{Binding Tracks}"><ItemsControl.ItemTemplate><DataTemplate><Button HorizontalContentAlignment="Stretch" Tag="{Binding}" Click="SelectTrackClicked" Background="#11101A"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="{Binding Title}" TextWrapping="Wrap"/><TextBlock Grid.Column="1" Text="{Binding Format}" Foreground="#A68CFF"/></Grid></Button></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-        <TextBlock Text="{Binding DownloadEstimate, StringFormat='Estimated size: {0}'}" FontSize="12"/><TextBlock Text="{Binding DownloadRestriction}" FontSize="11" Opacity="0.7" TextWrapping="Wrap"/><ProgressBar Height="4" IsIndeterminate="True" IsVisible="{Binding IsEvaluatingAccess}"/><Button Content="Start download" Classes="primary" Click="StartDownloadClicked"/><TextBlock Text="{Binding StatusMessage}" Foreground="#D7B8FF" TextWrapping="Wrap"/>
+        <TextBlock Text="{Binding DownloadEstimate, StringFormat='Estimated size: {0}'}" FontSize="12"/><TextBlock Text="{Binding DownloadRestriction}" FontSize="11" Opacity="0.7" TextWrapping="Wrap"/><ProgressBar Height="4" IsIndeterminate="True" IsVisible="{Binding IsEvaluatingAccess}"/><Button Content="Start download" Classes="primary" Click="StartDownloadClicked" IsEnabled="{Binding CanDownload}"/><TextBlock Text="{Binding StatusMessage}" Foreground="#D7B8FF" TextWrapping="Wrap"/>
       </StackPanel></ScrollViewer>
       <ProgressBar Height="4" VerticalAlignment="Top" IsIndeterminate="True" IsVisible="{Binding IsLoading}"/>
     </Grid>

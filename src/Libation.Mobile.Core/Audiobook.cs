@@ -56,14 +56,16 @@ public sealed record Audiobook(
     public bool HasNoCoverArt => string.IsNullOrWhiteSpace(CoverImagePath);
 
     [JsonIgnore]
-    public string SourceStateLabel => Source == AudiobookSource.Torrent ? "Added" : string.Empty;
+    public string SourceStateLabel => Source is AudiobookSource.Torrent or AudiobookSource.ArchiveOrg ? "Added" : string.Empty;
 
     [JsonIgnore]
     public bool HasSourceStateLabel => !string.IsNullOrWhiteSpace(SourceStateLabel);
 
     [JsonIgnore]
-    public string DownloadActionIcon => Source is AudiobookSource.Telegram or AudiobookSource.Torrent
+    public string DownloadActionIcon => Source is AudiobookSource.Telegram or AudiobookSource.Torrent or AudiobookSource.LibriVox
         ? (string.IsNullOrWhiteSpace(AudioFilePath) ? "⇩" : "▶")
+        : Source == AudiobookSource.ArchiveOrg
+            ? (!string.IsNullOrWhiteSpace(AudioFilePath) || !string.IsNullOrWhiteSpace(StreamingAudioUri) ? "▶" : "⇩")
         : !IsProviderCatalogueEntry
         ? "＋"
         : !string.IsNullOrWhiteSpace(AudioFilePath) ? "▶"
@@ -98,6 +100,14 @@ public sealed record Audiobook(
 
     /// <summary>Absolute path to an imported, app-managed local audio file, if present.</summary>
     public string? AudioFilePath { get; init; }
+
+    /// <summary>Last permitted Archive.org HTTPS stream used for this item; local audio remains in AudioFilePath.</summary>
+    public string? StreamingAudioUri { get; init; }
+    public string? StreamingTrackTitle { get; init; }
+
+    /// <summary>Last permitted Archive.org HTTPS stream used for this item; local audio remains in AudioFilePath.</summary>
+    public string? StreamingAudioUri { get; init; }
+    public string? StreamingTrackTitle { get; init; }
 
     /// <summary>
     /// Ordered audio files when the book is made of several. Empty for ordinary single-file books,

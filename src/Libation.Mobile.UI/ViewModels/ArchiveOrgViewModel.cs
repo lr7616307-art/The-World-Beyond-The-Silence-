@@ -71,8 +71,8 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
     public string ItemIdentifier => selected?.Identifier ?? "";
     public string AccessLabel => ItemAccess?.Status switch { ArchiveOrgAccessStatus.Public => "Public access", ArchiveOrgAccessStatus.Authenticated => "Authentication required", ArchiveOrgAccessStatus.Restricted => "Restricted access", ArchiveOrgAccessStatus.Unavailable => "Unavailable", _ => "Access unknown" };
     public string AccessExplanation => ItemAccess?.Reason ?? "Access is checked before playback and download.";
-    public bool CanListen => ItemAccess?.IsAllowed == true && Tracks.Count > 0;
-    public bool CanDownload => CanListen;
+    public bool CanListen => ItemAccess?.AllowsStreaming == true && Tracks.Count > 0;
+    public bool CanDownload => ItemAccess?.AllowsDownload == true && Tracks.Count > 0;
     public bool CanAddToLibrary => selected is not null && ItemAccess?.IsAllowed == true;
     public string TrackCountLabel => $"{Tracks.Count} audio tracks";
     public string DownloadEstimate => SelectedTrack?.SizeBytes is long n ? SizeLabel(n) : "Size not reported";
@@ -160,7 +160,7 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
 
     public async Task PlayTrackAsync(ArchiveOrgAudioTrack? track = null)
     {
-        if (SelectedItem is null || ItemAccess?.IsAllowed != true) return;
+        if (SelectedItem is null || ItemAccess?.AllowsStreaming != true) return;
         track ??= SelectedTrack; if (track is null) return;
         IsEvaluatingAccess = true;
         try
@@ -168,7 +168,7 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
             var file = FileFor(track);
             var decision = await access.EvaluateFileAccessAsync(SelectedItem, file);
             SelectedTrackAccess = decision;
-            if (!decision.IsAllowed) { StatusMessage = decision.Reason ?? "Track access is restricted."; return; }
+            if (!decision.AllowsStreaming) { StatusMessage = decision.Reason ?? "Track streaming is not authorized."; return; }
             var uri = await streaming.ResolveStreamUriAsync(SelectedItem, track);
             PlayTrackRequested?.Invoke(SelectedItem, track, uri);
         }
@@ -178,7 +178,7 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
 
     public async Task DownloadSelectedAsync()
     {
-        if (SelectedItem is null || ItemAccess?.IsAllowed != true) return;
+        if (SelectedItem is null || ItemAccess?.AllowsDownload != true) return;
         IsEvaluatingAccess = true;
         try
         {
@@ -187,7 +187,7 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
                 if (SelectedTrack is null) return;
                 var decision = await access.EvaluateFileAccessAsync(SelectedItem, FileFor(SelectedTrack));
                 SelectedTrackAccess = decision;
-                if (!decision.IsAllowed) { StatusMessage = decision.Reason ?? "Track access is restricted."; return; }
+                if (!decision.AllowsDownload) { StatusMessage = decision.Reason ?? "Track download is not authorized."; return; }
                 DownloadTrackRequested?.Invoke(SelectedItem, SelectedTrack);
             }
             else
@@ -195,7 +195,7 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
                 foreach (var track in Tracks)
                 {
                     var decision = await access.EvaluateFileAccessAsync(SelectedItem, FileFor(track));
-                    if (!decision.IsAllowed) { StatusMessage = decision.Reason ?? "At least one track is restricted; the complete audiobook cannot be downloaded."; return; }
+                    if (!decision.AllowsDownload) { StatusMessage = decision.Reason ?? "At least one track is restricted; the complete audiobook cannot be downloaded."; return; }
                 }
                 if (Tracks.Count > 0) DownloadItemRequested?.Invoke(SelectedItem);
             }

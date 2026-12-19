@@ -590,6 +590,8 @@
                     Click="FreeLibraryTelegramClicked"/>
             <Button Content="Search free audiobook online" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                     Padding="16,16" Click="FreeLibraryOnlineClicked"/>
+            <Button Content="Discover audio on Archive.org" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                    Padding="16,16" Click="FreeLibraryArchiveOrgClicked"/>
           </StackPanel>
 
           <!-- Audible: search the whole catalogue and add a title -->
@@ -1540,6 +1542,11 @@
               Stroke="#E4E6F0" StrokeThickness="2.4" StrokeLineCap="Round"/>
       </Button>
     </Grid>
+      <Border x:Name="ArchiveOrgPageOverlay" Background="#05050A"
+              IsVisible="{Binding IsArchiveOrgPage}">
+        <ContentControl x:Name="ArchiveOrgPageHost"/>
+      </Border>
+    
 
     <Grid x:Name="FullPlayerRoot" Grid.Row="0" Background="#05050A" ZIndex="15"
           IsVisible="{Binding IsFullPlayerVisible}"

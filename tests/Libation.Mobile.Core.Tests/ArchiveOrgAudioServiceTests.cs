@@ -57,6 +57,41 @@ public sealed class ArchiveOrgAudioServiceTests
     }
 
     [Fact]
+    public async Task Transport_RejectsStreamOnlyItemsBeforeDownload()
+    {
+        var root = Temp();
+        try
+        {
+            var catalogue = new Catalogue(new ArchiveOrgItemMetadata(
+                "stream-only", Collections: ["stream_only"], Files: [new ArchiveOrgFile("track.mp3")]));
+            var handler = new FixtureHandler([]);
+            var transport = new ArchiveOrgDownloadTransport(
+                catalogue, new ArchiveOrgAccessService(), new ArchiveOrgFileResolver(),
+                new AudioFileDownloader(new HttpClient(handler)), root);
+            var now = DateTimeOffset.UtcNow;
+            var item = new DownloadQueueItem("archiveorg:stream-only", DownloadStatus.Queued, now, now);
+
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                transport.FetchAsync(item, new InlineProgress(_ => { })));
+            Assert.Equal(0, handler.RequestCount);
+        }
+        finally { TryDelete(root); }
+    }
+
+    [Fact]
+    public async Task Streaming_UsesServeEndpointForStreamOnlyItems()
+    {
+        var metadata = new ArchiveOrgItemMetadata(
+            "stream-only", Collections: ["stream_only"], Files: [new ArchiveOrgFile("track.mp3")]);
+        var streaming = new ArchiveOrgStreamingService(new Catalogue(metadata), new ArchiveOrgAccessService());
+
+        var uri = await streaming.ResolveStreamUriAsync(metadata, new ArchiveOrgAudioTrack("track.mp3"));
+
+        Assert.Equal("https", uri.Scheme);
+        Assert.Equal("https://archive.org/serve/stream-only/track.mp3", uri.AbsoluteUri);
+    }
+
+    [Fact]
     public async Task Streaming_ResolvesCanonicalHttpsUrlOnlyAfterAccessApproval()
     {
         var metadata = new ArchiveOrgItemMetadata("fixture-book", Files: [new ArchiveOrgFile("folder/track.mp3")],

@@ -350,7 +350,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         {
             trackPaths = null;
         }
-        if (!Libation.Mobile.Core.AudioPath.Exists(path))
+        if (!Libation.Mobile.Core.AudioPath.Exists(path) && !IsRemoteHttpsAudio(path))
             throw new FileNotFoundException("Audiobook audio file was not found.", path);
 
         if (!preserveNotification)
@@ -417,8 +417,15 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     }
 
 
+    private static bool IsRemoteHttpsAudio(string? value)
+        => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+           uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+
     private static global::Android.Net.Uri ToUri(string path)
     {
+        if (Uri.TryCreate(path, UriKind.Absolute, out var remoteUri) &&
+            remoteUri.Scheme == Uri.UriSchemeHttps)
+            return global::Android.Net.Uri.Parse(remoteUri.AbsoluteUri)!;
         if (!Libation.Mobile.Core.AudioPath.IsReference(path))
             return global::Android.Net.Uri.FromFile(new Java.IO.File(path))!;
         var uri = global::Android.Net.Uri.Parse(path)!;
@@ -750,7 +757,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     {
         var snapshot = PlaybackRecoveryStore.Load(this);
         if (snapshot is null) return;
-        if (!Libation.Mobile.Core.AudioPath.Exists(snapshot.FilePath) ||
+        if ((!Libation.Mobile.Core.AudioPath.Exists(snapshot.FilePath) && !IsRemoteHttpsAudio(snapshot.FilePath)) ||
             snapshot.TrackPaths?.Any(p => !Libation.Mobile.Core.AudioPath.Exists(p)) == true)
         {
             PlaybackRecoveryStore.Clear(this);

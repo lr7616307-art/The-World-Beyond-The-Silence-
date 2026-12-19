@@ -3,7 +3,7 @@ using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
 
-public enum LibraryPage { None, FreeLibraryPicker, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest, PodcastEpisodes }
+public enum LibraryPage { None, FreeLibraryPicker, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest, ArchiveOrg, PodcastEpisodes }
 
 /// <summary>The three-dot pages of the Library tab, and uploading a book to Telegram.</summary>
 public sealed partial class MainViewModel
@@ -21,6 +21,7 @@ public sealed partial class MainViewModel
     public bool IsAudiobookBayDetailsPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayDetails;
     public bool IsAudiobookBaySearchPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBaySearch;
     public bool IsAudiobookBayLatestPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayLatest;
+    public bool IsArchiveOrgPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.ArchiveOrg;
     // IsPodcastEpisodesPage lives in MainViewModel.Podcasts.cs
     public bool IsTelegramUploadPage => _selectedTabIndex == 0 && OverlayFree && _isTelegramUploadVisible;
 
@@ -35,6 +36,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsAudiobookBayDetailsPage));
         OnPropertyChanged(nameof(IsAudiobookBaySearchPage));
         OnPropertyChanged(nameof(IsAudiobookBayLatestPage));
+        OnPropertyChanged(nameof(IsArchiveOrgPage));
         OnPropertyChanged(nameof(IsTelegramUploadPage));
         OnPropertyChanged(nameof(IsPodcastEpisodesPage));
     }
@@ -63,6 +65,12 @@ public sealed partial class MainViewModel
         _libraryPage = LibraryPage.TorrentAdd;
         RaiseNavigationState();
         _ = LoadLatestLibriVoxAsync();
+    }
+
+    public void OpenFreeLibraryArchiveOrg()
+    {
+        _libraryPage = LibraryPage.ArchiveOrg;
+        RaiseNavigationState();
     }
 
     private LibraryPage _audiobookBayBrowseReturnPage = LibraryPage.TorrentAdd;
@@ -109,6 +117,7 @@ public sealed partial class MainViewModel
             LibraryPage.TelegramChannel => LibraryPage.TelegramManage,
             LibraryPage.AudiobookBayDetails => _audiobookBayReturnPage,
             LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest => _audiobookBayBrowseReturnPage,
+            LibraryPage.ArchiveOrg => LibraryPage.FreeLibraryPicker,
             _ => LibraryPage.None
         };
         RaiseNavigationState();

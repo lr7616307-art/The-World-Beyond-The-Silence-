@@ -13,14 +13,14 @@ public sealed partial class MainViewModel
     public bool HasNoFreeLibraryBooks => FreeLibraryBooks.Count == 0;
 
     public string FreeLibraryEmptyMessage => string.IsNullOrWhiteSpace(_freeLibrarySearchText)
-        ? "Your Free Library is empty. Import from Telegram or find free audiobooks online."
+        ? "Your Free Library is empty. Import from Telegram or discover free audiobooks online."
         : "No free-library audiobooks match your search.";
 
     private void RefreshFreeLibraryBooks(IReadOnlyList<Audiobook> source)
     {
         var query = _freeLibrarySearchText.Trim();
         var wanted = source
-            .Where(book => book.Source is AudiobookSource.Telegram or AudiobookSource.Torrent or AudiobookSource.LibriVox)
+            .Where(book => book.Source is AudiobookSource.Telegram or AudiobookSource.Torrent or AudiobookSource.LibriVox or AudiobookSource.ArchiveOrg)
             .Where(book => query.Length == 0
                 || book.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || book.Author.Contains(query, StringComparison.OrdinalIgnoreCase))

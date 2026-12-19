@@ -88,7 +88,15 @@ public sealed record ArchiveOrgAccessDecision(
     bool IsAllowed,
     string? Reason = null,
     bool RequiresAuthentication = false,
-    Uri? AccessUri = null);
+    Uri? AccessUri = null)
+{
+    /// <summary>Explicit operation-specific grants. Null preserves compatibility with simple custom providers.</summary>
+    public bool? CanDownload { get; init; }
+    public bool? CanStream { get; init; }
+
+    public bool AllowsDownload => IsAllowed && (CanDownload ?? true);
+    public bool AllowsStreaming => IsAllowed && (CanStream ?? true);
+}
 
 /// <summary>Stable Archive.org identifiers used by VØRATH. Does not modify AudiobookSource.</summary>
 public static class ArchiveOrgIds

@@ -138,17 +138,23 @@ public sealed class ArchiveOrgDownloadTransport : IDownloadTransport
 
     internal async Task EnsureItemAllowedAsync(ArchiveOrgItemMetadata metadata, CancellationToken cancellationToken)
     {
-        if (metadata.AccessStatus is ArchiveOrgAccessStatus.Unknown or ArchiveOrgAccessStatus.Restricted or ArchiveOrgAccessStatus.Unavailable)
-            throw new UnauthorizedAccessException("Archive.org item access is unknown, restricted or unavailable.");
         var decision = await _access.EvaluateItemAccessAsync(metadata, cancellationToken).ConfigureAwait(false);
         EnsureAllowed(decision, $"Archive.org item '{metadata.Identifier}'");
     }
 
-    internal static void EnsureAllowed(ArchiveOrgAccessDecision decision, string subject)
+    internal enum ArchiveOrgAccessMode { Download, Stream }
+
+    internal static void EnsureAllowed(
+        ArchiveOrgAccessDecision decision,
+        string subject,
+        ArchiveOrgAccessMode mode = ArchiveOrgAccessMode.Download)
     {
+        var operationAllowed = mode == ArchiveOrgAccessMode.Download
+            ? decision.AllowsDownload
+            : decision.AllowsStreaming;
         if (decision.Status is ArchiveOrgAccessStatus.Unknown or ArchiveOrgAccessStatus.Restricted or ArchiveOrgAccessStatus.Unavailable ||
-            !decision.IsAllowed)
-            throw new UnauthorizedAccessException($"{subject} is not authorized for download or streaming. {decision.Reason}".Trim());
+            !operationAllowed)
+            throw new UnauthorizedAccessException($"{subject} is not authorized for {mode.ToString().ToLowerInvariant()}. {decision.Reason}".Trim());
         if (decision.AccessUri is { } uri && (!uri.IsAbsoluteUri || uri.Scheme != Uri.UriSchemeHttps))
             throw new InvalidDataException("Archive.org supplied a non-HTTPS access URL.");
     }
@@ -163,6 +169,14 @@ public sealed class ArchiveOrgDownloadTransport : IDownloadTransport
         var escapedName = string.Join("/", fileName.Replace('\\', '/').Split('/')
             .Select(Uri.EscapeDataString));
         return new Uri($"https://archive.org/download/{Uri.EscapeDataString(identifier)}/{escapedName}", UriKind.Absolute);
+    }
+
+    internal static Uri ResolveCanonicalServeUri(string identifier, string fileName)
+    {
+        ValidateRelativeFileName(fileName);
+        var escapedName = string.Join("/", fileName.Replace('\\', '/').Split('/')
+            .Select(Uri.EscapeDataString));
+        return new Uri($"https://archive.org/serve/{Uri.EscapeDataString(identifier)}/{escapedName}", UriKind.Absolute);
     }
 
     internal static void ValidateRelativeFileName(string name)
@@ -423,13 +437,21 @@ public sealed class ArchiveOrgStreamingService : IArchiveOrgStreamingService
         if (!string.Equals(fresh.Identifier, metadata.Identifier, StringComparison.Ordinal))
             throw new InvalidDataException("Archive.org returned metadata for a different item.");
         var itemDecision = await _access.EvaluateItemAccessAsync(fresh, cancellationToken).ConfigureAwait(false);
-        ArchiveOrgDownloadTransport.EnsureAllowed(itemDecision, $"Archive.org item '{fresh.Identifier}'");
+        ArchiveOrgDownloadTransport.EnsureAllowed(
+            itemDecision, $"Archive.org item '{fresh.Identifier}'",
+            ArchiveOrgDownloadTransport.ArchiveOrgAccessMode.Stream);
         var file = ArchiveOrgDownloadTransport.FindFile(fresh, track.FileName);
         if (file.IsPrivate == true || file.IsEncrypted == true)
             throw new UnauthorizedAccessException("Private or encrypted Archive.org tracks cannot be streamed.");
         var fileDecision = await _access.EvaluateFileAccessAsync(fresh, file, cancellationToken).ConfigureAwait(false);
-        ArchiveOrgDownloadTransport.EnsureAllowed(fileDecision, $"Archive.org file '{file.Name}'");
+        ArchiveOrgDownloadTransport.EnsureAllowed(
+            fileDecision, $"Archive.org file '{file.Name}'",
+            ArchiveOrgDownloadTransport.ArchiveOrgAccessMode.Stream);
         cancellationToken.ThrowIfCancellationRequested();
-        return ArchiveOrgDownloadTransport.ResolveCanonicalFileUri(fresh.Identifier, file.Name);
+        var streamOnly = fresh.Collections?.Any(collection =>
+            collection.Equals("stream_only", StringComparison.OrdinalIgnoreCase)) == true;
+        return streamOnly
+            ? ArchiveOrgDownloadTransport.ResolveCanonicalServeUri(fresh.Identifier, file.Name)
+            : ArchiveOrgDownloadTransport.ResolveCanonicalFileUri(fresh.Identifier, file.Name);
     }
 }

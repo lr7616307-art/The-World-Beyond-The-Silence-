@@ -6,7 +6,7 @@ using Libation.Mobile.UI.Views;
 namespace Libation.Mobile.Android;
 
 /// <summary>UI adapter for the playback service, including crash-safe session recovery.</summary>
-public sealed class AndroidLocalAudioPlayer : ILocalAudioPlayer, ILocalAudioPlayerStateNotifier, ILocalAudioPlayerCompletionNotifier, ISleepTimerAudioPlayer, IChapterPositionAudioPlayer
+public sealed class AndroidLocalAudioPlayer : ILocalAudioPlayer, IStreamingAudioPlayer, ILocalAudioPlayerStateNotifier, ILocalAudioPlayerCompletionNotifier, ISleepTimerAudioPlayer, IChapterPositionAudioPlayer
 {
     private static Context AppContext => global::Android.App.Application.Context;
 
@@ -95,6 +95,19 @@ public sealed class AndroidLocalAudioPlayer : ILocalAudioPlayer, ILocalAudioPlay
             throw new FileNotFoundException("Imported audiobook audio was not found.", filePath);
         var intent = CreateIntent(AndroidLocalAudioPlaybackService.ActionPlay);
         intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraFilePath, filePath);
+        if (!string.IsNullOrWhiteSpace(title)) intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraTitle, title);
+        intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraPosition, Math.Max(0, startPositionMilliseconds));
+        StartService(intent, foreground: true);
+    }
+
+    public void PlayStream(Uri streamUri, long startPositionMilliseconds = 0, string? title = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(streamUri);
+        if (!streamUri.IsAbsoluteUri || streamUri.Scheme != Uri.UriSchemeHttps)
+            throw new ArgumentException("Only absolute HTTPS audio streams are supported.", nameof(streamUri));
+        var intent = CreateIntent(AndroidLocalAudioPlaybackService.ActionPlay);
+        intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraFilePath, streamUri.AbsoluteUri);
         if (!string.IsNullOrWhiteSpace(title)) intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraTitle, title);
         intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraPosition, Math.Max(0, startPositionMilliseconds));
         StartService(intent, foreground: true);
