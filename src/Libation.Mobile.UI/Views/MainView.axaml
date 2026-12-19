@@ -309,6 +309,44 @@
               </ItemsControl>
             </StackPanel>
 
+
+            <StackPanel Spacing="10" IsVisible="{Binding IsNotSelectionMode}">
+              <TextBlock Text="Playlists" FontSize="21" FontWeight="Bold"/>
+              <TextBlock Text="Create and organize your audiobook collections." FontSize="12" Opacity="0.65"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Grid.Column="0" Watermark="Playlist name" Text="{Binding PlaylistNameDraft, Mode=TwoWay}"/>
+                <Button Grid.Column="1" Content="＋ Create" Click="CreatePlaylistClicked"/>
+              </Grid>
+              <TextBlock Text="No playlists yet." FontSize="12" Opacity="0.65" IsVisible="{Binding HasNoPlaylists}"/>
+              <ItemsControl ItemsSource="{Binding Playlists}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Button Tag="{Binding Id}" HorizontalContentAlignment="Stretch" Click="SelectPlaylistClicked" Padding="10,8" Margin="0,0,0,4">
+                      <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"/>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <StackPanel Spacing="7" IsVisible="{Binding HasSelectedPlaylist}">
+                <TextBlock Text="{Binding SelectedPlaylist.Name}" FontSize="16" FontWeight="Bold"/>
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                  <Button Content="▶ Play all" Click="PlaySelectedPlaylistClicked"/>
+                  <Button Grid.Column="1" Content="Rename" Click="RenamePlaylistClicked"/>
+                  <Button Grid.Column="2" Content="Delete" Click="DeletePlaylistClicked"/>
+                </Grid>
+                <TextBlock Text="No available audiobooks in this playlist." FontSize="12" Opacity="0.65" IsVisible="{Binding HasNoSelectedPlaylistBooks}"/>
+                <ItemsControl ItemsSource="{Binding SelectedPlaylistBooks}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                        <TextBlock Text="{Binding Title}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <Button Grid.Column="1" Tag="{Binding Id}" Content="×" Click="RemovePlaylistBookClicked" Padding="7,2"/>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </StackPanel>
             <StackPanel Spacing="10" IsVisible="{Binding IsNotSelectionMode}">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Text="Listening history" FontSize="21" FontWeight="Bold"/>
@@ -510,6 +548,8 @@
                 </StackPanel>
                 <Button Content="＋  Add to Up Next" HorizontalAlignment="Stretch" FontSize="15" Padding="13,11"
                         IsVisible="{Binding DetailCanPlay}" Click="AddDetailBookToUpNextClicked"/>
+                <Button Content="＋  Add to selected playlist" HorizontalAlignment="Stretch" FontSize="14" Padding="12,9"
+                        IsVisible="{Binding DetailCanPlay}" Click="AddDetailBookToPlaylistClicked"/>
                 <Button Content="Download" HorizontalAlignment="Stretch" FontSize="17" Padding="14,12"
                         IsVisible="{Binding DetailCanDownload}"
                         Click="DownloadAudibleBookFromDetailClicked"/>

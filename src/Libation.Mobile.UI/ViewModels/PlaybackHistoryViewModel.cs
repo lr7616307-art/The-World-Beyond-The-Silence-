@@ -88,4 +88,61 @@ public sealed partial class MainViewModel
         await Task.Run(PlaybackHistoryStore.Clear, cancellationToken);
         RefreshPlaybackHistory();
     }
+
+    public ObservableCollection<AudiobookPlaylist> Playlists { get; } = [];
+    public ObservableCollection<Audiobook> SelectedPlaylistBooks { get; } = [];
+    private string? _selectedPlaylistId;
+    public string? SelectedPlaylistId { get => _selectedPlaylistId; set { if (_selectedPlaylistId == value) return; _selectedPlaylistId = value; OnPropertyChanged(nameof(SelectedPlaylistId)); RefreshSelectedPlaylist(); } }
+    private string _playlistNameDraft = "";
+    public string PlaylistNameDraft { get => _playlistNameDraft; set { if (_playlistNameDraft == value) return; _playlistNameDraft = value; OnPropertyChanged(nameof(PlaylistNameDraft)); } }
+    public AudiobookPlaylist? SelectedPlaylist => Playlists.FirstOrDefault(p => p.Id == SelectedPlaylistId);
+    public bool HasPlaylists => Playlists.Count > 0;
+    public bool HasNoPlaylists => !HasPlaylists;
+    public bool HasSelectedPlaylist => SelectedPlaylist is not null;
+    public bool HasNoSelectedPlaylistBooks => SelectedPlaylistBooks.Count == 0;
+    public void RefreshPlaylists()
+    {
+        var selected = SelectedPlaylistId;
+        Playlists.Clear();
+        foreach (var playlist in AudiobookPlaylistStore.GetAll()) Playlists.Add(playlist);
+        _selectedPlaylistId = selected is not null && Playlists.Any(p => p.Id == selected) ? selected : Playlists.FirstOrDefault()?.Id;
+        OnPropertyChanged(nameof(SelectedPlaylistId)); OnPropertyChanged(nameof(HasPlaylists)); OnPropertyChanged(nameof(HasNoPlaylists));
+        RefreshSelectedPlaylist();
+    }
+    public void RefreshSelectedPlaylist()
+    {
+        var playlist = Playlists.FirstOrDefault(p => p.Id == SelectedPlaylistId);
+        SelectedPlaylistBooks.Clear();
+        if (playlist is not null)
+            foreach (var id in playlist.AudiobookIds)
+                if (_allBooks.FirstOrDefault(b => b.Id == id) is { } book) SelectedPlaylistBooks.Add(book);
+        OnPropertyChanged(nameof(SelectedPlaylist)); OnPropertyChanged(nameof(HasSelectedPlaylist));
+        OnPropertyChanged(nameof(HasNoSelectedPlaylistBooks));
+    }
+    public bool CreatePlaylistFromDraft()
+    {
+        try { var p = AudiobookPlaylistStore.Create(PlaylistNameDraft); PlaylistNameDraft = ""; RefreshPlaylists(); SelectedPlaylistId = p.Id; return true; }
+        catch (ArgumentException) { return false; } catch (InvalidOperationException) { return false; }
+    }
+    public bool RenameSelectedPlaylist()
+    {
+        if (SelectedPlaylistId is null || !AudiobookPlaylistStore.Rename(SelectedPlaylistId, PlaylistNameDraft)) return false;
+        PlaylistNameDraft = ""; RefreshPlaylists(); return true;
+    }
+    public bool DeleteSelectedPlaylist()
+    {
+        if (SelectedPlaylistId is null || !AudiobookPlaylistStore.Delete(SelectedPlaylistId)) return false;
+        _selectedPlaylistId = null; RefreshPlaylists(); return true;
+    }
+    public bool AddBookToSelectedPlaylist(string audiobookId)
+    {
+        if (SelectedPlaylistId is null || !_allBooks.Any(b => b.Id == audiobookId)) return false;
+        var changed = AudiobookPlaylistStore.AddBook(SelectedPlaylistId, audiobookId); RefreshPlaylists(); return changed;
+    }
+    public bool RemoveBookFromSelectedPlaylist(string audiobookId)
+    {
+        if (SelectedPlaylistId is null) return false;
+        var changed = AudiobookPlaylistStore.RemoveBook(SelectedPlaylistId, audiobookId); RefreshPlaylists(); return changed;
+    }
+
 }

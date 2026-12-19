@@ -116,6 +116,7 @@ public partial class MainView : UserControl
         var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         PlaybackHistoryStore.UseDirectory(dataDirectory);
         ListeningQueueStore.UseDirectory(dataDirectory);
+        AudiobookPlaylistStore.UseDirectory(dataDirectory);
         var repository = new JsonLibraryRepository(Path.Combine(dataDirectory, "library.json"));
         var queue = MeasureStartupStep("download queue factory", () => PlatformDownloadQueueFactory?.Invoke())
             ?? new JsonDownloadQueue(Path.Combine(dataDirectory, "download-queue.json"));
@@ -433,6 +434,7 @@ public partial class MainView : UserControl
         await _viewModel.InitializeForFastStartupAsync();
         _viewModel.RefreshPlaybackHistory();
         _viewModel.RefreshUpNext();
+        _viewModel.RefreshPlaylists();
         DiagnosticLog.Write($"startup milestone: local Home data ready after {startupClock.ElapsedMilliseconds}ms");
 
         RestoreCurrentPlaybackFromLocalState();
@@ -625,6 +627,47 @@ public partial class MainView : UserControl
         _viewModel.RemoveFromUpNext(audiobookId);
         _viewModel.IsUpNextPanelVisible = false;
         await PlayAudiobookAsync(book);
+    }
+
+
+    private void CreatePlaylistClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var ok = _viewModel.CreatePlaylistFromDraft();
+        _viewModel.ReportAudioStatus(ok ? "Playlist created." : "Enter a unique playlist name (1–80 characters).");
+    }
+    private void RenamePlaylistClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var ok = _viewModel.RenameSelectedPlaylist();
+        _viewModel.ReportAudioStatus(ok ? "Playlist renamed." : "Could not rename playlist. Check the name.");
+    }
+    private void DeletePlaylistClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var ok = _viewModel.DeleteSelectedPlaylist();
+        _viewModel.ReportAudioStatus(ok ? "Playlist deleted." : "Select a playlist first.");
+    }
+    private void SelectPlaylistClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string id }) _viewModel.SelectedPlaylistId = id;
+    }
+    private void AddDetailBookToPlaylistClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.DetailBook is not { } book) return;
+        var ok = _viewModel.AddBookToSelectedPlaylist(book.Id);
+        _viewModel.ReportAudioStatus(ok ? "Added to playlist: " + book.Title : "Select a playlist or this audiobook is already in it.");
+    }
+    private void RemovePlaylistBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string id }) _viewModel.RemoveBookFromSelectedPlaylist(id);
+    }
+    private async void PlaySelectedPlaylistClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var books = _viewModel.SelectedPlaylistBooks.ToArray();
+        if (books.Length == 0) { _viewModel.ReportAudioStatus("This playlist has no available audiobooks."); return; }
+        ListeningQueueStore.Clear();
+        foreach (var book in books) _viewModel.AddToUpNext(book.Id);
+        var first = _viewModel.TakeNextFromUpNext();
+        if (first is not null) await PlayAudiobookAsync(first);
+        _viewModel.ReportAudioStatus("Playing playlist: " + (_viewModel.SelectedPlaylist?.Name ?? "Playlist"));
     }
 
     private void AddDetailBookToUpNextClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
