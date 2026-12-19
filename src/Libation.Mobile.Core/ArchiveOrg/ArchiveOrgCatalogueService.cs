@@ -44,7 +44,7 @@ public sealed class ArchiveOrgCatalogueService : IArchiveOrgCatalogueService
         var rows = Math.Clamp(query.Rows <= 0 || query.Rows == 50 ? 30 : query.Rows, 1, MaximumPageSize);
         var fields = NormalizeFields(query.Fields);
         var searchExpression = BuildSearchExpression(query.Query);
-        var sort = string.IsNullOrWhiteSpace(query.Sort) ? "score desc" : query.Sort.Trim();
+        var sort = string.IsNullOrWhiteSpace(query.Sort) ? null : query.Sort.Trim();
         var cacheKey = $"{searchExpression}|{page}|{rows}|{sort}|{string.Join(',', fields)}";
         if (TryGetCache(_searchCache, cacheKey, out var cached))
             return cached;
@@ -57,8 +57,14 @@ public sealed class ArchiveOrgCatalogueService : IArchiveOrgCatalogueService
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
         var root = document.RootElement;
-        if (!TryGetProperty(root, "response", out var responseElement))
-            throw new JsonException("Archive.org search response did not contain a response object.");
+        if (!TryGetProperty(root, "response", out var responseElement) || responseElement.ValueKind != JsonValueKind.Object)
+        {
+            var apiError = GetString(root, "error") ?? GetString(root, "message");
+            var detail = string.IsNullOrWhiteSpace(apiError)
+                ? "The response did not contain the expected response object."
+                : apiError;
+            throw new JsonException("Archive.org rejected the search request: " + detail);
+        }
 
         var total = TryGetInt64(responseElement, "numFound") ?? 0;
         var docs = TryGetProperty(responseElement, "docs", out var docsElement) && docsElement.ValueKind == JsonValueKind.Array
@@ -152,7 +158,7 @@ public sealed class ArchiveOrgCatalogueService : IArchiveOrgCatalogueService
             : $"mediatype:audio AND ({trimmed})";
     }
 
-    private static Uri BuildSearchUri(string query, int page, int rows, string sort, IReadOnlyList<string> fields)
+    private static Uri BuildSearchUri(string query, int page, int rows, string? sort, IReadOnlyList<string> fields)
     {
         var parameters = new List<string>
         {
@@ -160,9 +166,11 @@ public sealed class ArchiveOrgCatalogueService : IArchiveOrgCatalogueService
             "fl%5B%5D=identifier",
             "page=" + page.ToString(CultureInfo.InvariantCulture),
             "rows=" + rows.ToString(CultureInfo.InvariantCulture),
-            "output=json",
-            "sort%5B%5D=" + Uri.EscapeDataString(sort)
+            "output=json"
         };
+        // Relevance is Archive.org default ordering; score is not a stable indexed sort field.
+        if (!string.IsNullOrWhiteSpace(sort))
+            parameters.Add("sort%5B%5D=" + Uri.EscapeDataString(sort));
         foreach (var field in fields.Where(f => !string.Equals(f, "identifier", StringComparison.OrdinalIgnoreCase)))
             parameters.Add("fl%5B%5D=" + Uri.EscapeDataString(field));
         return new Uri(AdvancedSearchUri + "?" + string.Join("&", parameters));
