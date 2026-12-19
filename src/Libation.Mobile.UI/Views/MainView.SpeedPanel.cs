@@ -139,4 +139,11 @@ public partial class MainView
         try { _localAudioPlayer.SetPlaybackSpeed(speed); }
         catch (Exception) { }
     }
+
+    // ---- Settings page handlers for silence trimming and fades ----
+    private void ToggleSilenceTrimmingClicked(object? sender, RoutedEventArgs e) => _viewModel.ToggleSilenceTrimming();
+    private void CycleSilenceSensitivityClicked(object? sender, RoutedEventArgs e) => _viewModel.CycleSilenceSensitivity();
+    private void ToggleFadePauseResumeClicked(object? sender, RoutedEventArgs e) => _viewModel.ToggleFadePauseResume();
+    private void ToggleFadeAtEndClicked(object? sender, RoutedEventArgs e) => _viewModel.ToggleFadeAtEnd();
+    private void CycleFadeLengthClicked(object? sender, RoutedEventArgs e) => _viewModel.CycleFadeLength();
 }

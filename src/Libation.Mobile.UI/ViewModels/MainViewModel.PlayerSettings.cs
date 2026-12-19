@@ -9,6 +9,11 @@ public sealed partial class MainViewModel
     public string DefaultSpeedLabel => $"{PlayerSettingsStore.Current.DefaultSpeed:0.##}×";
     public string AutoRewindLabel => PlayerSettingsStore.Current.AutoRewindSeconds == 0 ? "Off" : $"{PlayerSettingsStore.Current.AutoRewindSeconds} seconds";
     public string KeepScreenOnLabel => PlayerSettingsStore.Current.KeepScreenOn ? "On" : "Off";
+    public string SilenceTrimmingLabel => PlayerSettingsStore.Current.SilenceTrimming ? "On" : "Off";
+    public string SilenceSensitivityLabel => PlayerSettings.SilenceSensitivityName(PlayerSettingsStore.Current.SilenceSensitivity);
+    public string FadePauseResumeLabel => PlayerSettingsStore.Current.FadePauseResume ? "On" : "Off";
+    public string FadeAtEndLabel => PlayerSettingsStore.Current.FadeAtEnd ? "On" : "Off";
+    public string FadeLengthLabel => $"{PlayerSettingsStore.Current.FadeMilliseconds / 1000.0:0.#} seconds";
 
     private void RaisePlayerSettings()
     {
@@ -17,6 +22,11 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(DefaultSpeedLabel));
         OnPropertyChanged(nameof(AutoRewindLabel));
         OnPropertyChanged(nameof(KeepScreenOnLabel));
+        OnPropertyChanged(nameof(SilenceTrimmingLabel));
+        OnPropertyChanged(nameof(SilenceSensitivityLabel));
+        OnPropertyChanged(nameof(FadePauseResumeLabel));
+        OnPropertyChanged(nameof(FadeAtEndLabel));
+        OnPropertyChanged(nameof(FadeLengthLabel));
     }
 
     private void UpdatePlayerSettings(Func<PlayerSettings, PlayerSettings> change)
@@ -30,4 +40,9 @@ public sealed partial class MainViewModel
     public void CycleDefaultSpeed() => UpdatePlayerSettings(s => s with { DefaultSpeed = PlayerSettings.Next(PlayerSettings.SpeedChoices, s.DefaultSpeed) });
     public void CycleAutoRewind() => UpdatePlayerSettings(s => s with { AutoRewindSeconds = PlayerSettings.Next(PlayerSettings.AutoRewindChoices, s.AutoRewindSeconds) });
     public void ToggleKeepScreenOn() => UpdatePlayerSettings(s => s with { KeepScreenOn = !s.KeepScreenOn });
+    public void ToggleSilenceTrimming() => UpdatePlayerSettings(s => s with { SilenceTrimming = !s.SilenceTrimming });
+    public void CycleSilenceSensitivity() => UpdatePlayerSettings(s => s with { SilenceSensitivity = PlayerSettings.Next(PlayerSettings.SilenceSensitivityChoices, s.SilenceSensitivity) });
+    public void ToggleFadePauseResume() => UpdatePlayerSettings(s => s with { FadePauseResume = !s.FadePauseResume });
+    public void ToggleFadeAtEnd() => UpdatePlayerSettings(s => s with { FadeAtEnd = !s.FadeAtEnd });
+    public void CycleFadeLength() => UpdatePlayerSettings(s => s with { FadeMilliseconds = PlayerSettings.Next(PlayerSettings.FadeChoices, s.FadeMilliseconds) });
 }

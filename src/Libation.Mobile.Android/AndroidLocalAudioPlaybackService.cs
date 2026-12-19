@@ -186,6 +186,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                 _checkpointHandler?.PostDelayed(_notificationRunnable, 500);
         });
         _checkpointHandler.PostDelayed(_notificationRunnable, 500);
+        Libation.Mobile.Core.PlayerSettingsStore.Changed += OnPlayerSettingsChanged;
         RestoreSleepTimer();
         _sleepTimerRunnable = new Java.Lang.Runnable(CheckSleepTimer);
         _checkpointHandler.PostDelayed(_sleepTimerRunnable, 1_000);
@@ -217,10 +218,12 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                     StartWidevineDashPlayback(intent);
                     break;
                 case ActionPause:
-                    if (_player?.IsPlaying == true) _player.Pause();
-                    MarkPlaybackPaused();
-                    SavePlaybackSnapshot();
-                    UpdateNotification();
+                    PauseWithOptionalFade(() =>
+                    {
+                        MarkPlaybackPaused();
+                        SavePlaybackSnapshot();
+                        UpdateNotification();
+                    });
                     break;
                 case ActionResume:
                     _notificationDismissed = false;
@@ -235,7 +238,12 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                         {
                             PromoteToForeground(BuildNotification());
                             AutoRewindBeforeResume();
-                            _player.Play();
+                            PlayWithOptionalFadeIn();
+                        }
+                        else
+                        {
+                            // Resume pressed while a pause fade is still running: bring the volume back up.
+                            ResumeFromPauseFade();
                         }
                     }
                     SavePlaybackSnapshot();
@@ -384,7 +392,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         else
             ((NotificationManager?)GetSystemService(NotificationService))?.Notify(NotificationId, initialNotification);
 
-        _player = new ExoPlayerBuilder(this).Build();
+        _player = CreatePlayer();
         _player.AddListener(this);
         var position = Math.Max(0L, intent.GetLongExtra(ExtraPosition, 0));
         // A book that was left at its very end starts again from the beginning instead of finishing instantly.
@@ -543,7 +551,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         var mediaSource = new DashMediaSource.Factory(cacheDataSourceFactory)
             .CreateMediaSource(mediaItem);
 
-        _player = new ExoPlayerBuilder(this).Build();
+        _player = CreatePlayer();
         _player.AddListener(this);
         _player.SetMediaSource(mediaSource);
         var position = Math.Max(0L, intent.GetLongExtra(ExtraPosition, 0));
@@ -816,22 +824,206 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     {
         try
         {
+            var settings = Libation.Mobile.Core.PlayerSettingsStore.Current;
+            // With a pause fade enabled, start pausing early so the audio is silent exactly at the chapter end.
+            var chapterLeadMilliseconds = settings.FadePauseResume
+                ? (long)(settings.FadeMilliseconds * Math.Max(1f, _playbackSpeed)) : 0L;
             var deadlineReached = _sleepDeadlineUtcTicks is { } deadline && DateTime.UtcNow.Ticks >= deadline;
-            var chapterReached = _sleepChapterPositionMilliseconds is { } chapter && _player?.IsPlaying == true && ReadPosition() >= chapter;
+            var chapterReached = _sleepChapterPositionMilliseconds is { } chapter && _player?.IsPlaying == true
+                && ReadPosition() + chapterLeadMilliseconds >= chapter;
             if (deadlineReached || chapterReached)
             {
-                if (_player?.IsPlaying == true) _player.Pause();
-                SavePlaybackSnapshot();
+                // Clear first: the pause may complete after a fade, and the timer must never fire twice.
                 ClearSleepTimer();
-                UpdateNotification();
+                PauseWithOptionalFade(() =>
+                {
+                    SavePlaybackSnapshot();
+                    UpdateNotification();
+                });
             }
+            UpdateEndOfBookFade(settings);
         }
         catch (Exception) { /* Timer checks must never interrupt playback. */ }
         finally
         {
-            if (_sleepTimerRunnable is not null) _checkpointHandler?.PostDelayed(_sleepTimerRunnable, 1_000);
+            // A chapter timer is checked more often so fast playback cannot overshoot the chapter end.
+            var delay = _sleepChapterPositionMilliseconds.HasValue ? 250 : 1_000;
+            if (_sleepTimerRunnable is not null) _checkpointHandler?.PostDelayed(_sleepTimerRunnable, delay);
         }
     }
+
+    // ---- Volume fades -------------------------------------------------------------------
+    // Fades change only ExoPlayer's own output volume (IExoPlayer.Volume). The device's
+    // system/stream volume is never touched, so nothing needs restoring if the app dies.
+
+    private Java.Lang.Runnable? _fadeRunnable;
+    private long _fadeStartedAt;
+    private int _fadeDurationMilliseconds = 1;
+    private float _fadeFrom;
+    private float _fadeTo;
+    private Action? _fadeCompleted;
+    private bool _isFadingToPause;
+
+    private void CancelFade()
+    {
+        if (_fadeRunnable is not null) _checkpointHandler?.RemoveCallbacks(_fadeRunnable);
+        _fadeRunnable = null;
+        _fadeCompleted = null;
+        _isFadingToPause = false;
+    }
+
+    private void StartFade(float to, int durationMilliseconds, Action? completed, bool toPause = false)
+    {
+        CancelFade();
+        if (_player is null || _checkpointHandler is null)
+        {
+            completed?.Invoke();
+            return;
+        }
+        _fadeFrom = _player.Volume;
+        _fadeTo = to;
+        _fadeStartedAt = SystemClock.ElapsedRealtime();
+        _fadeDurationMilliseconds = Math.Max(1, durationMilliseconds);
+        _fadeCompleted = completed;
+        _isFadingToPause = toPause;
+        _fadeRunnable = new Java.Lang.Runnable(FadeStep);
+        _checkpointHandler.Post(_fadeRunnable);
+    }
+
+    private void FadeStep()
+    {
+        var player = _player;
+        if (player is null)
+        {
+            _fadeRunnable = null;
+            _fadeCompleted = null;
+            _isFadingToPause = false;
+            return;
+        }
+        var progress = Math.Clamp((SystemClock.ElapsedRealtime() - _fadeStartedAt) / (float)_fadeDurationMilliseconds, 0f, 1f);
+        player.Volume = _fadeFrom + (_fadeTo - _fadeFrom) * progress;
+        if (progress >= 1f)
+        {
+            var completed = _fadeCompleted;
+            _fadeRunnable = null;
+            _fadeCompleted = null;
+            _isFadingToPause = false;
+            completed?.Invoke();
+            return;
+        }
+        if (_fadeRunnable is not null) _checkpointHandler?.PostDelayed(_fadeRunnable, 30);
+    }
+
+    /// <summary>Pauses, fading out first when the user enabled pause/resume fading. Runs <paramref name="afterPause"/> once paused.</summary>
+    private void PauseWithOptionalFade(Action afterPause)
+    {
+        var player = _player;
+        if (player is null || !player.IsPlaying)
+        {
+            afterPause();
+            return;
+        }
+        if (_isFadingToPause) return; // already on its way to paused
+        var settings = Libation.Mobile.Core.PlayerSettingsStore.Current;
+        if (!settings.FadePauseResume)
+        {
+            CancelFade();
+            player.Volume = 1f;
+            player.Pause();
+            afterPause();
+            return;
+        }
+        StartFade(0f, settings.FadeMilliseconds, () =>
+        {
+            if (_player is { } p)
+            {
+                p.Pause();
+                p.Volume = 1f; // silent while paused; the next play fades in from zero again
+            }
+            afterPause();
+        }, toPause: true);
+    }
+
+    /// <summary>Starts playback, fading in from silence when pause/resume fading is on.</summary>
+    private void PlayWithOptionalFadeIn()
+    {
+        var player = _player;
+        if (player is null) return;
+        var settings = Libation.Mobile.Core.PlayerSettingsStore.Current;
+        CancelFade();
+        if (settings.FadePauseResume)
+        {
+            player.Volume = 0f;
+            player.Play();
+            StartFade(1f, settings.FadeMilliseconds, null);
+        }
+        else
+        {
+            player.Volume = 1f;
+            player.Play();
+        }
+    }
+
+    /// <summary>If the user presses play while a pause fade-out is running, cancel the pause and fade back up.</summary>
+    private void ResumeFromPauseFade()
+    {
+        if (!_isFadingToPause || _player is null) return;
+        var settings = Libation.Mobile.Core.PlayerSettingsStore.Current;
+        StartFade(1f, settings.FadeMilliseconds, null);
+    }
+
+    /// <summary>Fades out over the last seconds of the whole book (not each chapter), and restores volume after a seek away.</summary>
+    private void UpdateEndOfBookFade(Libation.Mobile.Core.PlayerSettings settings)
+    {
+        var player = _player;
+        if (player is null || _isFadingToPause || !player.IsPlaying) return;
+        var duration = ReadDuration();
+        var remainingMedia = duration - ReadPosition();
+        var speed = Math.Max(0.25f, _playbackSpeed);
+        var remainingReal = (long)(remainingMedia / speed);
+        var inEndWindow = settings.FadeAtEnd && duration > 0 && remainingMedia > 0
+            && remainingReal <= settings.FadeMilliseconds + 1_000;
+        if (inEndWindow)
+        {
+            if (_fadeRunnable is null && player.Volume > 0f)
+                StartFade(0f, (int)Math.Max(1, remainingReal), null);
+        }
+        else if (_fadeRunnable is null && player.Volume < 1f)
+        {
+            player.Volume = 1f; // sought back out of the end window, or the setting was turned off
+        }
+    }
+
+    private IExoPlayer CreatePlayer()
+    {
+        var settings = Libation.Mobile.Core.PlayerSettingsStore.Current;
+        IExoPlayer player;
+        try
+        {
+            var factory = new SpeechRenderersFactory(this,
+                Libation.Mobile.Core.SilenceTrimmingProfile.For(settings.SilenceSensitivity));
+            player = new ExoPlayerBuilder(this).SetRenderersFactory(factory).Build()!;
+        }
+        catch (Exception ex)
+        {
+            // Never block playback over an audio-processing option: fall back to the stock player.
+            Libation.Mobile.Core.DiagnosticLog.Write("custom audio sink unavailable, using stock player: " + ex.GetType().Name);
+            player = new ExoPlayerBuilder(this).Build()!;
+        }
+        player.SkipSilenceEnabled = settings.SilenceTrimming;
+        return player;
+    }
+
+    private void OnPlayerSettingsChanged()
+    {
+        // Settings are saved by the UI on any thread of this process; apply on the main looper.
+        _checkpointHandler?.Post(() =>
+        {
+            if (_player is { } player)
+                player.SkipSilenceEnabled = Libation.Mobile.Core.PlayerSettingsStore.Current.SilenceTrimming;
+        });
+    }
+
     private void SavePlaybackSnapshot()
     {
         if (_player is null) return;
@@ -1175,7 +1367,11 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         {
             PromoteToForeground(BuildNotification());
             AutoRewindBeforeResume();
-            _player.Play();
+            PlayWithOptionalFadeIn();
+        }
+        else
+        {
+            ResumeFromPauseFade();
         }
         SavePlaybackSnapshot();
         UpdateNotification();
@@ -1184,12 +1380,13 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     private void HandleMediaSessionPause()
     {
-        if (_player?.IsPlaying == true)
-            _player.Pause();
-        MarkPlaybackPaused();
-        SavePlaybackSnapshot();
-        UpdateNotification();
-        PublishPlaybackState();
+        PauseWithOptionalFade(() =>
+        {
+            MarkPlaybackPaused();
+            SavePlaybackSnapshot();
+            UpdateNotification();
+            PublishPlaybackState();
+        });
     }
 
     private void HandleMediaSessionSeek(long chapterPositionMilliseconds)
@@ -1460,6 +1657,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     public override void OnDestroy()
     {
+        Libation.Mobile.Core.PlayerSettingsStore.Changed -= OnPlayerSettingsChanged;
+        CancelFade();
         SavePlaybackSnapshot();
         if (_checkpointRunnable is not null)
             _checkpointHandler?.RemoveCallbacks(_checkpointRunnable);

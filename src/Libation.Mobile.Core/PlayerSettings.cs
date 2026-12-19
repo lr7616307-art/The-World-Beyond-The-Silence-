@@ -8,18 +8,34 @@ public sealed record PlayerSettings(
     int SkipForwardSeconds = 10,
     float DefaultSpeed = 1f,
     int AutoRewindSeconds = 0,
-    bool KeepScreenOn = false)
+    bool KeepScreenOn = false,
+    bool SilenceTrimming = false,
+    int SilenceSensitivity = 0,
+    bool FadePauseResume = false,
+    bool FadeAtEnd = false,
+    int FadeMilliseconds = 1000)
 {
     public static readonly int[] SkipChoices = [10, 15, 30, 60];
     public static readonly float[] SpeedChoices = [0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f];
     public static readonly int[] AutoRewindChoices = [0, 3, 5, 10, 15];
+    public static readonly int[] SilenceSensitivityChoices = [0, 1, 2];
+    public static readonly int[] FadeChoices = [500, 1000, 2000, 3000, 5000];
+
+    public static string SilenceSensitivityName(int sensitivity) => sensitivity switch
+    {
+        1 => "Medium",
+        2 => "High",
+        _ => "Low"
+    };
 
     public PlayerSettings Normalize() => this with
     {
         SkipBackSeconds = SkipChoices.Contains(SkipBackSeconds) ? SkipBackSeconds : 10,
         SkipForwardSeconds = SkipChoices.Contains(SkipForwardSeconds) ? SkipForwardSeconds : 10,
         DefaultSpeed = SpeedChoices.Any(s => Math.Abs(s - DefaultSpeed) < 0.01f) ? DefaultSpeed : 1f,
-        AutoRewindSeconds = AutoRewindChoices.Contains(AutoRewindSeconds) ? AutoRewindSeconds : 0
+        AutoRewindSeconds = AutoRewindChoices.Contains(AutoRewindSeconds) ? AutoRewindSeconds : 0,
+        SilenceSensitivity = SilenceSensitivityChoices.Contains(SilenceSensitivity) ? SilenceSensitivity : 0,
+        FadeMilliseconds = FadeChoices.Contains(FadeMilliseconds) ? FadeMilliseconds : 1000
     };
 
     public static T Next<T>(IReadOnlyList<T> choices, T current) where T : IEquatable<T>
@@ -81,4 +97,25 @@ public static class PlayerSettingsStore
         }
         Changed?.Invoke();
     }
+}
+
+/// <summary>
+/// How silence trimming decides what to skip. Every level only removes silence that lasts
+/// well beyond a normal pause between sentences, and keeps a short natural gap.
+/// </summary>
+public readonly record struct SilenceTrimmingProfile(
+    long MinimumSilenceMicroseconds,
+    float RetentionRatio,
+    long MaxSilenceToKeepMicroseconds,
+    int MinVolumeToKeepPercentage,
+    short ThresholdLevel)
+{
+    /// <summary>Low (default) is the most conservative; High detects shorter, quieter gaps.</summary>
+    public static SilenceTrimmingProfile For(int sensitivity) => sensitivity switch
+    {
+        // Threshold is a raw 16-bit sample level; 1024 is roughly -30 dBFS, so these are all quieter than that.
+        2 => new(500_000, 0.15f, 300_000, 0, 700),
+        1 => new(1_000_000, 0.2f, 500_000, 0, 450),
+        _ => new(2_000_000, 0.25f, 600_000, 0, 300)
+    };
 }

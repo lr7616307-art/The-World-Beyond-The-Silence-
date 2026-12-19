@@ -1217,6 +1217,51 @@
                   <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="ToggleKeepScreenOnClicked"/>
                 </Grid>
                 <TextBlock Text="Stops the screen turning off while the app is open." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+                <Border Height="1" Background="#161424" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Skip silence" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding SilenceTrimmingLabel}" FontSize="12" Foreground="#A68CFF"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="ToggleSilenceTrimmingClicked"/>
+                </Grid>
+                <TextBlock Text="Skips long silent gaps only. Normal pauses between sentences are kept." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+                <Border Height="1" Background="#161424" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Silence sensitivity" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding SilenceSensitivityLabel}" FontSize="12" Foreground="#A68CFF"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="CycleSilenceSensitivityClicked"/>
+                </Grid>
+                <TextBlock Text="Low skips only very long silences and protects quiet speech. A new level applies the next time you start a book." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+                <Border Height="1" Background="#161424" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Fade on pause and play" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding FadePauseResumeLabel}" FontSize="12" Foreground="#A68CFF"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="ToggleFadePauseResumeClicked"/>
+                </Grid>
+                <TextBlock Text="Fades the audiobook volume out when you pause and back in when you play. Your phone volume is never changed." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+                <Border Height="1" Background="#161424" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Fade out at the end of a book" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding FadeAtEndLabel}" FontSize="12" Foreground="#A68CFF"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="ToggleFadeAtEndClicked"/>
+                </Grid>
+                <TextBlock Text="Eases the volume down over the last seconds of the book instead of stopping abruptly." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+                <Border Height="1" Background="#161424" Margin="0,2"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Fade length" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding FadeLengthLabel}" FontSize="12" Foreground="#A68CFF"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="CycleFadeLengthClicked"/>
+                </Grid>
+                <TextBlock Text="Used by both fades." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
               </StackPanel>
             </Border>
             <Border CornerRadius="16" Padding="16" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
@@ -1680,10 +1725,11 @@
                 Tapped="SleepSheetBodyTapped">
           <StackPanel Spacing="10">
             <TextBlock Text="Stop playing after" FontSize="18" FontWeight="Bold"/>
-            <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto">
+            <Grid ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto">
               <Button Grid.Row="0" Grid.Column="0" Content="5 min" Tag="5" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
               <Button Grid.Row="0" Grid.Column="1" Content="10 min" Tag="10" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
               <Button Grid.Row="0" Grid.Column="2" Content="15 min" Tag="15" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+              <Button Grid.Row="0" Grid.Column="3" Content="20 min" Tag="20" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
               <Button Grid.Row="1" Grid.Column="0" Content="30 min" Tag="30" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
               <Button Grid.Row="1" Grid.Column="1" Content="45 min" Tag="45" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
               <Button Grid.Row="1" Grid.Column="2" Content="60 min" Tag="60" Click="SleepOptionClicked" Margin="3" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
