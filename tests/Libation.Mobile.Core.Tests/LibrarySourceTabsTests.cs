@@ -18,27 +18,29 @@ public sealed class LibrarySourceTabsTests
     }
 
     [Fact]
-    public async Task EmptyTelegramTab_ShowsConnectMessage_AndAudibleIsDefault()
+    public async Task EmptyFreeLibrary_ShowsCombinedImportMessage_AndAudibleIsDefault()
     {
         var (vm, dir) = await CreateAsync();
         try
         {
             Assert.True(vm.IsAudibleSourceSelected);
             vm.SelectLibrarySource(1);
-            Assert.True(vm.IsTelegramSourceSelected);
-            Assert.True(vm.HasNoTelegramBooks);
-            Assert.Contains("Connect Telegram", vm.TelegramLibraryEmptyMessage);
+            Assert.True(vm.IsFreeLibrarySourceSelected);
+            Assert.True(vm.HasNoFreeLibraryBooks);
+            Assert.Contains("Telegram", vm.FreeLibraryEmptyMessage);
             Assert.False(vm.CanSyncActiveSource);
         }
         finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
     }
 
     [Fact]
-    public async Task TelegramTab_ListsOnlyTelegramBooks_WithItsOwnSearch()
+    public async Task FreeLibrary_CombinesTelegramTorrentAndLibriVox_WithOneSearch()
     {
         var (vm, dir) = await CreateAsync(
             new Audiobook("telegram:1:2", "Dune Part One", "Herbert", "", "", "Telegram"),
             new Audiobook("telegram:1:3", "Emma", "Austen", "", "", "Telegram"),
+            new Audiobook("torrent:abc", "Dune Torrent", "Herbert", "", "", "Torrent"),
+            new Audiobook("librivox:123", "Dune LibriVox", "Herbert", "", "", "LibriVox"),
             new Audiobook("provider:B1", "Dune Audible", "Herbert", "", "", "Audible"));
         try
         {
@@ -47,13 +49,33 @@ public sealed class LibrarySourceTabsTests
             Assert.Single(vm.AudibleBooks);
 
             vm.SelectLibrarySource(1);
+            Assert.True(vm.IsFreeLibrarySourceSelected);
+            Assert.Equal(4, vm.FreeLibraryBooks.Count);
             vm.ActiveLibrarySearchText = "dune";
-            Assert.Single(vm.TelegramBooks);
-            Assert.Single(vm.AudibleBooks);          // Audible list untouched by the Telegram search
+            Assert.Equal(3, vm.FreeLibraryBooks.Count);
+            Assert.Single(vm.AudibleBooks); // Audible results are not changed by Free Library search.
             Assert.Equal(string.Empty, vm.AudibleSearchText);
 
             vm.SelectLibrarySource(0);
-            Assert.Equal(string.Empty, vm.ActiveLibrarySearchText); // each tab keeps its own text
+            Assert.Equal(string.Empty, vm.ActiveLibrarySearchText);
+        }
+        finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+    }
+
+    [Fact]
+    public async Task AddButton_KeepsAudibleSearchAndShowsPickerForFreeLibrary()
+    {
+        var (vm, dir) = await CreateAsync();
+        try
+        {
+            vm.SelectTab(1);
+            vm.SelectLibrarySource(0);
+            vm.OpenLibraryMenu();
+            Assert.True(vm.IsAudibleSearchPage);
+
+            vm.SelectLibrarySource(1);
+            vm.OpenLibraryMenu();
+            Assert.True(vm.IsFreeLibraryPickerPage);
         }
         finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
     }

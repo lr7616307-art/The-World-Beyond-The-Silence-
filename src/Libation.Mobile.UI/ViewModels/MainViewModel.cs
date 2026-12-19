@@ -377,8 +377,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private string _telegramSearchText = string.Empty;
     public ObservableCollection<Audiobook> TelegramBooks { get; } = [];
     public bool IsAudibleSourceSelected => _librarySourceIndex == 0;
-    public bool IsTelegramSourceSelected => _librarySourceIndex == 1;
-    public bool IsAudiobookBaySourceSelected => _librarySourceIndex == 2;
+    public bool IsFreeLibrarySourceSelected => _librarySourceIndex == 1;
+    public bool IsTelegramSourceSelected => IsFreeLibrarySourceSelected;
+    public bool IsAudiobookBaySourceSelected => IsFreeLibrarySourceSelected;
     // Compatibility alias: existing torrent lists, queues and transfer engine keep working.
     public bool IsTorrentSourceSelected => IsAudiobookBaySourceSelected;
 
@@ -1207,6 +1208,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasNoTorrentBooks));
         OnPropertyChanged(nameof(TorrentLibraryEmptyMessage));
         OnPropertyChanged(nameof(CanSyncActiveSource));
+        RefreshFreeLibraryBooks(source);
     }
     // ---- Telegram account ----
     private readonly ITelegramAccountService? _telegramAccount;
@@ -1550,20 +1552,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// <summary>Search text of whichever source tab is showing; each tab keeps its own text.</summary>
     public string ActiveLibrarySearchText
     {
-        get => IsAudiobookBaySourceSelected ? _audiobookBaySearchText : IsTelegramSourceSelected ? _telegramSearchText : AudibleSearchText;
+        get => IsFreeLibrarySourceSelected ? _freeLibrarySearchText : AudibleSearchText;
         set
         {
-            if (IsAudiobookBaySourceSelected)
+            if (IsFreeLibrarySourceSelected)
             {
-                if (_audiobookBaySearchText == value) return;
-                _audiobookBaySearchText = value;
-                OnPropertyChanged(nameof(CanSearchAudiobookBay));
-            }
-            else if (IsTelegramSourceSelected)
-            {
-                if (_telegramSearchText == value) return;
-                _telegramSearchText = value;
-                RefreshTelegramBooks(_allBooks);
+                if (_freeLibrarySearchText == value) return;
+                _freeLibrarySearchText = value ?? string.Empty;
+                RefreshFreeLibraryBooks(_allBooks);
             }
             else AudibleSearchText = value;
             OnPropertyChanged();
@@ -1572,12 +1568,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     public void SelectLibrarySource(int index)
     {
-        index = Math.Clamp(index, 0, 2);
+        index = Math.Clamp(index, 0, 1);
         if (_librarySourceIndex == index) return;
         _librarySourceIndex = index;
         _fabScrolledAway = false; // Audible, Telegram and Audiobook Bay each start with the button showing
         RaiseFabState();
         OnPropertyChanged(nameof(IsAudibleSourceSelected));
+        OnPropertyChanged(nameof(IsFreeLibrarySourceSelected));
         OnPropertyChanged(nameof(IsTelegramSourceSelected));
         OnPropertyChanged(nameof(IsAudiobookBaySourceSelected));
         OnPropertyChanged(nameof(IsTorrentSourceSelected));
@@ -1622,6 +1619,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         });
         OnPropertyChanged(nameof(HasNoTelegramBooks));
         OnPropertyChanged(nameof(TelegramLibraryEmptyMessage));
+        RefreshFreeLibraryBooks(source);
     }
 
     public bool IsHomeNavigationSelected => _selectedTabIndex == 0;
@@ -3993,7 +3991,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 !string.IsNullOrWhiteSpace(finishedBook.AudioFilePath))
                 continue;
             // Telegram and torrent downloads are scanned and registered once saved, so a finished one never stays here.
-            if (item.Status == DownloadStatus.Completed && (AudiobookIds.IsTelegram(item.AudiobookId) || AudiobookIds.IsTorrent(item.AudiobookId)))
+            if (item.Status == DownloadStatus.Completed && (AudiobookIds.IsTelegram(item.AudiobookId) || AudiobookIds.IsTorrent(item.AudiobookId) || AudiobookIds.IsLibriVox(item.AudiobookId)))
                 continue;
             if (string.IsNullOrWhiteSpace(item.DisplayTitle) &&
                 booksById.TryGetValue(item.AudiobookId, out var book))
@@ -4057,7 +4055,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (searchChanged || _audibleShown < AudiblePageSize) _audibleShown = AudiblePageSize;
         FillAudibleBooks();
         var downloaded = source
-            .Where(book => (AudiobookIds.IsAudible(book.Id) || AudiobookIds.IsTelegram(book.Id) || AudiobookIds.IsTorrent(book.Id))
+            .Where(book => (AudiobookIds.IsAudible(book.Id) || AudiobookIds.IsTelegram(book.Id) || AudiobookIds.IsTorrent(book.Id) || AudiobookIds.IsLibriVox(book.Id))
                 && !string.IsNullOrWhiteSpace(book.AudioFilePath)
                 // A book that is still being saved belongs to the queue card only, never to both lists.
                 && !_activeQueueIds.Contains(book.Id))

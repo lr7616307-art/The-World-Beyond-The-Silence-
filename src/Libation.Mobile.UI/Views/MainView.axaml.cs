@@ -174,7 +174,9 @@ public partial class MainView : UserControl
                 MeasureStartupStep("Telegram transport factory", () => PlatformTelegramTransportFactory?.Invoke(
                     telegramStore, Path.Combine(dataDirectory, "telegram-staging"),
                     () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport)),
-                torrentServices?.Transport
+                torrentServices?.Transport,
+                new LibriVoxDownloadTransport(new LibriVoxCatalogueService(),
+                    Path.Combine(dataDirectory, "librivox-staging"))
             }.OfType<IDownloadTransport>().ToArray());
         // The platform player adapter is created after the first Home frame.
         InitializeComponent();
@@ -2017,16 +2019,6 @@ public partial class MainView : UserControl
 
     private void ToggleLibrarySearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_viewModel.IsAudiobookBaySourceSelected)
-        {
-            _viewModel.OpenAudiobookBaySearchPage(returnToLibraryRoot: true);
-            if (_viewModel.IsAudiobookBaySearchPage
-                && this.FindControl<TextBox>("AudiobookBaySearchBox") is { } audiobookBaySearch)
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => audiobookBaySearch.Focus());
-            ResetVisibleScrollToTop();
-            return;
-        }
-
         _viewModel.ToggleLibrarySearch();
         if (_viewModel.IsLibrarySearchOpen && this.FindControl<TextBox>("LibrarySearchBox") is { } box)
             Avalonia.Threading.Dispatcher.UIThread.Post(() => box.Focus());
@@ -2174,6 +2166,20 @@ public partial class MainView : UserControl
 
     // ---- Library ⋮ pages ----
     private void OpenLibraryMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenLibraryMenu();
+    private void FreeLibraryTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryTelegram();
+    private void FreeLibraryOnlineClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryOnline();
+    private async void LibriVoxSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await _viewModel.SearchLibriVoxAsync();
+
+    private async void LibriVoxLatestClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await _viewModel.LoadLatestLibriVoxAsync();
+
+    private async void LibriVoxAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: LibriVoxBook book })
+            await _viewModel.AddLibriVoxBookAsync(book);
+    }
+
     private void PodcastEpisodesClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: Audiobook book }) _viewModel.OpenPodcastEpisodesPage(book);

@@ -3,7 +3,7 @@ using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
 
-public enum LibraryPage { None, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest, PodcastEpisodes }
+public enum LibraryPage { None, FreeLibraryPicker, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest, PodcastEpisodes }
 
 /// <summary>The three-dot pages of the Library tab, and uploading a book to Telegram.</summary>
 public sealed partial class MainViewModel
@@ -13,6 +13,7 @@ public sealed partial class MainViewModel
 
     private bool OverlayFree => !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
     public bool IsLibraryRootVisible => IsAudibleLibraryTab && _libraryPage == LibraryPage.None;
+    public bool IsFreeLibraryPickerPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.FreeLibraryPicker;
     public bool IsAudibleSearchPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudibleSearch;
     public bool IsTelegramManagePage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TelegramManage;
     public bool IsTelegramChannelPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TelegramChannel;
@@ -26,6 +27,7 @@ public sealed partial class MainViewModel
     private void RaiseLibraryPageState()
     {
         OnPropertyChanged(nameof(IsLibraryRootVisible));
+        OnPropertyChanged(nameof(IsFreeLibraryPickerPage));
         OnPropertyChanged(nameof(IsAudibleSearchPage));
         OnPropertyChanged(nameof(IsTelegramManagePage));
         OnPropertyChanged(nameof(IsTelegramChannelPage));
@@ -40,20 +42,27 @@ public sealed partial class MainViewModel
     /// <summary>The three-dot button: opens the page that belongs to the selected source.</summary>
     public void OpenLibraryMenu()
     {
-        if (IsAudibleSourceSelected) _libraryPage = LibraryPage.AudibleSearch;
-        else if (IsTelegramSourceSelected)
+        // Keep Audible's existing catalogue search; the source picker belongs to Free Library.
+        _libraryPage = IsAudibleSourceSelected ? LibraryPage.AudibleSearch : LibraryPage.FreeLibraryPicker;
+        RaiseNavigationState();
+    }
+
+    public void OpenFreeLibraryTelegram()
+    {
+        if (!CanChooseTelegramChats)
         {
-            if (!CanChooseTelegramChats)
-            {
-                TelegramScanStatus = "Connect Telegram in the Account tab first.";
-                SelectTab(2);
-                return;
-            }
-            _ = OpenTelegramFullAsync();
+            TelegramScanStatus = "Connect Telegram in the Account tab first.";
+            SelectTab(2);
             return;
         }
-        else if (IsAudiobookBaySourceSelected && CanUseTorrents) _libraryPage = LibraryPage.TorrentAdd;
+        _ = OpenTelegramFullAsync();
+    }
+
+    public void OpenFreeLibraryOnline()
+    {
+        _libraryPage = LibraryPage.TorrentAdd;
         RaiseNavigationState();
+        _ = LoadLatestLibriVoxAsync();
     }
 
     private LibraryPage _audiobookBayBrowseReturnPage = LibraryPage.TorrentAdd;
