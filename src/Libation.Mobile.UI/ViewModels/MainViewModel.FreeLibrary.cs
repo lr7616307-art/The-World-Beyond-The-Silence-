@@ -30,13 +30,15 @@ public sealed partial class MainViewModel
 
         OnUi(() =>
         {
-            if (FreeLibraryBooks.Count == wanted.Length
-                && FreeLibraryBooks.Select((book, index) => book == wanted[index]).All(same => same))
-                return;
-
-            FreeLibraryBooks.Clear();
-            foreach (var book in wanted) FreeLibraryBooks.Add(book);
-            OnPropertyChanged(nameof(HasNoFreeLibraryBooks));
+            var same = FreeLibraryBooks.Count == wanted.Length
+                && FreeLibraryBooks.Select((book, index) => book == wanted[index]).All(equal => equal);
+            if (!same)
+            {
+                FreeLibraryBooks.Clear();
+                foreach (var book in wanted) FreeLibraryBooks.Add(book);
+                OnPropertyChanged(nameof(HasNoFreeLibraryBooks));
+            }
+            // The empty-state message also depends on the search text, even when the result set is unchanged.
             OnPropertyChanged(nameof(FreeLibraryEmptyMessage));
         });
     }
