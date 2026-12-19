@@ -56,7 +56,11 @@ public partial class MainView
             page.ShareRequested += ArchiveOrgShareRequested;
             _archiveOrgPage = page;
         }
-        ArchiveOrgPageHost.Content = _archiveOrgPage;
+        // Android/Avalonia can leave generated x:Name fields unset even after XAML loads.
+        // Resolve the host from the live visual tree, as the other MainView controls do.
+        var pageHost = ResolveControl(ArchiveOrgPageHost, "ArchiveOrgPageHost")
+            ?? throw new InvalidOperationException("The Archive.org page host is unavailable.");
+        pageHost.Content = _archiveOrgPage;
     }
 
     private async void ArchiveOrgAddToLibraryRequested(ArchiveOrgItemMetadata metadata)
