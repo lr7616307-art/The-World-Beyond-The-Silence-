@@ -7,6 +7,33 @@ namespace Libation.Mobile.UI.ViewModels;
 public sealed partial class MainViewModel
 {
     public ObservableCollection<PlaybackHistoryEntry> PlaybackHistoryEntries { get; } = [];
+    public ObservableCollection<Audiobook> UpNextBooks { get; } = [];
+    public bool HasUpNextBooks => UpNextBooks.Count > 0;
+    public bool HasNoUpNextBooks => !HasUpNextBooks;
+    public void RefreshUpNext()
+    {
+        var books = ListeningQueueStore.GetAll().Select(item => _allBooks.FirstOrDefault(book => book.Id == item.AudiobookId))
+            .Where(book => book is not null).Cast<Audiobook>().ToArray();
+        UpNextBooks.Clear();
+        foreach (var book in books) UpNextBooks.Add(book);
+        OnPropertyChanged(nameof(HasUpNextBooks));
+        OnPropertyChanged(nameof(HasNoUpNextBooks));
+    }
+    public bool AddToUpNext(string audiobookId)
+    {
+        if (!_allBooks.Any(book => book.Id == audiobookId)) return false;
+        var added = ListeningQueueStore.Add(audiobookId);
+        RefreshUpNext();
+        return added;
+    }
+    public void RemoveFromUpNext(string audiobookId) { ListeningQueueStore.Remove(audiobookId); RefreshUpNext(); }
+    public void MoveUpNext(string audiobookId, int targetIndex) { ListeningQueueStore.Move(audiobookId, targetIndex); RefreshUpNext(); }
+    public Audiobook? TakeNextFromUpNext()
+    {
+        var id = ListeningQueueStore.TakeNext();
+        RefreshUpNext();
+        return id is null ? null : _allBooks.FirstOrDefault(book => book.Id == id);
+    }
     public bool HasPlaybackHistory => PlaybackHistoryEntries.Count > 0;
     public bool HasNoPlaybackHistory => !HasPlaybackHistory;
 

@@ -287,6 +287,30 @@
 
             <StackPanel Spacing="10" IsVisible="{Binding IsNotSelectionMode}">
               <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="Up Next" FontSize="21" FontWeight="Bold"/>
+                <TextBlock Grid.Column="1" Text="{Binding UpNextBooks.Count}" FontSize="12" Foreground="#A68CFF" VerticalAlignment="Center"/>
+              </Grid>
+              <TextBlock Text="Add audiobooks to build your listening queue." FontSize="13" Opacity="0.65" IsVisible="{Binding HasNoUpNextBooks}"/>
+              <ItemsControl ItemsSource="{Binding UpNextBooks}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border CornerRadius="12" Padding="10" Margin="0,0,0,6" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
+                      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2"/>
+                          <TextBlock Text="{Binding Author}" FontSize="10" Opacity="0.65"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Tag="{Binding Id}" Content="↑" Width="34" MinWidth="34" Padding="0" Click="MoveUpNextUpClicked" ToolTip.Tip="Move up"/>
+                        <Button Grid.Column="2" Tag="{Binding Id}" Content="×" Width="34" MinWidth="34" Padding="0" Click="RemoveUpNextClicked" ToolTip.Tip="Remove from Up Next"/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
+            <StackPanel Spacing="10" IsVisible="{Binding IsNotSelectionMode}">
+              <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Text="Listening history" FontSize="21" FontWeight="Bold"/>
                 <TextBlock Grid.Column="1" Text="RECENT" FontSize="10" LetterSpacing="2" Foreground="#A68CFF" VerticalAlignment="Center"/>
               </Grid>
@@ -484,6 +508,8 @@
                   <ProgressBar IsIndeterminate="True" Width="90" Height="4"/>
                   <TextBlock Text="Searching Audible…" FontSize="12" Opacity="0.8"/>
                 </StackPanel>
+                <Button Content="＋  Add to Up Next" HorizontalAlignment="Stretch" FontSize="15" Padding="13,11"
+                        IsVisible="{Binding DetailCanPlay}" Click="AddDetailBookToUpNextClicked"/>
                 <Button Content="Download" HorizontalAlignment="Stretch" FontSize="17" Padding="14,12"
                         IsVisible="{Binding DetailCanDownload}"
                         Click="DownloadAudibleBookFromDetailClicked"/>

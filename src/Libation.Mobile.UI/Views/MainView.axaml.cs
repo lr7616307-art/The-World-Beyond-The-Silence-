@@ -115,6 +115,7 @@ public partial class MainView : UserControl
         _stallWatchdog = new UiStallWatchdog();
         var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         PlaybackHistoryStore.UseDirectory(dataDirectory);
+        ListeningQueueStore.UseDirectory(dataDirectory);
         var repository = new JsonLibraryRepository(Path.Combine(dataDirectory, "library.json"));
         var queue = MeasureStartupStep("download queue factory", () => PlatformDownloadQueueFactory?.Invoke())
             ?? new JsonDownloadQueue(Path.Combine(dataDirectory, "download-queue.json"));
@@ -273,6 +274,7 @@ public partial class MainView : UserControl
         _stallWatchdog = new UiStallWatchdog();
         _viewModel = new MainViewModel(repository, downloadQueue, syncService);
         PlaybackHistoryStore.UseDirectory(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        ListeningQueueStore.UseDirectory(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
         _downloadQueue = downloadQueue;
         InitializeComponent();
         DataContext = _viewModel;
@@ -430,6 +432,7 @@ public partial class MainView : UserControl
 
         await _viewModel.InitializeForFastStartupAsync();
         _viewModel.RefreshPlaybackHistory();
+        _viewModel.RefreshUpNext();
         DiagnosticLog.Write($"startup milestone: local Home data ready after {startupClock.ElapsedMilliseconds}ms");
 
         RestoreCurrentPlaybackFromLocalState();
@@ -607,6 +610,23 @@ public partial class MainView : UserControl
             return;
         _viewModel.OpenBookDetails(book.Id);
         await _viewModel.LoadProviderBookDetailsAsync(book.Id);
+    }
+
+    private void AddDetailBookToUpNextClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.DetailBook is not { } book) return;
+        var added = _viewModel.AddToUpNext(book.Id);
+        _viewModel.ReportAudioStatus(added ? "Added to Up Next: " + book.Title : "This audiobook is already in Up Next.");
+    }
+    private void RemoveUpNextClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string audiobookId }) _viewModel.RemoveFromUpNext(audiobookId);
+    }
+    private void MoveUpNextUpClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string audiobookId }) return;
+        var index = _viewModel.UpNextBooks.ToList().FindIndex(book => book.Id == audiobookId);
+        if (index > 0) _viewModel.MoveUpNext(audiobookId, index - 1);
     }
 
     private async void PlayHistoryEntryClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1148,6 +1168,13 @@ public partial class MainView : UserControl
 
         _viewModel.ClearNowPlayingBook(completedBook.Id);
         _playingAudiobookId = null;
+        var nextBook = _viewModel.TakeNextFromUpNext();
+        if (nextBook is not null)
+        {
+            _viewModel.ReportAudioStatus("Up Next: " + nextBook.Title);
+            await PlayAudiobookAsync(nextBook);
+            return;
+        }
         _viewModel.ReportAudioStatus("Finished: " + completedBook.Title);
     }
 
