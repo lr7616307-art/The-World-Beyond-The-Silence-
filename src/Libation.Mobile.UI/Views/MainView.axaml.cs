@@ -2017,16 +2017,6 @@ public partial class MainView : UserControl
 
     private void ToggleLibrarySearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_viewModel.IsAudiobookBaySourceSelected)
-        {
-            _viewModel.OpenAudiobookBaySearchPage(returnToLibraryRoot: true);
-            if (_viewModel.IsAudiobookBaySearchPage
-                && this.FindControl<TextBox>("AudiobookBaySearchBox") is { } audiobookBaySearch)
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => audiobookBaySearch.Focus());
-            ResetVisibleScrollToTop();
-            return;
-        }
-
         _viewModel.ToggleLibrarySearch();
         if (_viewModel.IsLibrarySearchOpen && this.FindControl<TextBox>("LibrarySearchBox") is { } box)
             Avalonia.Threading.Dispatcher.UIThread.Post(() => box.Focus());
