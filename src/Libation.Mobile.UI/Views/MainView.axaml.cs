@@ -1467,9 +1467,12 @@ public partial class MainView : UserControl
         if (vm.IsBookDetailsVisible) return "details";
         var tab = vm.IsHomeTab ? "home" : vm.IsHomeSearchVisible ? "home-search"
             : vm.IsLibraryRootVisible ? "library-" + (vm.IsAudibleSourceSelected ? "audible" : vm.IsTelegramSourceSelected ? "telegram" : "audiobookbay")
+            : vm.IsFreeLibraryPickerPage ? "free-library-sources"
             : vm.IsAudibleSearchPage ? "audible-search"
+            : vm.IsAudiobookBayHomePage ? "audiobookbay-home"
             : vm.IsAudiobookBaySearchPage ? "audiobookbay-search"
             : vm.IsAudiobookBayLatestPage ? "audiobookbay-latest"
+            : vm.IsLibriVoxPage ? "librivox"
             : vm.IsTelegramManagePage ? "tg-manage"
             : vm.IsTelegramChannelPage ? "tg-channel" : vm.IsTorrentAddPage ? "torrent-add"
             : vm.IsPodcastEpisodesPage ? "podcast" : vm.IsTelegramUploadPage ? "tg-upload"
@@ -2176,7 +2179,9 @@ public partial class MainView : UserControl
     // ---- Library ⋮ pages ----
     private void OpenLibraryMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenLibraryMenu();
     private void FreeLibraryTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryTelegram();
-    private void FreeLibraryOnlineClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryOnline();
+    private void FreeLibraryAudiobookBayClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryAudiobookBay();
+    private void FreeLibraryLibriVoxClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryLibriVox();
+    private void FreeLibraryTorrentClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryTorrent();
     private async void LibriVoxSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => await _viewModel.SearchLibriVoxAsync();
 

@@ -928,7 +928,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ArgumentNullException.ThrowIfNull(result);
         // Open the page straight away with what the card already knows; the fuller details fill in as they arrive.
         _audiobookBayReturnPage = _libraryPage is LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest
-            ? _libraryPage : LibraryPage.TorrentAdd;
+            ? _libraryPage : LibraryPage.AudiobookBayHome;
         var shown = result with { IsAdded = FindAudiobookBayEntry(_allBooks, result) is not null };
         SelectedAudiobookBayBook = shown;
         AudiobookBayEditedTitle = shown.Title;

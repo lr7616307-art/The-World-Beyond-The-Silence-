@@ -3,13 +3,13 @@ using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
 
-public enum LibraryPage { None, FreeLibraryPicker, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest, ArchiveOrg, PodcastEpisodes }
+public enum LibraryPage { None, FreeLibraryPicker, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayHome, LibriVox, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest, ArchiveOrg, PodcastEpisodes }
 
 /// <summary>The three-dot pages of the Library tab, and uploading a book to Telegram.</summary>
 public sealed partial class MainViewModel
 {
     private LibraryPage _libraryPage;
-    private LibraryPage _audiobookBayReturnPage = LibraryPage.TorrentAdd;
+    private LibraryPage _audiobookBayReturnPage = LibraryPage.AudiobookBayHome;
 
     private bool OverlayFree => !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
     public bool IsLibraryRootVisible => IsAudibleLibraryTab && _libraryPage == LibraryPage.None;
@@ -18,6 +18,8 @@ public sealed partial class MainViewModel
     public bool IsTelegramManagePage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TelegramManage;
     public bool IsTelegramChannelPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TelegramChannel;
     public bool IsTorrentAddPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TorrentAdd;
+    public bool IsAudiobookBayHomePage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayHome;
+    public bool IsLibriVoxPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.LibriVox;
     public bool IsAudiobookBayDetailsPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayDetails;
     public bool IsAudiobookBaySearchPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBaySearch;
     public bool IsAudiobookBayLatestPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayLatest;
@@ -33,6 +35,8 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsTelegramManagePage));
         OnPropertyChanged(nameof(IsTelegramChannelPage));
         OnPropertyChanged(nameof(IsTorrentAddPage));
+        OnPropertyChanged(nameof(IsAudiobookBayHomePage));
+        OnPropertyChanged(nameof(IsLibriVoxPage));
         OnPropertyChanged(nameof(IsAudiobookBayDetailsPage));
         OnPropertyChanged(nameof(IsAudiobookBaySearchPage));
         OnPropertyChanged(nameof(IsAudiobookBayLatestPage));
@@ -60,12 +64,27 @@ public sealed partial class MainViewModel
         _ = OpenTelegramFullAsync();
     }
 
-    public void OpenFreeLibraryOnline()
+    public void OpenFreeLibraryAudiobookBay()
     {
-        _libraryPage = LibraryPage.TorrentAdd;
+        _libraryPage = LibraryPage.AudiobookBayHome;
+        RaiseNavigationState();
+    }
+
+    public void OpenFreeLibraryLibriVox()
+    {
+        _libraryPage = LibraryPage.LibriVox;
         RaiseNavigationState();
         _ = LoadLatestLibriVoxAsync();
     }
+
+    public void OpenFreeLibraryTorrent()
+    {
+        _libraryPage = LibraryPage.TorrentAdd;
+        RaiseNavigationState();
+    }
+
+    // Retained as a compatibility alias for older callers.
+    public void OpenFreeLibraryOnline() => OpenFreeLibraryAudiobookBay();
 
     public void OpenFreeLibraryArchiveOrg()
     {
@@ -73,7 +92,7 @@ public sealed partial class MainViewModel
         RaiseNavigationState();
     }
 
-    private LibraryPage _audiobookBayBrowseReturnPage = LibraryPage.TorrentAdd;
+    private LibraryPage _audiobookBayBrowseReturnPage = LibraryPage.AudiobookBayHome;
 
     public void OpenAudiobookBaySearchPage(bool returnToLibraryRoot = false)
     {
@@ -85,7 +104,7 @@ public sealed partial class MainViewModel
             return;
         }
 
-        _audiobookBayBrowseReturnPage = returnToLibraryRoot ? LibraryPage.None : LibraryPage.TorrentAdd;
+        _audiobookBayBrowseReturnPage = returnToLibraryRoot ? LibraryPage.None : LibraryPage.AudiobookBayHome;
         ResetAudiobookBayBrowse();
         AudiobookBaySearchText = string.Empty;
         _libraryPage = LibraryPage.AudiobookBaySearch;
@@ -101,7 +120,7 @@ public sealed partial class MainViewModel
             SelectTab(2);
             return;
         }
-        _audiobookBayBrowseReturnPage = LibraryPage.TorrentAdd;
+        _audiobookBayBrowseReturnPage = LibraryPage.AudiobookBayHome;
         ResetAudiobookBayBrowse();
         _libraryPage = LibraryPage.AudiobookBayLatest;
         RaiseNavigationState();
@@ -117,7 +136,7 @@ public sealed partial class MainViewModel
             LibraryPage.TelegramChannel => LibraryPage.TelegramManage,
             LibraryPage.AudiobookBayDetails => _audiobookBayReturnPage,
             LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest => _audiobookBayBrowseReturnPage,
-            LibraryPage.ArchiveOrg => LibraryPage.FreeLibraryPicker,
+            LibraryPage.ArchiveOrg or LibraryPage.AudiobookBayHome or LibraryPage.LibriVox or LibraryPage.TorrentAdd => LibraryPage.FreeLibraryPicker,
             _ => LibraryPage.None
         };
         RaiseNavigationState();
