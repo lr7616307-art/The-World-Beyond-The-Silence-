@@ -612,6 +612,21 @@ public partial class MainView : UserControl
         await _viewModel.LoadProviderBookDetailsAsync(book.Id);
     }
 
+    private void ToggleUpNextPanelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _viewModel.IsUpNextPanelVisible = !_viewModel.IsUpNextPanelVisible;
+    }
+
+    private async void PlayUpNextNowClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string audiobookId }) return;
+        var book = _viewModel.LocalAudioBooks.FirstOrDefault(item => item.Id == audiobookId);
+        if (book is null) return;
+        _viewModel.RemoveFromUpNext(audiobookId);
+        _viewModel.IsUpNextPanelVisible = false;
+        await PlayAudiobookAsync(book);
+    }
+
     private void AddDetailBookToUpNextClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_viewModel.DetailBook is not { } book) return;

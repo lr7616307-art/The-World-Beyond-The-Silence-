@@ -1703,7 +1703,44 @@
           <Border Width="38" Height="4" CornerRadius="2" Background="#262338" HorizontalAlignment="Center"/>
           <TextBlock Text="NOW PLAYING" FontSize="10" LetterSpacing="2" Foreground="#A68CFF" HorizontalAlignment="Center"/>
         </StackPanel>
-      </Grid>
+        <Border Grid.Row="6" Margin="16,0,16,12" Padding="12" CornerRadius="16"
+              Background="#171525" BorderBrush="#38334F" BorderThickness="1"
+              IsVisible="{Binding IsUpNextPanelVisible}" ZIndex="20">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="UP NEXT" FontSize="11" LetterSpacing="2" Foreground="#A68CFF" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Content="Close" Padding="8,3" Click="ToggleUpNextPanelClicked"/>
+          </Grid>
+          <TextBlock Text="Your queue is empty. Add audiobooks from their details page." FontSize="12" Opacity="0.7"
+                     IsVisible="{Binding HasNoUpNextBooks}"/>
+          <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding UpNextBooks}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" Margin="0,2">
+                    <Button Grid.Column="0" Tag="{Binding Id}" Background="Transparent" BorderThickness="0"
+                            HorizontalContentAlignment="Left" Padding="5,7" Click="PlayUpNextNowClicked">
+                      <StackPanel Spacing="1">
+                        <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="1"/>
+                        <TextBlock Text="{Binding Author}" FontSize="10" Opacity="0.6"/>
+                      </StackPanel>
+                    </Button>
+                    <Button Grid.Column="1" Tag="{Binding Id}" Content="↑" Width="32" MinWidth="32" Padding="0"
+                            Click="MoveUpNextUpClicked" ToolTip.Tip="Move up"/>
+                    <Button Grid.Column="2" Tag="{Binding Id}" Content="×" Width="32" MinWidth="32" Padding="0"
+                            Click="RemoveUpNextClicked" ToolTip.Tip="Remove"/>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
+      <Button Grid.Row="6" Margin="20,0,20,10" HorizontalAlignment="Stretch"
+              Content="{Binding UpNextBooks.Count, StringFormat='Up Next · {0}'}"
+              IsVisible="{Binding !IsUpNextPanelVisible}" Click="ToggleUpNextPanelClicked"/>
+
+    </Grid>
 
       <Border Grid.Row="1" Margin="28,12" CornerRadius="18" ClipToBounds="True" Background="#0F0E18"
               HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360" MaxHeight="360">

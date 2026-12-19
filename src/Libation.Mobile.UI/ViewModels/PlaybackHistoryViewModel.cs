@@ -10,6 +10,8 @@ public sealed partial class MainViewModel
     public ObservableCollection<Audiobook> UpNextBooks { get; } = [];
     public bool HasUpNextBooks => UpNextBooks.Count > 0;
     public bool HasNoUpNextBooks => !HasUpNextBooks;
+    private bool _isUpNextPanelVisible;
+    public bool IsUpNextPanelVisible { get => _isUpNextPanelVisible; set { if (_isUpNextPanelVisible == value) return; _isUpNextPanelVisible = value; OnPropertyChanged(nameof(IsUpNextPanelVisible)); } }
     public void RefreshUpNext()
     {
         var books = ListeningQueueStore.GetAll().Select(item => _allBooks.FirstOrDefault(book => book.Id == item.AudiobookId))
