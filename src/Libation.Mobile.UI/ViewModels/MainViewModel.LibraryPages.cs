@@ -42,7 +42,8 @@ public sealed partial class MainViewModel
     /// <summary>The three-dot button: opens the page that belongs to the selected source.</summary>
     public void OpenLibraryMenu()
     {
-        _libraryPage = LibraryPage.FreeLibraryPicker;
+        // Keep Audible's existing catalogue search; the source picker belongs to Free Library.
+        _libraryPage = IsAudibleSourceSelected ? LibraryPage.AudibleSearch : LibraryPage.FreeLibraryPicker;
         RaiseNavigationState();
     }
 

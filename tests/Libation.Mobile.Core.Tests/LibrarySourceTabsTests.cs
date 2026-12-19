@@ -63,6 +63,24 @@ public sealed class LibrarySourceTabsTests
     }
 
     [Fact]
+    public async Task AddButton_KeepsAudibleSearchAndShowsPickerForFreeLibrary()
+    {
+        var (vm, dir) = await CreateAsync();
+        try
+        {
+            vm.SelectTab(1);
+            vm.SelectLibrarySource(0);
+            vm.OpenLibraryMenu();
+            Assert.True(vm.IsAudibleSearchPage);
+
+            vm.SelectLibrarySource(1);
+            vm.OpenLibraryMenu();
+            Assert.True(vm.IsFreeLibraryPickerPage);
+        }
+        finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+    }
+
+    [Fact]
     public async Task SearchIcon_TogglesAndBackClosesIt()
     {
         var (vm, dir) = await CreateAsync();
