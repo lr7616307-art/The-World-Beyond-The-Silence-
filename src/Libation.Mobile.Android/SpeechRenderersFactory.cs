@@ -20,7 +20,7 @@ internal sealed class SpeechRenderersFactory : DefaultRenderersFactory
     public SpeechRenderersFactory(Context context, SilenceTrimmingProfile profile) : base(context)
         => _profile = profile;
 
-    protected override IAudioSink? BuildAudioSink(Context context, bool enableFloatOutput, bool enableAudioOutputPlaybackParams)
+    protected override IAudioSink? BuildAudioSink(Context? context, bool enableFloatOutput, bool enableAudioOutputPlaybackParams)
     {
         var silenceSkipper = new SilenceSkippingAudioProcessor(
             _profile.MinimumSilenceMicroseconds,
@@ -30,8 +30,8 @@ internal sealed class SpeechRenderersFactory : DefaultRenderersFactory
             _profile.ThresholdLevel);
         var chain = new DefaultAudioSink.DefaultAudioProcessorChain(
             Array.Empty<IAudioProcessor>(), silenceSkipper, new SonicAudioProcessor());
-        return new DefaultAudioSink.Builder(context)
-            .SetAudioProcessorChain(chain)
-            .Build();
+        var builder = new DefaultAudioSink.Builder(context!);
+        builder.SetAudioProcessorChain(chain);
+        return builder.Build();
     }
 }
