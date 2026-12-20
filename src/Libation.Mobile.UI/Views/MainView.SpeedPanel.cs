@@ -50,7 +50,7 @@ public partial class MainView
             _viewModel.ReportAudioStatus("Playback speed is available when an audiobook is playing.");
             return;
         }
-        ShowSpeedInUi(_localAudioPlayer.PlaybackSpeed);
+        ShowSpeedInUi(_speedShown);
         SetSpeedSheetVisible(true);
     }
 
@@ -91,7 +91,7 @@ public partial class MainView
         if (!_speedDragNeedsSave) return;
         _speedDragNeedsSave = false;
         if (_localAudioPlayer is not null)
-            BookSpeedStore.Set(_playingAudiobookId, _localAudioPlayer.PlaybackSpeed);
+            BookSpeedStore.Set(_playingAudiobookId, _speedShown);
     }
 
     /// <summary>Sends the speed to the playback engine first, then reflects it in the UI.</summary>
@@ -126,17 +126,27 @@ public partial class MainView
         {
             if (ResolveControl(SpeedValueLabel, "SpeedValueLabel") is { } label)
                 label.Text = PlaybackSpeedRules.Format(speed);
+            if (ResolveControl(PlaybackSpeedValueLabel, "PlaybackSpeedValueLabel") is { } buttonLabel)
+                buttonLabel.Text = FormatCompactSpeed(speed);
             if (ResolveControl(SpeedSlider, "SpeedSlider") is { } slider && Math.Abs(slider.Value - speed) > 0.001)
                 slider.Value = speed;
         }
         finally { _isSyncingSpeedUi = false; }
     }
 
-    /// <summary>Re-applies the speed remembered for this audiobook right after playback starts.</summary>
+    private static string FormatCompactSpeed(float speed)
+        => PlaybackSpeedRules.Normalize(speed).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "x";
+
+    /// <summary>Applies the remembered speed, or the configured default, immediately after playback starts.</summary>
     private void ApplySavedBookSpeed(string? bookId)
     {
-        if (_localAudioPlayer is null || BookSpeedStore.Get(bookId) is not { } speed) return;
-        try { _localAudioPlayer.SetPlaybackSpeed(speed); }
+        if (_localAudioPlayer is null) return;
+        var speed = BookSpeedStore.Get(bookId) ?? PlayerSettingsStore.Current.DefaultSpeed;
+        try
+        {
+            _localAudioPlayer.SetPlaybackSpeed(speed);
+            ShowSpeedInUi(speed);
+        }
         catch (Exception) { }
     }
 
