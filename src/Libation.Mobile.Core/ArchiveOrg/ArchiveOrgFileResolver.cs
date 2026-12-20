@@ -50,11 +50,11 @@ public sealed class ArchiveOrgFileResolver : IArchiveOrgFileResolver
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex BitratePattern = new(
-        @"(?i)(?<rate>\d{2,4})\s*(?:kbps|kbit(?:/s)?|k)(?![a-z])",
+        @"(?i)(?<rate>\d{2,4})\s*(?:kbps|kbit(?:/s)?|kb|k)(?![a-z])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex VersionTokenPattern = new(
-        @"(?i)(?:^|[\s._-])(?:v(?:ersion)?\s*\d+|(?:low|high)\s*(?:quality)?|(?:\d{2,4}\s*(?:kbps|kbit(?:/s)?|k)))(?=$|[\s._-])",
+        @"(?i)(?:^|[\s._-])(?:v(?:ersion)?\s*\d+|(?:low|high)\s*(?:quality)?|(?:\d{2,4}\s*(?:kbps|kbit(?:/s)?|kb|k)))(?=$|[\s._-])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     public IReadOnlyList<ArchiveOrgAudioTrack> ResolveAudioTracks(ArchiveOrgItemMetadata metadata)

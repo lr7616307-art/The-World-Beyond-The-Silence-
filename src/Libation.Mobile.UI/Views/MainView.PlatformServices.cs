@@ -18,6 +18,8 @@ public partial class MainView
 {
     /// <summary>Starts the Android foreground notification for the regular ADRM download queue.</summary>
     public static Action<string>? PlatformDownloadNotificationStartAction { get; set; }
+    /// <summary>Opens the native platform share sheet with a title and plain-text payload.</summary>
+    public static Action<string, string>? PlatformShareTextAction { get; set; }
 
     /// <summary>Updates the active download notification with bytes, speed and ETA.</summary>
     public static Action<DownloadNotificationInfo>? PlatformDownloadNotificationUpdateAction { get; set; }

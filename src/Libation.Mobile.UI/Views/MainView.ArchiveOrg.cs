@@ -51,6 +51,7 @@ public partial class MainView
             page.AddToLibraryRequested += ArchiveOrgAddToLibraryRequested;
             page.DownloadItemRequested += ArchiveOrgDownloadItemRequested;
             page.DownloadTrackRequested += ArchiveOrgDownloadTrackRequested;
+            page.DownloadTracksRequested += ArchiveOrgDownloadTracksRequested;
             page.PlayTrackRequested += ArchiveOrgPlayTrackRequested;
             page.OpenOriginalRequested += ArchiveOrgOpenOriginalRequested;
             page.ShareRequested += ArchiveOrgShareRequested;
@@ -68,10 +69,12 @@ public partial class MainView
         try
         {
             var book = await _viewModel.AddArchiveOrgItemAsync(metadata);
+            _archiveOrgPage?.ViewModel.MarkAddedToLibrary(metadata.Identifier);
             _viewModel.ReportAudioStatus($"Added “{book.Title}” to Free Library.");
         }
         catch (Exception exception)
         {
+            _archiveOrgPage?.ViewModel.MarkAddToLibraryFailed(metadata.Identifier, SafeArchiveOrgError(exception));
             _viewModel.ReportAudioStatus("Could not add this Archive.org item: " + SafeArchiveOrgError(exception));
         }
     }
@@ -103,6 +106,22 @@ public partial class MainView
 
     private async void ArchiveOrgDownloadTrackRequested(ArchiveOrgItemMetadata metadata, ArchiveOrgAudioTrack track)
     {
+        await DownloadArchiveOrgTrackAsync(metadata, track);
+    }
+
+    private async void ArchiveOrgDownloadTracksRequested(
+        ArchiveOrgItemMetadata metadata, IReadOnlyList<ArchiveOrgAudioTrack> tracks)
+    {
+        for (var index = 0; index < tracks.Count; index++)
+        {
+            await DownloadArchiveOrgTrackAsync(metadata, tracks[index]);
+            if (index < tracks.Count - 1)
+                await Task.Yield();
+        }
+    }
+
+    private async Task DownloadArchiveOrgTrackAsync(ArchiveOrgItemMetadata metadata, ArchiveOrgAudioTrack track)
+    {
         try
         {
             var book = await _viewModel.AddArchiveOrgItemAsync(metadata);
@@ -118,7 +137,7 @@ public partial class MainView
         }
         catch (Exception exception)
         {
-            _viewModel.ReportAudioStatus("Could not download that Archive.org track: " + SafeArchiveOrgError(exception));
+            _viewModel.ReportAudioStatus($"Could not download “{track.Title ?? track.FileName}”: " + SafeArchiveOrgError(exception));
         }
     }
 
@@ -191,6 +210,13 @@ public partial class MainView
     {
         try
         {
+            if (PlatformShareTextAction is { } share)
+            {
+                share("Share Archive.org audiobook", url);
+                _viewModel.ReportAudioStatus("Android share sheet opened.");
+                return;
+            }
+
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard
                 ?? throw new InvalidOperationException("Clipboard access is unavailable.");
             await clipboard.SetTextAsync(url);
@@ -198,7 +224,7 @@ public partial class MainView
         }
         catch (Exception exception)
         {
-            _viewModel.ReportAudioStatus("Could not copy the Archive.org link: " + SafeArchiveOrgError(exception));
+            _viewModel.ReportAudioStatus("Could not share the Archive.org link: " + SafeArchiveOrgError(exception));
         }
     }
 

@@ -1,4 +1,5 @@
 using Android.OS;
+using Android.Content;
 using Android.Runtime;
 using Avalonia;
 using Avalonia.Android;
@@ -63,6 +64,16 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             "download-queue.json");
         var sharedDownloadQueue = new JsonDownloadQueue(queuePath);
         MainView.PlatformDownloadQueueFactory = () => sharedDownloadQueue;
+        MainView.PlatformShareTextAction = (title, text) =>
+        {
+            var send = new Intent(Intent.ActionSend);
+            send.SetType("text/plain");
+            send.PutExtra(Intent.ExtraSubject, title);
+            send.PutExtra(Intent.ExtraText, text);
+            var chooser = Intent.CreateChooser(send, title);
+            chooser.AddFlags(ActivityFlags.NewTask);
+            StartActivity(chooser);
+        };
         MainView.PlatformDownloadNotificationStartAction =
             title => AndroidDownloadNotificationService.Start(this, title);
         MainView.PlatformDownloadNotificationUpdateAction =
