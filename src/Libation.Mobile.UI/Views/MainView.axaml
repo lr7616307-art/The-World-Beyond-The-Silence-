@@ -2114,49 +2114,91 @@
                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,5"
                 Background="Transparent" BorderThickness="0" Click="HomeTabClicked">
           <StackPanel HorizontalAlignment="Center" Spacing="4">
-            <Grid Width="28" Height="28" HorizontalAlignment="Center">
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 3,11 L 12,3.5 L 21,11 M 5.5,9.5 V 21 H 9.5 V 15.5 H 14.5 V 21 H 18.5 V 9.5" Stroke="#8E92A4" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsHomeNavigationSelected}"/>
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 3,11 L 12,3.5 L 21,11 M 5.5,9.5 V 21 H 9.5 V 15.5 H 14.5 V 21 H 18.5 V 9.5" Stroke="#E4E6F0" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsHomeNavigationSelected}"/>
-              
+            <Grid Width="48" Height="28" HorizontalAlignment="Center">
+              <Border Width="48" Height="28" CornerRadius="14" Background="#22A68CFF" IsVisible="{Binding IsHomeNavigationSelected}"/>
+              <Viewbox Width="21" Height="21" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Canvas Width="24" Height="24">
+                  <Canvas Width="24" Height="24" IsVisible="{Binding !IsHomeNavigationSelected}">
+                    <Path Data="M 3.5,10.5 L 12,3.8 L 20.5,10.5 V 19.2 C 20.5,19.9 19.9,20.5 19.2,20.5 H 14.5 V 14.5 C 14.5,13.7 13.8,13 13,13 H 11 C 10.2,13 9.5,13.7 9.5,14.5 V 20.5 H 4.8 C 4.1,20.5 3.5,19.9 3.5,19.2 Z" Stroke="#8E92A4" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
+                  </Canvas>
+                  <Canvas Width="24" Height="24" IsVisible="{Binding IsHomeNavigationSelected}">
+                    <Path Data="M 3.5,10.5 L 12,3.8 L 20.5,10.5 V 19.2 C 20.5,19.9 19.9,20.5 19.2,20.5 H 14.5 V 14.5 C 14.5,13.7 13.8,13 13,13 H 11 C 10.2,13 9.5,13.7 9.5,14.5 V 20.5 H 4.8 C 4.1,20.5 3.5,19.9 3.5,19.2 Z" Fill="#FFFFFF"/>
+                  </Canvas>
+                </Canvas>
+              </Viewbox>
             </Grid>
-            <TextBlock Text="Home" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsHomeNavigationSelected}"/>
-            <TextBlock Text="Home" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#E4E6F0" FontWeight="SemiBold" IsVisible="{Binding IsHomeNavigationSelected}"/>
+            <TextBlock Text="Home" FontSize="11" FontWeight="Normal" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsHomeNavigationSelected}"/>
+            <TextBlock Text="Home" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#FFFFFF" IsVisible="{Binding IsHomeNavigationSelected}"/>
           </StackPanel>
         </Button>
         <Button Grid.Column="1" Classes="quiet-nav" MinWidth="0" HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,5"
                 Background="Transparent" BorderThickness="0" Click="AudibleLibraryTabClicked">
           <StackPanel HorizontalAlignment="Center" Spacing="4">
-            <Grid Width="28" Height="28" HorizontalAlignment="Center">
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 3.5,5.5 H 8.5 V 20.5 H 3.5 Z M 9.5,3.5 H 14.5 V 20.5 H 9.5 Z M 15.5,5.5 L 20,4.5 L 22,19.5 L 17.5,20.5 Z M 3,22 H 22" Stroke="#8E92A4" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsAudibleLibraryTab}"/>
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 3.5,5.5 H 8.5 V 20.5 H 3.5 Z M 9.5,3.5 H 14.5 V 20.5 H 9.5 Z M 15.5,5.5 L 20,4.5 L 22,19.5 L 17.5,20.5 Z M 3,22 H 22" Stroke="#E4E6F0" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsAudibleLibraryTab}"/>
+            <Grid Width="48" Height="28" HorizontalAlignment="Center">
+              <Border Width="48" Height="28" CornerRadius="14" Background="#22A68CFF" IsVisible="{Binding IsAudibleLibraryTab}"/>
+              <Viewbox Width="21" Height="21" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Canvas Width="24" Height="24">
+                  <Canvas Width="24" Height="24" IsVisible="{Binding !IsAudibleLibraryTab}">
+                    <Path Data="M 4,4.5 H 7.5 V 19.5 H 4 Z" Stroke="#8E92A4" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
+                    <Path Data="M 9.2,4.5 H 12.7 V 19.5 H 9.2 Z" Stroke="#8E92A4" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
+                    <Path Data="M 14.4,5.2 L 17.8,4.4 L 21,18.8 L 17.6,19.6 Z" Stroke="#8E92A4" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
+                  </Canvas>
+                  <Canvas Width="24" Height="24" IsVisible="{Binding IsAudibleLibraryTab}">
+                    <Path Data="M 4,4.5 H 7.5 V 19.5 H 4 Z" Fill="#FFFFFF"/>
+                    <Path Data="M 9.2,4.5 H 12.7 V 19.5 H 9.2 Z" Fill="#FFFFFF"/>
+                    <Path Data="M 14.4,5.2 L 17.8,4.4 L 21,18.8 L 17.6,19.6 Z" Fill="#FFFFFF"/>
+                  </Canvas>
+                </Canvas>
+              </Viewbox>
             </Grid>
-            <TextBlock Text="Library" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsAudibleLibraryTab}"/>
-            <TextBlock Text="Library" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#E4E6F0" FontWeight="SemiBold" IsVisible="{Binding IsAudibleLibraryTab}"/>
+            <TextBlock Text="Library" FontSize="11" FontWeight="Normal" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsAudibleLibraryTab}"/>
+            <TextBlock Text="Library" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#FFFFFF" IsVisible="{Binding IsAudibleLibraryTab}"/>
           </StackPanel>
         </Button>
         <Button Grid.Column="2" Classes="quiet-nav" MinWidth="0" HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,5"
                 Background="Transparent" BorderThickness="0" Click="AudibleAccountTabClicked">
           <StackPanel HorizontalAlignment="Center" Spacing="4">
-            <Grid Width="28" Height="28" HorizontalAlignment="Center">
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 12,2.8 A 9.2,9.2 0 1 1 12,21.2 A 9.2,9.2 0 1 1 12,2.8 M 12,7 A 2.7,2.7 0 1 0 12,12.4 A 2.7,2.7 0 1 0 12,7 M 6.8,18.2 C 7.3,15.4 9.2,14 12,14 C 14.8,14 16.7,15.4 17.2,18.2" Stroke="#8E92A4" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsAudibleAccountTab}"/>
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 12,2.8 A 9.2,9.2 0 1 1 12,21.2 A 9.2,9.2 0 1 1 12,2.8 M 12,7 A 2.7,2.7 0 1 0 12,12.4 A 2.7,2.7 0 1 0 12,7 M 6.8,18.2 C 7.3,15.4 9.2,14 12,14 C 14.8,14 16.7,15.4 17.2,18.2" Stroke="#E4E6F0" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsAudibleAccountTab}"/>
+            <Grid Width="48" Height="28" HorizontalAlignment="Center">
+              <Border Width="48" Height="28" CornerRadius="14" Background="#22A68CFF" IsVisible="{Binding IsAudibleAccountTab}"/>
+              <Viewbox Width="21" Height="21" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Canvas Width="24" Height="24">
+                  <Canvas Width="24" Height="24" IsVisible="{Binding !IsAudibleAccountTab}">
+                    <Path Data="M 12,3 A 9,9 0 1,0 12,21 A 9,9 0 1,0 12,3 Z" Stroke="#8E92A4" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
+                    <Path Data="M 12,7.5 A 2.6,2.6 0 1,0 12,12.7 A 2.6,2.6 0 1,0 12,7.5 Z" Stroke="#8E92A4" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
+                    <Path Data="M 6.8,18.2 C 7.9,15.8 9.8,14.7 12,14.7 C 14.2,14.7 16.1,15.8 17.2,18.2" Stroke="#8E92A4" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
+                  </Canvas>
+                  <Canvas Width="24" Height="24" IsVisible="{Binding IsAudibleAccountTab}">
+                    <Path Data="M 12,3 A 9,9 0 1,0 12,21 A 9,9 0 1,0 12,3 Z M 12,7.5 A 2.6,2.6 0 1,0 12,12.7 A 2.6,2.6 0 1,0 12,7.5 Z M 6.8,18.2 C 7.9,15.8 9.8,14.7 12,14.7 C 14.2,14.7 16.1,15.8 17.2,18.2 Z" Fill="#FFFFFF" FillRule="EvenOdd"/>
+                  </Canvas>
+                </Canvas>
+              </Viewbox>
             </Grid>
-            <TextBlock Text="Account" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsAudibleAccountTab}"/>
-            <TextBlock Text="Account" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#E4E6F0" FontWeight="SemiBold" IsVisible="{Binding IsAudibleAccountTab}"/>
+            <TextBlock Text="Account" FontSize="11" FontWeight="Normal" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsAudibleAccountTab}"/>
+            <TextBlock Text="Account" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#FFFFFF" IsVisible="{Binding IsAudibleAccountTab}"/>
           </StackPanel>
         </Button>
         <Button Grid.Column="3" Classes="quiet-nav" MinWidth="0" HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,5"
                 Background="Transparent" BorderThickness="0" Click="SettingsTabClicked">
           <StackPanel HorizontalAlignment="Center" Spacing="4">
-            <Grid Width="28" Height="28" HorizontalAlignment="Center">
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 9.5,2.8 H 14.5 L 15.2,5.3 Q 16.4,5.6 17.3,6.3 L 19.7,5.2 L 22.2,8.7 L 20.5,10.7 Q 20.9,12 20.5,13.3 L 22.2,15.3 L 19.7,18.8 L 17.3,17.7 Q 16.4,18.4 15.2,18.7 L 14.5,21.2 H 9.5 L 8.8,18.7 Q 7.6,18.4 6.7,17.7 L 4.3,18.8 L 1.8,15.3 L 3.5,13.3 Q 3.1,12 3.5,10.7 L 1.8,8.7 L 4.3,5.2 L 6.7,6.3 Q 7.6,5.6 8.8,5.3 Z M 12,8.8 A 3.2,3.2 0 1 0 12,15.2 A 3.2,3.2 0 1 0 12,8.8" Stroke="#8E92A4" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding !IsSettingsTab}"/>
-              <Path Width="28" Height="28" Stretch="Uniform" Data="M 9.5,2.8 H 14.5 L 15.2,5.3 Q 16.4,5.6 17.3,6.3 L 19.7,5.2 L 22.2,8.7 L 20.5,10.7 Q 20.9,12 20.5,13.3 L 22.2,15.3 L 19.7,18.8 L 17.3,17.7 Q 16.4,18.4 15.2,18.7 L 14.5,21.2 H 9.5 L 8.8,18.7 Q 7.6,18.4 6.7,17.7 L 4.3,18.8 L 1.8,15.3 L 3.5,13.3 Q 3.1,12 3.5,10.7 L 1.8,8.7 L 4.3,5.2 L 6.7,6.3 Q 7.6,5.6 8.8,5.3 Z M 12,8.8 A 3.2,3.2 0 1 0 12,15.2 A 3.2,3.2 0 1 0 12,8.8" Stroke="#E4E6F0" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round" IsVisible="{Binding IsSettingsTab}"/>
+            <Grid Width="48" Height="28" HorizontalAlignment="Center">
+              <Border Width="48" Height="28" CornerRadius="14" Background="#22A68CFF" IsVisible="{Binding IsSettingsTab}"/>
+              <Viewbox Width="21" Height="21" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Canvas Width="24" Height="24">
+                  <Canvas Width="24" Height="24" IsVisible="{Binding !IsSettingsTab}">
+                    <Path Data="M 10.6,3 H 13.4 L 13.9,5.1 C 14.5,5.3 15.1,5.6 15.6,6 L 17.6,5 L 19.6,7 L 18.6,9 C 19,9.5 19.3,10.1 19.5,10.7 L 21.6,11.2 V 14 L 19.5,14.5 C 19.3,15.1 19,15.7 18.6,16.2 L 19.6,18.2 L 17.6,20.2 L 15.6,19.2 C 15.1,19.6 14.5,19.9 13.9,20.1 L 13.4,22.2 H 10.6 L 10.1,20.1 C 9.5,19.9 8.9,19.6 8.4,19.2 L 6.4,20.2 L 4.4,18.2 L 5.4,16.2 C 5,15.7 4.7,15.1 4.5,14.5 L 2.4,14 V 11.2 L 4.5,10.7 C 4.7,10.1 5,9.5 5.4,9 L 4.4,7 L 6.4,5 L 8.4,6 C 8.9,5.6 9.5,5.3 10.1,5.1 Z" Stroke="#8E92A4" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
+                    <Path Data="M 12,9.8 A 2.8,2.8 0 1,0 12,15.4 A 2.8,2.8 0 1,0 12,9.8 Z" Stroke="#8E92A4" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round"/>
+                  </Canvas>
+                  <Canvas Width="24" Height="24" IsVisible="{Binding IsSettingsTab}">
+                    <Path Data="M 10.6,3 H 13.4 L 13.9,5.1 C 14.5,5.3 15.1,5.6 15.6,6 L 17.6,5 L 19.6,7 L 18.6,9 C 19,9.5 19.3,10.1 19.5,10.7 L 21.6,11.2 V 14 L 19.5,14.5 C 19.3,15.1 19,15.7 18.6,16.2 L 19.6,18.2 L 17.6,20.2 L 15.6,19.2 C 15.1,19.6 14.5,19.9 13.9,20.1 L 13.4,22.2 H 10.6 L 10.1,20.1 C 9.5,19.9 8.9,19.6 8.4,19.2 L 6.4,20.2 L 4.4,18.2 L 5.4,16.2 C 5,15.7 4.7,15.1 4.5,14.5 L 2.4,14 V 11.2 L 4.5,10.7 C 4.7,10.1 5,9.5 5.4,9 L 4.4,7 L 6.4,5 L 8.4,6 C 8.9,5.6 9.5,5.3 10.1,5.1 Z M 12,9.8 A 2.8,2.8 0 1,0 12,15.4 A 2.8,2.8 0 1,0 12,9.8 Z" Fill="#FFFFFF" FillRule="EvenOdd"/>
+                  </Canvas>
+                </Canvas>
+              </Viewbox>
             </Grid>
-            <TextBlock Text="Settings" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsSettingsTab}"/>
-            <TextBlock Text="Settings" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#E4E6F0" FontWeight="SemiBold" IsVisible="{Binding IsSettingsTab}"/>
+            <TextBlock Text="Settings" FontSize="11" FontWeight="Normal" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#8E92A4" IsVisible="{Binding !IsSettingsTab}"/>
+            <TextBlock Text="Settings" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" Foreground="#FFFFFF" IsVisible="{Binding IsSettingsTab}"/>
           </StackPanel>
         </Button>
       </Grid>
