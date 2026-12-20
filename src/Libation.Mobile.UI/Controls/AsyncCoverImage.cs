@@ -159,7 +159,7 @@ public sealed class AsyncCoverImage : Image
 
         try
         {
-            return await cached.Value.WaitAsync(token).ConfigureAwait(false);
+            return await cached.Value.Value.WaitAsync(token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
