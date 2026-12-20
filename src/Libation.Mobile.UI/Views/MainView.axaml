@@ -105,77 +105,14 @@
                   </Border>
     </DataTemplate>
   </UserControl.Resources>
-  <UserControl.Styles>
-    <Style Selector="Ellipse.void-ring">
-      <Setter Property="Stroke" Value="#33B8A8FF" />
-      <Setter Property="StrokeThickness" Value="1" />
-    </Style>
-    <Style Selector="Ellipse.void-ring-one">
-      <Style.Animations>
-        <Animation Duration="0:0:2.4" IterationCount="Infinite" PlaybackDirection="Alternate"
-                   Easing="CubicEaseInOut">
-          <KeyFrame Cue="0%">
-            <Setter Property="Opacity" Value="0.25" />
-            <Setter Property="ScaleTransform.ScaleX" Value="0.96" />
-            <Setter Property="ScaleTransform.ScaleY" Value="0.96" />
-          </KeyFrame>
-          <KeyFrame Cue="100%">
-            <Setter Property="Opacity" Value="0.55" />
-            <Setter Property="ScaleTransform.ScaleX" Value="1.04" />
-            <Setter Property="ScaleTransform.ScaleY" Value="1.04" />
-          </KeyFrame>
-        </Animation>
-      </Style.Animations>
-    </Style>
-    <Style Selector="Ellipse.void-ring-two">
-      <Style.Animations>
-        <Animation Duration="0:0:2.4" Delay="0:0:0.15" IterationCount="Infinite"
-                   PlaybackDirection="Alternate" Easing="CubicEaseInOut">
-          <KeyFrame Cue="0%">
-            <Setter Property="Opacity" Value="0.25" />
-            <Setter Property="ScaleTransform.ScaleX" Value="0.96" />
-            <Setter Property="ScaleTransform.ScaleY" Value="0.96" />
-          </KeyFrame>
-          <KeyFrame Cue="100%">
-            <Setter Property="Opacity" Value="0.55" />
-            <Setter Property="ScaleTransform.ScaleX" Value="1.04" />
-            <Setter Property="ScaleTransform.ScaleY" Value="1.04" />
-          </KeyFrame>
-        </Animation>
-      </Style.Animations>
-    </Style>
-    <Style Selector="Ellipse.void-ring-three">
-      <Style.Animations>
-        <Animation Duration="0:0:2.4" Delay="0:0:0.3" IterationCount="Infinite"
-                   PlaybackDirection="Alternate" Easing="CubicEaseInOut">
-          <KeyFrame Cue="0%">
-            <Setter Property="Opacity" Value="0.25" />
-            <Setter Property="ScaleTransform.ScaleX" Value="0.96" />
-            <Setter Property="ScaleTransform.ScaleY" Value="0.96" />
-          </KeyFrame>
-          <KeyFrame Cue="100%">
-            <Setter Property="Opacity" Value="0.55" />
-            <Setter Property="ScaleTransform.ScaleX" Value="1.04" />
-            <Setter Property="ScaleTransform.ScaleY" Value="1.04" />
-          </KeyFrame>
-        </Animation>
-      </Style.Animations>
-    </Style>
-    <Style Selector="Rectangle.void-rift-core">
-      <Style.Animations>
-        <Animation Duration="0:0:1.8" IterationCount="Infinite" PlaybackDirection="Alternate"
-                   Easing="SineEaseInOut">
-          <KeyFrame Cue="0%">
-            <Setter Property="Opacity" Value="0.75" />
-          </KeyFrame>
-          <KeyFrame Cue="100%">
-            <Setter Property="Opacity" Value="1" />
-          </KeyFrame>
-        </Animation>
-      </Style.Animations>
-    </Style>
-  </UserControl.Styles>
-  <Grid RowDefinitions="*,Auto,Auto" Background="#05050A">
+  <Grid x:Name="AppShellRoot" RowDefinitions="*,Auto,Auto" Background="#05050A"
+        Opacity="0" RenderTransformOrigin="50%,50%" RenderTransform="scale(0.98)">
+    <Grid.Transitions>
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut"/>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut"/>
+      </Transitions>
+    </Grid.Transitions>
     <Grid x:Name="MainContentRoot" Grid.Row="0">
       <Grid.Transitions>
         <Transitions>
@@ -2547,93 +2484,6 @@
         </Grid>
       </Grid>
     </Grid>
-    <Border x:Name="VoidSplashOverlay" Grid.RowSpan="3" Background="#05050A"
-            IsVisible="True" Opacity="1" ZIndex="100" IsHitTestVisible="True">
-      <Border.Transitions>
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.25" Easing="CubicEaseOut" />
-        </Transitions>
-      </Border.Transitions>
-      <Grid ClipToBounds="True" Background="#05050A">
-        <Border IsHitTestVisible="False">
-          <Border.Background>
-            <RadialGradientBrush Center="50%,50%" RadiusX="78%" RadiusY="78%">
-              <GradientStops>
-                <GradientStop Color="#286C4DFF" Offset="0" />
-                <GradientStop Color="#0005050A" Offset="1" />
-              </GradientStops>
-            </RadialGradientBrush>
-          </Border.Background>
-        </Border>
-
-        <Grid Width="360" Height="360" HorizontalAlignment="Center" VerticalAlignment="Center"
-              IsHitTestVisible="False">
-          <Ellipse Classes="void-ring void-ring-one" Width="220" Height="220"
-                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                   Stroke="#33B8A8FF" StrokeThickness="1" Fill="Transparent"
-                   RenderTransformOrigin="50%,50%">
-            <Ellipse.RenderTransform>
-              <ScaleTransform ScaleX="1" ScaleY="1" />
-            </Ellipse.RenderTransform>
-          </Ellipse>
-          <Ellipse Classes="void-ring void-ring-two" Width="292" Height="292"
-                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                   Stroke="#33B8A8FF" StrokeThickness="1" Fill="Transparent"
-                   RenderTransformOrigin="50%,50%">
-            <Ellipse.RenderTransform>
-              <ScaleTransform ScaleX="1" ScaleY="1" />
-            </Ellipse.RenderTransform>
-          </Ellipse>
-          <Ellipse Classes="void-ring void-ring-three" Width="356" Height="356"
-                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                   Stroke="#33B8A8FF" StrokeThickness="1" Fill="Transparent"
-                   RenderTransformOrigin="50%,50%">
-            <Ellipse.RenderTransform>
-              <ScaleTransform ScaleX="1" ScaleY="1" />
-            </Ellipse.RenderTransform>
-          </Ellipse>
-
-          <Rectangle Width="14" Height="270" HorizontalAlignment="Center" VerticalAlignment="Center"
-                     Opacity="0.48">
-            <Rectangle.Fill>
-              <LinearGradientBrush StartPoint="50%,0%" EndPoint="50%,100%">
-                <GradientStop Color="#004B369D" Offset="0" />
-                <GradientStop Color="#554B369D" Offset="0.34" />
-                <GradientStop Color="#664B369D" Offset="0.5" />
-                <GradientStop Color="#554B369D" Offset="0.66" />
-                <GradientStop Color="#004B369D" Offset="1" />
-              </LinearGradientBrush>
-            </Rectangle.Fill>
-          </Rectangle>
-          <Rectangle Classes="void-rift-core" Width="2" Height="270"
-                     HorizontalAlignment="Center" VerticalAlignment="Center">
-            <Rectangle.Fill>
-              <LinearGradientBrush StartPoint="50%,0%" EndPoint="50%,100%">
-                <GradientStop Color="#00A68CFF" Offset="0" />
-                <GradientStop Color="#FFA68CFF" Offset="0.39" />
-                <GradientStop Color="#FFFFFFFF" Offset="0.5" />
-                <GradientStop Color="#FFA68CFF" Offset="0.61" />
-                <GradientStop Color="#00A68CFF" Offset="1" />
-              </LinearGradientBrush>
-            </Rectangle.Fill>
-          </Rectangle>
-
-          <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="9" ZIndex="2">
-            <TextBlock Text="VØRATH" FontSize="34" LetterSpacing="10" FontWeight="SemiBold"
-                       HorizontalAlignment="Center" Foreground="#E4E6F0">
-              <TextBlock.Foreground>
-                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                  <GradientStop Color="#FFFFFF" Offset="0" />
-                  <GradientStop Color="#A5A8BC" Offset="1" />
-                </LinearGradientBrush>
-              </TextBlock.Foreground>
-            </TextBlock>
-            <TextBlock Text="BEYOND THE SILENCE" FontSize="11" LetterSpacing="5"
-                       Foreground="#B8BACC" HorizontalAlignment="Center" />
-          </StackPanel>
-        </Grid>
-      </Grid>
-    </Border>
 
   </Grid>
 </UserControl>

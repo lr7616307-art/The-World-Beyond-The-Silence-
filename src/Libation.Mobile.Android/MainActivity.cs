@@ -14,8 +14,9 @@ namespace Libation.Mobile.Android;
     // theme does not satisfy AppCompatDelegate and crashes during onCreate.
     Theme = "@style/VorathLaunchTheme",
     MainLauncher = true,
-    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode | ConfigChanges.KeyboardHidden,
-    LaunchMode = LaunchMode.SingleTask)]
+    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.SmallestScreenSize
+        | ConfigChanges.Density | ConfigChanges.UiMode | ConfigChanges.KeyboardHidden,
+    LaunchMode = LaunchMode.SingleTop)]
 [IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable],
     DataScheme = "vorath", DataHost = "telegram-add")]
 public class MainActivity : AvaloniaMainActivity
@@ -51,6 +52,12 @@ public class MainActivity : AvaloniaMainActivity
         Libation.Mobile.Core.DiagnosticLog.Write($"startup milestone: Avalonia Activity base OnCreate completed at {ColdStartClock.ElapsedMilliseconds}ms");
         HandleAddonIntent(Intent);
         if (savedInstanceState is null && Intent?.GetBooleanExtra("open_player", false) == true) MainView.OpenPlayerFromNotification();
+    }
+
+    public override void OnTrimMemory(TrimMemory level)
+    {
+        base.OnTrimMemory(level);
+        AndroidApp.TrimMemoryCaches(level);
     }
 
     protected override void OnPause()

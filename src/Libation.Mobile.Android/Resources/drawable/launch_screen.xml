@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Pure #000000 behind a full-bleed artwork. The artwork is pre-composed on a black canvas
+     (drawable-nodpi for tall screens, drawable-notlong-nodpi for 16:9) whose edges fade to
+     #000000, so it fills the screen proportionally with no visible box or border. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
   <item>
     <shape android:shape="rectangle">
-      <solid android:color="#05050A"/>
+      <solid android:color="#000000"/>
     </shape>
   </item>
   <item>
     <bitmap
         android:src="@drawable/vorath_splash"
-        android:gravity="center"
+        android:gravity="fill"
         android:filter="true"/>
   </item>
 </layer-list>

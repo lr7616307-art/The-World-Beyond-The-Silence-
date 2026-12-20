@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
@@ -18,12 +17,33 @@ public sealed class AsyncCoverImage : Image
         AvaloniaProperty.Register<AsyncCoverImage, string?>(nameof(CoverPath));
 
     public static readonly StyledProperty<int> DecodeWidthProperty =
-        AvaloniaProperty.Register<AsyncCoverImage, int>(nameof(DecodeWidth), 192);
+        AvaloniaProperty.Register<AsyncCoverImage, int>(nameof(DecodeWidth), 160);
 
-    private const int MaximumCachedCovers = 64;
-    private static readonly ConcurrentDictionary<string, Lazy<Task<Bitmap?>>> BitmapCache =
-        new(StringComparer.Ordinal);
-    private static readonly ConcurrentQueue<string> CacheOrder = new();
+    /// <summary>Decoded covers are kept in a strict byte-bounded LRU (about 15 MB).</summary>
+    public const long MaximumCacheBytes = 15L * 1024 * 1024;
+
+    private sealed class CacheEntry(Lazy<Task<Bitmap?>> value, long bytes)
+    {
+        public Lazy<Task<Bitmap?>> Value { get; } = value;
+        public long Bytes { get; set; } = bytes;
+        public LinkedListNode<string>? Node { get; set; }
+    }
+
+    private static readonly object CacheGate = new();
+    private static readonly Dictionary<string, CacheEntry> BitmapCache = new(StringComparer.Ordinal);
+    private static readonly LinkedList<string> CacheOrder = new(); // most recently used first
+    private static long _cacheBytes;
+
+    /// <summary>Drops every cached decode. Covers already on screen keep their own reference.</summary>
+    public static void ReleaseCache()
+    {
+        lock (CacheGate)
+        {
+            BitmapCache.Clear();
+            CacheOrder.Clear();
+            _cacheBytes = 0;
+        }
+    }
     private static readonly SemaphoreSlim DecodeSlots = new(2, 2);
 
     private CancellationTokenSource? _loadCancellation;
@@ -117,14 +137,24 @@ public sealed class AsyncCoverImage : Image
         var cacheKey = file.Key;
         if (fullPath is null || cacheKey is null) return null;
 
-        var candidate = new Lazy<Task<Bitmap?>>(
-            () => DecodeAsync(fullPath, width),
-            LazyThreadSafetyMode.ExecutionAndPublication);
-        var cached = BitmapCache.GetOrAdd(cacheKey, candidate);
-        if (ReferenceEquals(cached, candidate))
+        CacheEntry cached;
+        lock (CacheGate)
         {
-            CacheOrder.Enqueue(cacheKey);
-            TrimCache();
+            if (BitmapCache.TryGetValue(cacheKey, out var existing))
+            {
+                cached = existing;
+                if (existing.Node is { } node) { CacheOrder.Remove(node); CacheOrder.AddFirst(node); }
+            }
+            else
+            {
+                cached = new CacheEntry(
+                    new Lazy<Task<Bitmap?>>(() => DecodeAsync(fullPath, width, cacheKey), LazyThreadSafetyMode.ExecutionAndPublication),
+                    (long)width * width * 4);
+                BitmapCache[cacheKey] = cached;
+                cached.Node = CacheOrder.AddFirst(cacheKey);
+                _cacheBytes += cached.Bytes;
+                TrimCache();
+            }
         }
 
         try
@@ -137,22 +167,36 @@ public sealed class AsyncCoverImage : Image
         }
         catch (Exception)
         {
-            if (BitmapCache.TryGetValue(cacheKey, out var current) && ReferenceEquals(current, cached))
-                BitmapCache.TryRemove(cacheKey, out _);
+            lock (CacheGate)
+            {
+                if (BitmapCache.TryGetValue(cacheKey, out var current) && ReferenceEquals(current, cached))
+                    RemoveEntry(cacheKey, current);
+            }
             throw;
         }
     }
 
-    private static async Task<Bitmap?> DecodeAsync(string path, int width)
+    private static async Task<Bitmap?> DecodeAsync(string path, int width, string cacheKey)
     {
         await DecodeSlots.WaitAsync().ConfigureAwait(false);
         try
         {
-            return await Task.Run(() =>
+            var bitmap = await Task.Run(() =>
             {
                 using var stream = File.OpenRead(path);
                 return Bitmap.DecodeToWidth(stream, width, BitmapInterpolationMode.MediumQuality);
             }).ConfigureAwait(false);
+            lock (CacheGate)
+            {
+                if (BitmapCache.TryGetValue(cacheKey, out var entry))
+                {
+                    var actual = (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4;
+                    _cacheBytes += actual - entry.Bytes;
+                    entry.Bytes = actual;
+                    TrimCache();
+                }
+            }
+            return bitmap;
         }
         finally
         {
@@ -160,9 +204,20 @@ public sealed class AsyncCoverImage : Image
         }
     }
 
+    private static void RemoveEntry(string key, CacheEntry entry)
+    {
+        BitmapCache.Remove(key);
+        if (entry.Node is { List: not null } node) CacheOrder.Remove(node);
+        _cacheBytes -= entry.Bytes;
+    }
+
+    // Caller holds CacheGate. Least recently used covers go first; the newest entry is always kept.
     private static void TrimCache()
     {
-        while (BitmapCache.Count > MaximumCachedCovers && CacheOrder.TryDequeue(out var oldest))
-            BitmapCache.TryRemove(oldest, out _);
+        while (_cacheBytes > MaximumCacheBytes && CacheOrder.Count > 1 && CacheOrder.Last is { } last)
+        {
+            if (BitmapCache.TryGetValue(last.Value, out var entry)) RemoveEntry(last.Value, entry);
+            else CacheOrder.RemoveLast();
+        }
     }
 }

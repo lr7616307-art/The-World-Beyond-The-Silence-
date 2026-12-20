@@ -20,6 +20,29 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
     {
     }
 
+    /// <summary>
+    /// When the app leaves the foreground (or memory gets tight), drop the decoded cover cache and
+    /// collect, so the process stays small and Android's low-memory killer is less likely to pick it.
+    /// Saved UI state and playback are untouched.
+    /// </summary>
+    internal static void TrimMemoryCaches(global::Android.Content.TrimMemory level)
+    {
+        if (level < global::Android.Content.TrimMemory.UiHidden) return;
+        try
+        {
+            Libation.Mobile.UI.Controls.AsyncCoverImage.ReleaseCache();
+            MainView.SaveUiStateOnPause();
+            GC.Collect();
+        }
+        catch (Exception) { }
+    }
+
+    public override void OnTrimMemory(global::Android.Content.TrimMemory level)
+    {
+        base.OnTrimMemory(level);
+        TrimMemoryCaches(level);
+    }
+
     public override void OnCreate()
     {
         var startupClock = System.Diagnostics.Stopwatch.StartNew();

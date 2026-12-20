@@ -14,7 +14,6 @@ public partial class MainView : UserControl
 {
     private readonly MainViewModel _viewModel;
     private readonly System.Diagnostics.Stopwatch _viewConstructionClock = System.Diagnostics.Stopwatch.StartNew();
-    private CancellationTokenSource? _startupSplashFadeCancellation;
     private static WeakReference<MainView>? _activeView;
     private static IStorageProvider? _lastStorageProvider;
 
@@ -191,7 +190,7 @@ public partial class MainView : UserControl
         InitializeComponent();
         DiagnosticLog.Write($"startup milestone: MainView constructed and XAML loaded in {_viewConstructionClock.ElapsedMilliseconds}ms");
         DataContext = _viewModel;
-        ConfigureVoidSplashOverlay();
+        ConfigureShellReveal();
         // Some Android/Avalonia startup paths do not populate generated x:Name fields.
         // Resolve the controls from the live visual tree so player updates still reach them.
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
@@ -279,80 +278,39 @@ public partial class MainView : UserControl
         _downloadQueue = downloadQueue;
         InitializeComponent();
         DataContext = _viewModel;
-        ConfigureVoidSplashOverlay();
+        ConfigureShellReveal();
         _activeView = new WeakReference<MainView>(this);
         Loaded += MainViewLoaded;
         Unloaded += MainViewUnloaded;
     }
 
-    private void ConfigureVoidSplashOverlay()
+    private void ConfigureShellReveal()
     {
-        var overlay = this.FindControl<Border>("VoidSplashOverlay");
-        if (overlay is null)
-            return;
-
-        overlay.IsVisible = _viewModel.IsInitialLibraryLoading;
-        overlay.Opacity = _viewModel.IsInitialLibraryLoading ? 1 : 0;
+        // The native Android launch screen is the only splash. The shell starts invisible and
+        // is revealed once, with a 220 ms fade and 0.98 -> 1.0 scale, when the first frame is ready.
         _viewModel.PropertyChanged += MainViewModelPropertyChanged;
+    }
+
+    private bool _shellRevealed;
+
+    private void RevealAppShell()
+    {
+        if (_shellRevealed)
+            return;
+        _shellRevealed = true;
+        var shell = this.FindControl<Grid>("AppShellRoot");
+        if (shell is null)
+            return;
+        shell.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)");
+        shell.Opacity = 1;
     }
 
     private void MainViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainViewModel.IsInitialLibraryLoading))
-        {
-            Dispatcher.UIThread.Post(UpdateVoidSplashOverlay, DispatcherPriority.Render);
-            return;
-        }
-
         // IsHomeTab is the first navigation-state notification emitted for a tab
         // selection, so one 200 ms fade is enough for the whole main content surface.
         if (e.PropertyName == nameof(MainViewModel.IsHomeTab))
             Dispatcher.UIThread.Post(FadeMainContentForNavigation, DispatcherPriority.Render);
-    }
-
-    private void UpdateVoidSplashOverlay()
-    {
-        var overlay = this.FindControl<Border>("VoidSplashOverlay");
-        if (overlay is null)
-            return;
-
-        _startupSplashFadeCancellation?.Cancel();
-        if (_viewModel.IsInitialLibraryLoading)
-        {
-            overlay.IsVisible = true;
-            overlay.Opacity = 1;
-            return;
-        }
-
-        if (!overlay.IsVisible)
-            return;
-
-        // Opacity is transitioned by Avalonia; wait only for that 250 ms fade,
-        // then collapse the panel so its infinite shape animations stop entirely.
-        overlay.Opacity = 0;
-        var cancellation = new CancellationTokenSource();
-        _startupSplashFadeCancellation = cancellation;
-        _ = CollapseVoidSplashAfterFadeAsync(overlay, cancellation.Token);
-    }
-
-    private async Task CollapseVoidSplashAfterFadeAsync(Border overlay, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (cancellationToken.IsCancellationRequested || _viewModel.IsInitialLibraryLoading)
-                    return;
-
-                overlay.IsVisible = false;
-                overlay.Opacity = 1;
-            }, DispatcherPriority.Render);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // A renewed load superseded this fade; the overlay remains visible.
-        }
     }
 
     private void FadeMainContentForNavigation()
@@ -372,7 +330,7 @@ public partial class MainView : UserControl
     private void MainViewLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _liveInstance = this;
-        UpdateVoidSplashOverlay();
+        Dispatcher.UIThread.Post(RevealAppShell, DispatcherPriority.Render);
         DiagnosticLog.Write($"startup milestone: MainView attached after {_viewConstructionClock.ElapsedMilliseconds}ms");
         RunPendingTelegramAdd();
         if (this.FindControl<Avalonia.Controls.StackPanel>("AccountContentPanel") is { } accountPanel)
@@ -479,6 +437,9 @@ public partial class MainView : UserControl
             AttachPlaybackStateNotifications();
             RestoreCurrentPlaybackFromLocalState();
 
+            // Tier 2: accounts, network services, queue recovery and the native cores start only
+            // after Home has been interactive for a moment, never competing with the first frames.
+            await Task.Delay(TimeSpan.FromMilliseconds(2500));
             await _viewModel.CompleteStartupInitializationAsync();
 
             await _viewModel.InitializeAudiobookBayAccountAsync();
@@ -1041,7 +1002,6 @@ public partial class MainView : UserControl
         // Do not cancel the ADRM queue when the UI unloads or the activity
         // moves to the background. The foreground notification service keeps
         // the process alive while the worker continues independently of this view.
-        _startupSplashFadeCancellation?.Cancel();
         _playbackProgressTimer.Stop();
         _playbackCheckpointTimer.Stop();
         _sleepTimer.Stop();
