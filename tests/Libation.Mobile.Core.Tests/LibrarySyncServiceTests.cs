@@ -30,6 +30,33 @@ public sealed class LibrarySyncServiceTests
     }
 
     [Fact]
+    public async Task Sync_PutsNewOrUpdatedAudibleBooksBeforeUnchangedBooks()
+    {
+        using var directory = new TemporaryDirectory();
+        var repository = new JsonLibraryRepository(Path.Combine(directory.Path, "library.json"));
+        await repository.ReplaceAllAsync([
+            new Audiobook("provider:existing", "Existing title", "Author", "", "8h", "Library")
+            {
+                LastSyncedOrUpdatedUtcTicks = 1
+            }
+        ]);
+        var service = new LibrarySyncService(new FakeProvider([
+            new RemoteAudiobook("existing", "Existing title", "Author", "", "8h"),
+            new RemoteAudiobook("new", "New title", "Author", "", "8h")
+        ]), repository);
+
+        await service.SyncAsync();
+
+        var saved = (await repository.GetBooksAsync())
+            .Where(book => AudiobookIds.IsAudible(book.Id))
+            .OrderByDescending(book => book.LastSyncedOrUpdatedUtcTicks)
+            .ToArray();
+        Assert.Equal("provider:new", saved[0].Id);
+        Assert.Equal("provider:existing", saved[1].Id);
+        Assert.True(saved[0].LastSyncedOrUpdatedUtcTicks > saved[1].LastSyncedOrUpdatedUtcTicks);
+    }
+
+    [Fact]
     public async Task Sync_PreservesLocallyEditedMetadataForExistingProviderBooks()
     {
         using var directory = new TemporaryDirectory();

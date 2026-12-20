@@ -57,6 +57,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private string _audibleSearchText = string.Empty;
     private int _selectedTabIndex;
     private bool _isDownloadsPageVisible;
+    private string _settingsSubPage = string.Empty;
+    private bool _isQueuePickerVisible;
     private string? _pendingQueueRemovalId;
     private string _queueRemovalConfirmationMessage = string.Empty;
     private bool _isQueueRemovalConfirmationVisible;
@@ -338,7 +340,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (_detailBook?.Id == audiobookId)
             {
                 _detailBook = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
-                OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanScan));
+                OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailCanPlay));
+        OnPropertyChanged(nameof(DetailAudioFileMissing)); OnPropertyChanged(nameof(DetailCanScan));
                 OnPropertyChanged(nameof(DetailChapterLabel));
                 OnPropertyChanged(nameof(HasDetailBookChapters));
                 OnPropertyChanged(nameof(HasNoDetailBookChapters)); OnPropertyChanged(nameof(DetailCanImportChapters));
@@ -1193,7 +1196,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         var wanted = source
             .Where(book => book.Source == AudiobookSource.Torrent)
             .Where(book => string.IsNullOrWhiteSpace(query) || book.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(book => book.LastSyncedOrUpdatedUtcTicks)
+            .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         // Refreshes can arrive from worker threads at the same time; one at a time, and never the same book twice.
         wanted = wanted.DistinctBy(b => b.Id).ToArray();
@@ -1629,7 +1633,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool IsAudibleLibraryTab => _selectedTabIndex == 1 && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
     public bool IsAudibleAccountTab => _selectedTabIndex == 2 && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
     public bool IsSettingsTab => _selectedTabIndex == 3 && !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
-    public bool IsSettingsHomeVisible => IsSettingsTab && !_isDownloadsPageVisible;
+    public bool IsSettingsHomeVisible => IsSettingsTab && !_isDownloadsPageVisible && string.IsNullOrEmpty(_settingsSubPage);
+    public bool IsPlayerSettingsPageVisible => IsSettingsTab && _settingsSubPage == "player" && !_isDownloadsPageVisible;
+    public bool IsDownloadSettingsPageVisible => IsSettingsTab && _settingsSubPage == "download" && !_isDownloadsPageVisible;
+    public bool IsQueuePickerVisible => _isQueuePickerVisible;
     public bool IsDownloadsPageVisible => IsSettingsTab && _isDownloadsPageVisible && !IsFullPlayerVisible && !IsChaptersVisible;
     public bool IsQueueRemovalConfirmationVisible => _isQueueRemovalConfirmationVisible;
     public string? PendingQueueRemovalId => _pendingQueueRemovalId;
@@ -1642,7 +1649,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool HasDetailBookSourceStateLabel => _detailBook?.HasSourceStateLabel == true;
     /// <summary>Imported books can be edited or removed; downloaded Audible books only play and show info.</summary>
     public bool IsMenuBookOwned => _menuBook is not null && !_menuBook.IsProviderCatalogueEntry;
-    public bool DetailCanPlay => _detailBook?.HasPlayableAudio == true;
+    public bool DetailCanPlay => _detailBook?.IsAudioFileAvailable == true;
+    public bool DetailAudioFileMissing => _detailBook is { AudioFilePath: not null } && !_detailBook.IsAudioFileAvailable;
     public bool IsDetailPlayFabVisible => IsBookDetailsVisible && DetailCanPlay && !IsEditVisible;
     public bool DetailCanDownload => IsDetailProviderBook && !DetailCanPlay && !IsDetailPodcast;
     public bool IsDetailProviderBook => _detailBook?.IsProviderCatalogueEntry == true;
@@ -1739,6 +1747,18 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsInProgressFilter));
         OnPropertyChanged(nameof(IsFinishedFilter));
     }
+    public void OpenQueuePicker() { _isQueuePickerVisible = true; OnPropertyChanged(nameof(IsQueuePickerVisible)); }
+    public void CloseQueuePicker() { _isQueuePickerVisible = false; OnPropertyChanged(nameof(IsQueuePickerVisible)); }
+    public void OpenPlayerSettingsPage() { _settingsSubPage = "player"; RaiseSettingsNavigation(); }
+    public void OpenDownloadSettingsPage() { _settingsSubPage = "download"; RaiseSettingsNavigation(); }
+    public void CloseSettingsSubPage() { _settingsSubPage = string.Empty; RaiseSettingsNavigation(); }
+    private void RaiseSettingsNavigation()
+    {
+        OnPropertyChanged(nameof(IsSettingsHomeVisible));
+        OnPropertyChanged(nameof(IsPlayerSettingsPageVisible));
+        OnPropertyChanged(nameof(IsDownloadSettingsPageVisible));
+    }
+
     public void OpenBookDetails(string audiobookId)
     {
         _detailBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId);

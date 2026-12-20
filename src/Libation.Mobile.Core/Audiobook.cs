@@ -190,8 +190,22 @@ public sealed record Audiobook(
     [JsonIgnore]
     public AudiobookSource Source => AudiobookIds.SourceOf(Id);
 
+    /// <summary>UTC ticks of the last Audible add or metadata update.</summary>
+    public long LastSyncedOrUpdatedUtcTicks { get; init; }
+
     [JsonIgnore]
-    public bool HasPlayableAudio => !string.IsNullOrWhiteSpace(AudioFilePath);
+    public bool IsAudioFileAvailable
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(AudioFilePath)) return false;
+            try { return AudioPath.IsReference(AudioFilePath) || File.Exists(AudioFilePath); }
+            catch (Exception) { return false; }
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasPlayableAudio => IsAudioFileAvailable;
 
     public bool CanQueueDownload => !IsProviderCatalogueEntry;
 

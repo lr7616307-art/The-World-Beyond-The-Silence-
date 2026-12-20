@@ -65,7 +65,8 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
         }
     }
     public bool CanBegin => !IsBusy;
-    public bool HasConnectedAccount => _lastState?.Status == AccountConnectionStatus.Connected;
+    // Expired is still a locally configured account: network availability must not hide it.
+    public bool HasConnectedAccount => _lastState?.Status is AccountConnectionStatus.Connected or AccountConnectionStatus.Expired;
     public bool RequiresAndroidRegistrationRefresh => _requiresAndroidRegistrationRefresh;
     public bool CanRefreshAndroidRegistration =>
         HasConnectedAccount && RequiresAndroidRegistrationRefresh && !IsBusy;

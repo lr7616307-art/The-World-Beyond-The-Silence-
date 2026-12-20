@@ -4,6 +4,8 @@ namespace Libation.Mobile.UI.ViewModels;
 
 public sealed partial class MainViewModel
 {
+    public int SkipBackSeconds => PlayerSettingsStore.Current.SkipBackSeconds;
+    public int SkipForwardSeconds => PlayerSettingsStore.Current.SkipForwardSeconds;
     public string SkipBackLabel => $"{PlayerSettingsStore.Current.SkipBackSeconds} seconds";
     public string SkipForwardLabel => $"{PlayerSettingsStore.Current.SkipForwardSeconds} seconds";
     public string DefaultSpeedLabel => $"{PlayerSettingsStore.Current.DefaultSpeed:0.##}×";
@@ -19,6 +21,8 @@ public sealed partial class MainViewModel
     {
         OnPropertyChanged(nameof(SkipBackLabel));
         OnPropertyChanged(nameof(SkipForwardLabel));
+        OnPropertyChanged(nameof(SkipBackSeconds));
+        OnPropertyChanged(nameof(SkipForwardSeconds));
         OnPropertyChanged(nameof(DefaultSpeedLabel));
         OnPropertyChanged(nameof(AutoRewindLabel));
         OnPropertyChanged(nameof(KeepScreenOnLabel));

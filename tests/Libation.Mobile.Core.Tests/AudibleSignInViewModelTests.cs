@@ -67,7 +67,7 @@ public sealed class AudibleSignInViewModelTests
         await viewModel.LoadStatusAsync();
 
         Assert.Equal(1, authenticator.RefreshCount);
-        Assert.False(viewModel.HasConnectedAccount);
+        Assert.True(viewModel.HasConnectedAccount); // A saved expired account remains visible while offline.
         Assert.Equal("Session expired", viewModel.ConnectionStatusLabel);
         Assert.Contains("refresh failed", viewModel.Status, StringComparison.OrdinalIgnoreCase);
         var saved = await sessions.LoadAsync();

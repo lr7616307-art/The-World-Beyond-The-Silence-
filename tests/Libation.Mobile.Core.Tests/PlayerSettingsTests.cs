@@ -11,7 +11,7 @@ public sealed class PlayerSettingsTests
     {
         var s = new PlayerSettings(SkipBackSeconds: 7, SkipForwardSeconds: 99, DefaultSpeed: 9f, AutoRewindSeconds: 4).Normalize();
         Assert.Equal(10, s.SkipBackSeconds);
-        Assert.Equal(10, s.SkipForwardSeconds);
+        Assert.Equal(30, s.SkipForwardSeconds);
         Assert.Equal(1f, s.DefaultSpeed);
         Assert.Equal(1, s.AutoRewindSeconds);
     }

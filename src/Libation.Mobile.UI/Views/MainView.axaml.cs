@@ -589,22 +589,29 @@ public partial class MainView : UserControl
         _viewModel.IsPlayerDetailsPanelVisible = false;
         _viewModel.IsPlayerHistoryPanelVisible = show;
     }
-    private void TogglePlayerDetailsPanelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        var show = !_viewModel.IsPlayerDetailsPanelVisible;
-        _viewModel.IsUpNextPanelVisible = false;
-        _viewModel.IsPlayerHistoryPanelVisible = false;
-        _viewModel.IsPlayerDetailsPanelVisible = show;
-    }
-    private void AddNowPlayingToUpNextClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async void TogglePlayerDetailsPanelClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_viewModel.NowPlayingBook is not { } book) return;
-        var added = _viewModel.AddToUpNext(book.Id);
-        _viewModel.ReportAudioStatus(added ? "Added to Up Next: " + book.Title : "This audiobook is already in Up Next.");
+        _viewModel.OpenBookDetails(book.Id);
+        await _viewModel.LoadProviderBookDetailsAsync(book.Id);
+    }
+    private void OpenQueuePickerClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenQueuePicker();
+    private void CloseQueuePickerClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseQueuePicker();
+    private void QueuePickerBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string id }) return;
+        var book = _viewModel.LocalAudioBooks.FirstOrDefault(item => item.Id == id);
+        if (book is null) return;
+        var added = _viewModel.AddToUpNext(id);
+        _viewModel.ReportAudioStatus(added ? "Added to Queue: " + book.Title : "Already in Queue.");
+        _viewModel.CloseQueuePicker();
         _viewModel.IsUpNextPanelVisible = true;
         _viewModel.IsPlayerHistoryPanelVisible = false;
         _viewModel.IsPlayerDetailsPanelVisible = false;
     }
+    private void OpenPlayerSettingsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenPlayerSettingsPage();
+    private void OpenDownloadSettingsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenDownloadSettingsPage();
+    private void CloseSettingsSubPageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseSettingsSubPage();
 
     private async void PlayUpNextNowClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
@@ -659,12 +666,6 @@ public partial class MainView : UserControl
         _viewModel.ReportAudioStatus("Playing playlist: " + (_viewModel.SelectedPlaylist?.Name ?? "Playlist"));
     }
 
-    private void AddDetailBookToUpNextClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (_viewModel.DetailBook is not { } book) return;
-        var added = _viewModel.AddToUpNext(book.Id);
-        _viewModel.ReportAudioStatus(added ? "Added to Up Next: " + book.Title : "This audiobook is already in Up Next.");
-    }
     private void RemoveUpNextClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { Tag: string audiobookId }) _viewModel.RemoveFromUpNext(audiobookId);
@@ -724,9 +725,10 @@ public partial class MainView : UserControl
             await PlayArchiveOrgAudiobookAsync(book);
             return;
         }
-        if (string.IsNullOrWhiteSpace(book.AudioFilePath))
+        if (string.IsNullOrWhiteSpace(book.AudioFilePath) ||
+            (!AudioPath.IsReference(book.AudioFilePath) && !File.Exists(book.AudioFilePath)))
         {
-            _viewModel.ReportAudioStatus("Import an audio file for this audiobook before playing it.");
+            _viewModel.ReportAudioStatus("Audio file not found or moved");
             return;
         }
         if (_localAudioPlayer is null)

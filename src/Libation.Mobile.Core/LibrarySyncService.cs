@@ -51,7 +51,8 @@ public sealed class LibrarySyncService
                 Description = item.Description?.Trim() ?? string.Empty,
                 CoverImageUrl = NormalizeCoverUrl(item.CoverImageUrl),
                 IsPlayableOnAudible = item.IsPlayableOnAudible,
-                IsDownloadedOnAudible = item.IsDownloadedOnAudible
+                IsDownloadedOnAudible = item.IsDownloadedOnAudible,
+                LastSyncedOrUpdatedUtcTicks = DateTimeOffset.UtcNow.UtcTicks
             });
         }
 
@@ -65,6 +66,8 @@ public sealed class LibrarySyncService
             existingProviderBooks.TryGetValue(remoteBook.Id, out var localBook)
                 ? remoteBook with
                 {
+                    LastSyncedOrUpdatedUtcTicks = MetadataChanged(localBook, remoteBook) || localBook.LastSyncedOrUpdatedUtcTicks == 0
+                        ? DateTimeOffset.UtcNow.UtcTicks : localBook.LastSyncedOrUpdatedUtcTicks,
                     // Preserve cached artwork and non-placeholder user corrections, but
                     // let newly available provider fields replace old null sentinels.
                     Title = IsMissingProviderText(localBook.Title) ? remoteBook.Title : localBook.Title,
@@ -125,11 +128,23 @@ public sealed class LibrarySyncService
             && !ids.Contains(book.Id)
             && (!string.IsNullOrEmpty(book.ParentAsin)
                 || string.Equals(book.Status, "Added from Audible search", StringComparison.Ordinal)));
-        var merged = manual.Concat(mergedProviderBooks).Concat(retainedProviderEntries).ToArray();
+        var merged = manual
+            .Concat(mergedProviderBooks.OrderByDescending(book => book.LastSyncedOrUpdatedUtcTicks))
+            .Concat(retainedProviderEntries.OrderByDescending(book => book.LastSyncedOrUpdatedUtcTicks))
+            .ToArray();
         cancellationToken.ThrowIfCancellationRequested();
         await _repository.ReplaceAllAsync(merged, cancellationToken);
         return mapped.Count;
     }
+
+    private static bool MetadataChanged(Audiobook local, Audiobook remote)
+        => IsMissingProviderText(local.Title) || IsMissingProviderText(local.Author)
+            || !string.Equals(local.Title, remote.Title, StringComparison.Ordinal)
+            || !string.Equals(local.Author, remote.Author, StringComparison.Ordinal)
+            || (!IsMissingProviderText(remote.Narrator) && !string.Equals(local.Narrator, remote.Narrator, StringComparison.Ordinal))
+            || (!IsMissingProviderText(remote.Description) && !string.Equals(local.Description, remote.Description, StringComparison.Ordinal))
+            || (!IsMissingProviderText(remote.Series) && !string.Equals(local.Series, remote.Series, StringComparison.Ordinal))
+            || (!IsMissingProviderText(remote.Genre) && !string.Equals(local.Genre, remote.Genre, StringComparison.Ordinal));
 
     private static bool IsMissingProviderText(string? value)
         => string.IsNullOrWhiteSpace(value)

@@ -72,6 +72,14 @@ public sealed class AudiblePlayableActionTests
     }
 
     [Fact]
+    public void MissingAudioFile_IsNotPlayable()
+    {
+        var book = CreateBook() with { AudioFilePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".m4b") };
+        Assert.False(book.IsAudioFileAvailable);
+        Assert.False(book.HasPlayableAudio);
+    }
+
+    [Fact]
     public void ExistingUnprotectedAudio_StillOffersLocalPlayback()
     {
         var book = CreateBook() with { AudioFilePath = "/private/example.m4b" };
