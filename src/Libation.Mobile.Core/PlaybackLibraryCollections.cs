@@ -125,6 +125,65 @@ public static class PlaybackHistoryStore
     }
 }
 
+/// <summary>A timestamped playback action shown for the currently playing audiobook.</summary>
+public sealed record PlaybackLogEntry(string Id, string AudiobookId, string Title, string Action, string? ChapterTitle, long PositionMilliseconds, DateTimeOffset OccurredAtUtc)
+{
+    public string TimeLabel => OccurredAtUtc.ToLocalTime().ToString("HH:mm");
+    public string DetailLabel => string.IsNullOrWhiteSpace(ChapterTitle)
+        ? $"{Action} · {TimeSpan.FromMilliseconds(Math.Max(0, PositionMilliseconds)):h\\:mm\\:ss}"
+        : $"{Action} · {ChapterTitle} · {TimeSpan.FromMilliseconds(Math.Max(0, PositionMilliseconds)):h\\:mm\\:ss}";
+}
+
+/// <summary>Append-only, local playback event history.</summary>
+public static class PlaybackLogStore
+{
+    private static readonly object Gate = new();
+    private static string? _directory;
+    private static List<PlaybackLogEntry>? _entries;
+    private static readonly JsonSerializerOptions Json = new();
+    public static event Action? Changed;
+    public static void UseDirectory(string? directory) { lock (Gate) { _directory = directory; _entries = null; } }
+    private static string FilePath => Path.Combine(_directory ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "playback-events.json");
+    private static List<PlaybackLogEntry> Load()
+    {
+        if (_entries is not null) return _entries;
+        try { _entries = File.Exists(FilePath) ? JsonSerializer.Deserialize<List<PlaybackLogEntry>>(File.ReadAllText(FilePath), Json) ?? [] : []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { _entries = []; }
+        return _entries;
+    }
+    private static void Save(List<PlaybackLogEntry> entries)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        var temp = FilePath + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(entries, Json));
+        File.Move(temp, FilePath, overwrite: true);
+        _entries = entries;
+    }
+    public static IReadOnlyList<PlaybackLogEntry> GetForBook(string audiobookId, int limit = 60)
+    {
+        if (string.IsNullOrWhiteSpace(audiobookId)) return [];
+        lock (Gate) return Load().Where(e => e.AudiobookId == audiobookId)
+            .OrderByDescending(e => e.OccurredAtUtc).Take(Math.Clamp(limit, 1, 300)).ToArray();
+    }
+    public static PlaybackLogEntry Record(string audiobookId, string title, string action, string? chapterTitle, long positionMilliseconds, DateTimeOffset? now = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        ArgumentException.ThrowIfNullOrWhiteSpace(action);
+        var entry = new PlaybackLogEntry(Guid.NewGuid().ToString("N"), audiobookId, title.Trim(), action.Trim(),
+            string.IsNullOrWhiteSpace(chapterTitle) ? null : chapterTitle.Trim(), Math.Max(0, positionMilliseconds), now ?? DateTimeOffset.UtcNow);
+        lock (Gate)
+        {
+            var entries = Load();
+            entries.Add(entry);
+            if (entries.Count > 2000) entries.RemoveRange(0, entries.Count - 2000);
+            Save(entries);
+        }
+        Changed?.Invoke();
+        return entry;
+    }
+}
+
 /// <summary>A manually ordered next-up queue, independent of the download queue.</summary>
 public sealed record ListeningQueueItem(string AudiobookId, DateTimeOffset AddedAtUtc);
 

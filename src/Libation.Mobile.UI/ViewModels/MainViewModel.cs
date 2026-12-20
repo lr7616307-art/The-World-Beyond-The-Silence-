@@ -285,6 +285,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         HookNoteStoreIfNeeded();
         RefreshNotes();
         RefreshRecentlyPlayedBooks();
+        RefreshPlaybackLog(NowPlayingBook?.Id);
     }
 
     /// <summary>
@@ -1768,6 +1769,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         // appear beside a successfully saved protected backup.
         AudioImportStatus = string.Empty;
         DetailMetadataStatus = string.Empty;
+        // A detail-page navigation dismisses the expanded player and chapter overlay.
+        _isFullPlayerVisible = false;
+        _isChaptersVisible = false;
         _isBookDetailsVisible = true;
         _isBookMenuVisible = false;
         _isInfoVisible = false;

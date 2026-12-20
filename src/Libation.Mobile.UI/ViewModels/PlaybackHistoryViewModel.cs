@@ -7,6 +7,34 @@ namespace Libation.Mobile.UI.ViewModels;
 public sealed partial class MainViewModel
 {
     public ObservableCollection<PlaybackHistoryEntry> PlaybackHistoryEntries { get; } = [];
+    public ObservableCollection<PlaybackLogEntry> PlaybackLogEntries { get; } = [];
+    public bool HasPlaybackLogEntries => PlaybackLogEntries.Count > 0;
+    public bool HasNoPlaybackLogEntries => !HasPlaybackLogEntries;
+
+    public void RefreshPlaybackLog(string? audiobookId)
+    {
+        var entries = string.IsNullOrWhiteSpace(audiobookId) ? Array.Empty<PlaybackLogEntry>() : PlaybackLogStore.GetForBook(audiobookId).ToArray();
+        PlaybackLogEntries.Clear();
+        foreach (var entry in entries) PlaybackLogEntries.Add(entry);
+        OnPropertyChanged(nameof(HasPlaybackLogEntries));
+        OnPropertyChanged(nameof(HasNoPlaybackLogEntries));
+    }
+
+    public async Task RecordPlaybackLogAsync(string audiobookId, string action, long positionMilliseconds, long durationMilliseconds = 0, CancellationToken cancellationToken = default)
+    {
+        var book = _allBooks.FirstOrDefault(item => item.Id == audiobookId);
+        if (book is null) return;
+        var chapters = AudiobookChapterService.Normalize(book.Chapters, durationMilliseconds);
+        var index = AudiobookChapterService.FindCurrentChapterIndex(chapters, Math.Max(0, positionMilliseconds));
+        var chapterTitle = index >= 0 ? chapters[index].Title : null;
+        try
+        {
+            await Task.Run(() => PlaybackLogStore.Record(audiobookId, book.Title, action, chapterTitle, positionMilliseconds), cancellationToken);
+            RefreshPlaybackLog(audiobookId);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { DiagnosticLog.Write("playback event log save failed: " + ex.GetType().Name); }
+    }
     public ObservableCollection<Audiobook> UpNextBooks { get; } = [];
     public bool HasUpNextBooks => UpNextBooks.Count > 0;
     public bool HasNoUpNextBooks => !HasUpNextBooks;

@@ -1614,11 +1614,9 @@
       </Border>
       <Border Grid.Row="5" Margin="16,0,16,8" Padding="12" CornerRadius="16" Background="#171525" BorderBrush="#38334F" BorderThickness="1" IsVisible="{Binding IsPlayerHistoryPanelVisible}">
         <StackPanel Spacing="7"><TextBlock Text="LOGS" FontSize="11" LetterSpacing="2" Foreground="#A68CFF"/>
-          <TextBlock Text="Your listening sessions will appear here." FontSize="12" Opacity="0.7" IsVisible="{Binding HasNoPlaybackHistory}"/>
-          <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto"><ItemsControl ItemsSource="{Binding PlaybackHistoryEntries}"><ItemsControl.ItemTemplate><DataTemplate>
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,2"><StackPanel Spacing="2" VerticalAlignment="Center"><TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="1"/><TextBlock Text="{Binding ChapterTitle}" FontSize="10" Foreground="#A68CFF"/></StackPanel>
-              <Button Grid.Column="1" Tag="{Binding AudiobookId}" Content="▶" Width="34" MinWidth="34" Padding="0" Click="PlayHistoryEntryClicked" ToolTip.Tip="Resume audiobook"/>
-            </Grid>
+          <TextBlock Text="Play, pause and chapter changes for this audiobook will appear here." FontSize="12" Opacity="0.7" IsVisible="{Binding HasNoPlaybackLogEntries}"/>
+          <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto"><ItemsControl ItemsSource="{Binding PlaybackLogEntries}"><ItemsControl.ItemTemplate><DataTemplate>
+            <Grid ColumnDefinitions="48,*" ColumnSpacing="8" Margin="0,3"><TextBlock Text="{Binding TimeLabel}" FontSize="10" Opacity="0.65" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center"><TextBlock Text="{Binding Action}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="1"/><TextBlock Text="{Binding DetailLabel}" FontSize="10" Foreground="#A68CFF" TextWrapping="Wrap"/></StackPanel></Grid>
           </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
         </StackPanel>
       </Border>
@@ -1631,19 +1629,27 @@
           <TextBlock Text="{Binding NowPlayingBook.Description}" FontSize="11" Opacity="0.7" TextWrapping="Wrap" MaxLines="3"/>
         </StackPanel>
       </Border>
-      <Grid Grid.Row="6" Margin="16,0,16,8" ColumnDefinitions="*,*,*" ColumnSpacing="10">
-        <Button Grid.Column="0" Width="76" Height="58" HorizontalAlignment="Center" Padding="0" CornerRadius="18" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="ToggleUpNextPanelClicked" ToolTip.Tip="Queue">
-          <Grid><Path Width="25" Height="25" Stretch="Uniform" Data="M 4,6 H 17 M 4,12 H 17 M 4,18 H 17 M 19,5 V 19" Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round"/>
-            <Border Width="17" Height="17" CornerRadius="9" Background="#A68CFF" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,5,0" IsVisible="{Binding HasUpNextBooks}">
-              <TextBlock Text="{Binding UpNextBooks.Count}" FontSize="9" FontWeight="Bold" Foreground="#080710" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border></Grid>
-        </Button>
-        <Button Grid.Column="1" Width="76" Height="58" HorizontalAlignment="Center" Padding="0" CornerRadius="18" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="TogglePlayerHistoryPanelClicked" ToolTip.Tip="Logs">
-          <Path Width="25" Height="25" Stretch="Uniform" Data="M 12,3 A 9,9 0 1 1 3,12 M 12,7 V 12 L 16,14 M 3,4 V 9 H 8" Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
-        </Button>
-        <Button Grid.Column="2" Width="76" Height="58" HorizontalAlignment="Center" Padding="0" CornerRadius="18" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="TogglePlayerDetailsPanelClicked" ToolTip.Tip="Book details">
-          <Path Width="25" Height="25" Stretch="Uniform" Data="{StaticResource InfoIconGeometry}" Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
-        </Button>
+      <Grid Grid.Row="6" Margin="16,0,16,4" ColumnDefinitions="*,*,*" ColumnSpacing="8">
+        <StackPanel Grid.Column="0" HorizontalAlignment="Center" Spacing="3">
+          <Button Width="58" Height="58" MinWidth="58" MinHeight="58" Padding="0" CornerRadius="29" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="ToggleUpNextPanelClicked" ToolTip.Tip="Up Next">
+            <Grid><Path Width="29" Height="29" Stretch="Uniform" Data="M 4,6 H 13 M 4,12 H 20 M 4,18 H 20 M 16,4 A 4,4 0 1 1 16,12 A 4,4 0 1 1 16,4" Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+              <TextBlock Text="1" FontSize="8" FontWeight="Bold" Foreground="#E4E6F0" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0"/>
+            </Grid>
+          </Button>
+          <TextBlock Text="Up Next" FontSize="10" Opacity="0.75" HorizontalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="3">
+          <Button Width="58" Height="58" MinWidth="58" MinHeight="58" Padding="0" CornerRadius="29" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="TogglePlayerHistoryPanelClicked" ToolTip.Tip="Logs">
+            <Path Width="29" Height="29" Stretch="Uniform" Data="M 8,3 L 3,8 L 8,13 M 3,8 A 9,9 0 1 1 7,3 M 12,7 V 12 L 16,15" Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+          </Button>
+          <TextBlock Text="Logs" FontSize="10" Opacity="0.75" HorizontalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2" HorizontalAlignment="Center" Spacing="3">
+          <Button Width="58" Height="58" MinWidth="58" MinHeight="58" Padding="0" CornerRadius="29" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="TogglePlayerDetailsPanelClicked" ToolTip.Tip="Book Details">
+            <Path Width="29" Height="29" Stretch="Uniform" Data="{StaticResource InfoIconGeometry}" Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+          </Button>
+          <TextBlock Text="Book Details" FontSize="10" Opacity="0.75" HorizontalAlignment="Center"/>
+        </StackPanel>
       </Grid>
 
       <Border Grid.Row="1" Margin="28,12" CornerRadius="18" ClipToBounds="True" Background="#0F0E18"
@@ -1681,7 +1687,7 @@
           <Path Data="{StaticResource PreviousChapterIconGeometry}" Fill="#E4E6F0" Width="22" Height="22" Stretch="Uniform"/>
         </Button>
         <Button Grid.Column="1" Foreground="#E4E6F0" Background="Transparent" BorderThickness="0" ToolTip.Tip="Skip backward" Click="RewindAudioClicked">
-          <Grid Width="42" Height="42"><Path Data="M 11,7 A 15,15 0 1 1 6,20 M 11,7 L 4,7 L 4,14" Stroke="#E4E6F0" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+          <Grid Width="42" Height="42"><Path Data="M 9,3 L 4,8 L 9,13 M 4,8 A 9,9 0 1 0 8,3" Stroke="#E4E6F0" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
             <TextBlock Text="{Binding SkipBackSeconds}" FontSize="10" FontWeight="SemiBold" Foreground="#E4E6F0" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
         </Button>
         <Button x:Name="PlayPauseButton" Grid.Column="2" Width="60" Height="60" MinWidth="60" MinHeight="60" Padding="0"
@@ -1697,7 +1703,7 @@
           </Path>
         </Button>
         <Button Grid.Column="3" Foreground="#E4E6F0" Background="Transparent" BorderThickness="0" ToolTip.Tip="Skip forward" Click="ForwardAudioClicked">
-          <Grid Width="42" Height="42"><Path Data="M 13,7 A 15,15 0 1 0 18,20 M 13,7 L 20,7 L 20,14" Stroke="#E4E6F0" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+          <Grid Width="42" Height="42"><Path Data="M 15,3 L 20,8 L 15,13 M 20,8 A 9,9 0 1 1 16,3" Stroke="#E4E6F0" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
             <TextBlock Text="{Binding SkipForwardSeconds}" FontSize="10" FontWeight="SemiBold" Foreground="#E4E6F0" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
         </Button>
         <Button Grid.Column="4" Foreground="#E4E6F0" Background="Transparent" BorderThickness="0" ToolTip.Tip="Next chapter" Click="NextChapterClicked">
@@ -1705,13 +1711,25 @@
         </Button>
       </Grid>
 
-      <Grid Grid.Row="7" Margin="20,12,20,16" ColumnDefinitions="*,*,*" ColumnSpacing="8">
-        <Button x:Name="PlaybackSpeedButton" Grid.Column="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                Content="Speed · 1.0×" Click="PlaybackSpeedClicked"/>
-        <Button x:Name="SleepTimerButton" Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                Content="⏱ Timer" Click="SleepTimerClicked"/>
-        <Button Grid.Column="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                Content="Chapters" Click="OpenChaptersClicked"/>
+      <Grid Grid.Row="7" Margin="16,0,16,12" ColumnDefinitions="*,*,*" ColumnSpacing="8">
+        <StackPanel Grid.Column="0" HorizontalAlignment="Center" Spacing="3">
+          <Button x:Name="PlaybackSpeedButton" Width="58" Height="58" MinWidth="58" MinHeight="58" Padding="0" CornerRadius="29" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="PlaybackSpeedClicked" ToolTip.Tip="Playback speed">
+            <TextBlock x:Name="PlaybackSpeedValueLabel" Text="1.0×" FontSize="15" FontWeight="SemiBold" Foreground="#E4E6F0"/>
+          </Button>
+          <TextBlock Text="Speed" FontSize="10" Opacity="0.75" HorizontalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="3">
+          <Button x:Name="SleepTimerButton" Width="58" Height="58" MinWidth="58" MinHeight="58" Padding="0" CornerRadius="29" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="SleepTimerClicked" ToolTip.Tip="Sleep timer">
+            <Path Width="27" Height="27" Stretch="Uniform" Data="M 12,4 V 2 M 8,2 H 16 M 18.5,6.5 L 20,5 M 12,7 A 7,7 0 1 1 12,21 A 7,7 0 1 1 12,7 M 12,10 V 14 L 15,16" Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+          </Button>
+          <TextBlock x:Name="SleepTimerCaptionLabel" Text="Timer" FontSize="10" Opacity="0.75" HorizontalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2" HorizontalAlignment="Center" Spacing="3">
+          <Button Width="58" Height="58" MinWidth="58" MinHeight="58" Padding="0" CornerRadius="29" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="OpenChaptersClicked" ToolTip.Tip="Chapters">
+            <Path Width="27" Height="27" Stretch="Uniform" Data="M 5,5 H 19 M 5,12 H 19 M 5,19 H 19 M 2,5 H 2.1 M 2,12 H 2.1 M 2,19 H 2.1" Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+          </Button>
+          <TextBlock Text="Chapters" FontSize="10" Opacity="0.75" HorizontalAlignment="Center"/>
+        </StackPanel>
       </Grid>
 
       <Border x:Name="SleepTimerSheet" Grid.RowSpan="7" IsVisible="False" Background="#CC000000" ZIndex="30"
