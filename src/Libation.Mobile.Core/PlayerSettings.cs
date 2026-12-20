@@ -7,7 +7,7 @@ public sealed record PlayerSettings(
     int SkipBackSeconds = 10,
     int SkipForwardSeconds = 10,
     float DefaultSpeed = 1f,
-    int AutoRewindSeconds = 0,
+    int AutoRewindSeconds = 1,
     bool KeepScreenOn = false,
     bool SilenceTrimming = false,
     int SilenceSensitivity = 0,
@@ -15,9 +15,9 @@ public sealed record PlayerSettings(
     bool FadeAtEnd = false,
     int FadeMilliseconds = 1000)
 {
-    public static readonly int[] SkipChoices = [10, 15, 30, 60];
+    public static readonly int[] SkipChoices = [5, 10, 15, 30];
     public static readonly float[] SpeedChoices = [0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f];
-    public static readonly int[] AutoRewindChoices = [0, 3, 5, 10, 15];
+    public static readonly int[] AutoRewindChoices = [1, 2, 3, 5];
     public static readonly int[] SilenceSensitivityChoices = [0, 1, 2];
     public static readonly int[] FadeChoices = [500, 1000, 2000, 3000, 5000];
 
@@ -30,10 +30,10 @@ public sealed record PlayerSettings(
 
     public PlayerSettings Normalize() => this with
     {
-        SkipBackSeconds = SkipChoices.Contains(SkipBackSeconds) ? SkipBackSeconds : 10,
-        SkipForwardSeconds = SkipChoices.Contains(SkipForwardSeconds) ? SkipForwardSeconds : 10,
-        DefaultSpeed = SpeedChoices.Any(s => Math.Abs(s - DefaultSpeed) < 0.01f) ? DefaultSpeed : 1f,
-        AutoRewindSeconds = AutoRewindChoices.Contains(AutoRewindSeconds) ? AutoRewindSeconds : 0,
+        SkipBackSeconds = SkipBackSeconds >= 30 ? 30 : SkipChoices.Contains(SkipBackSeconds) ? SkipBackSeconds : 10,
+        SkipForwardSeconds = SkipForwardSeconds >= 30 ? 30 : SkipChoices.Contains(SkipForwardSeconds) ? SkipForwardSeconds : 10,
+        DefaultSpeed = 1f,
+        AutoRewindSeconds = AutoRewindSeconds >= 5 ? 5 : AutoRewindChoices.Contains(AutoRewindSeconds) ? AutoRewindSeconds : 1,
         SilenceSensitivity = SilenceSensitivityChoices.Contains(SilenceSensitivity) ? SilenceSensitivity : 0,
         FadeMilliseconds = FadeChoices.Contains(FadeMilliseconds) ? FadeMilliseconds : 1000
     };

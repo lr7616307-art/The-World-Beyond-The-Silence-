@@ -1132,15 +1132,6 @@
                 <Border Height="1" Background="#161424" Margin="0,2"/>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                   <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                    <TextBlock Text="Default playback speed" FontSize="14" FontWeight="SemiBold"/>
-                    <TextBlock Text="{Binding DefaultSpeedLabel}" FontSize="12" Foreground="#A68CFF"/>
-                  </StackPanel>
-                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="CycleDefaultSpeedClicked"/>
-                </Grid>
-                <TextBlock Text="Used when you start a book you have not listened to before. Books you already play remember their own speed." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
-                <Border Height="1" Background="#161424" Margin="0,2"/>
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
                     <TextBlock Text="Rewind when resuming" FontSize="14" FontWeight="SemiBold"/>
                     <TextBlock Text="{Binding AutoRewindLabel}" FontSize="12" Foreground="#A68CFF"/>
                   </StackPanel>
