@@ -1641,27 +1641,6 @@
           <TextBlock Text="{Binding NowPlayingBook.Description}" FontSize="11" Opacity="0.7" TextWrapping="Wrap" MaxLines="3"/>
         </StackPanel>
       </Border>
-      <Grid Grid.Row="6" Margin="16,0,16,4" ColumnDefinitions="*,*,*" ColumnSpacing="8">
-        <StackPanel Grid.Column="0" HorizontalAlignment="Center" Spacing="3">
-          <Button Width="58" Height="58" MinWidth="58" MinHeight="58" Padding="0" CornerRadius="16" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="ToggleUpNextPanelClicked" ToolTip.Tip="Up Next">
-            <Viewbox Width="30" Height="30" Stretch="Uniform"><Canvas Width="24" Height="24"><Path Data="M 3,8 H 6 M 8.5,8 H 11.5 M 3,13 H 6 M 8.5,13 H 21 M 3,18 H 6 M 8.5,18 H 21 M 21,5.5 A 3.3,3.3 0 1 1 14.4,5.5 A 3.3,3.3 0 1 1 21,5.5 Z" Stroke="#E4E6F0" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><TextBlock Canvas.Left="14.4" Canvas.Top="1.6" Width="6.6" TextAlignment="Center" Text="1" FontSize="6" FontWeight="Bold" Foreground="#E4E6F0"/></Canvas></Viewbox>
-          </Button>
-          <TextBlock Text="Up Next" FontSize="10" Opacity="0.75" HorizontalAlignment="Center"/>
-        </StackPanel>
-        <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="3">
-          <Button Width="58" Height="58" MinWidth="58" MinHeight="58" Padding="0" CornerRadius="16" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="TogglePlayerHistoryPanelClicked" ToolTip.Tip="Logs">
-            <Viewbox Width="30" Height="30" Stretch="Uniform"><Canvas Width="24" Height="24"><Path Data="M 6,6 A 8.5,8.5 0 1 1 3.5,12 M 1,9.5 L 3.5,12.3 L 6.3,9.8 M 12,7 V 12 L 15.5,14.5" Stroke="#E4E6F0" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/></Canvas></Viewbox>
-          </Button>
-          <TextBlock Text="Logs" FontSize="10" Opacity="0.75" HorizontalAlignment="Center"/>
-        </StackPanel>
-        <StackPanel Grid.Column="2" HorizontalAlignment="Center" Spacing="3">
-          <Button Width="58" Height="58" MinWidth="58" MinHeight="58" Padding="0" CornerRadius="16" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="TogglePlayerDetailsPanelClicked" ToolTip.Tip="Book Details">
-            <Path Width="28" Height="28" Stretch="Uniform" Data="{StaticResource InfoIconGeometry}" Stroke="#E4E6F0" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/>
-          </Button>
-          <TextBlock Text="Book Details" FontSize="10" Opacity="0.75" HorizontalAlignment="Center"/>
-        </StackPanel>
-      </Grid>
-
       <Border Grid.Row="1" Margin="28,12" CornerRadius="18" ClipToBounds="True" Background="#0F0E18"
               HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="360" MaxHeight="360">
         <Grid>
@@ -1719,24 +1698,76 @@
         </Button>
       </Grid>
 
-      <Grid Grid.Row="7" Margin="16,0,16,12" ColumnDefinitions="*,*,*" ColumnSpacing="8">
-        <StackPanel Grid.Column="0" HorizontalAlignment="Center" Spacing="3">
-          <Button x:Name="PlaybackSpeedButton" Width="58" Height="58" MinWidth="58" MinHeight="58" Padding="0" CornerRadius="16" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="PlaybackSpeedClicked" ToolTip.Tip="Playback speed">
-            <TextBlock x:Name="PlaybackSpeedValueLabel" Text="1.0×" FontSize="15" FontWeight="SemiBold" Foreground="#E4E6F0"/>
+      <Grid Grid.Row="7" Margin="16,0,16,12" ColumnDefinitions="*,*,*,*,*" ColumnSpacing="0">
+        <StackPanel Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5">
+          <Button Width="42" Height="36" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Click="ToggleUpNextPanelClicked" ToolTip.Tip="Up Next">
+            <Viewbox Width="28" Height="28" Stretch="Uniform">
+              <Canvas Width="24" Height="24">
+                <Path Data="M 3,5 H 17 M 3,10 H 13 M 3,15 H 13 M 17,8.5 L 22,12 L 17,15.5 Z"
+                      Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+              </Canvas>
+            </Viewbox>
           </Button>
-          <TextBlock Text="Speed" FontSize="10" Opacity="0.75" HorizontalAlignment="Center"/>
+          <TextBlock Text="Up Next" FontSize="11" Foreground="#E4E6F0" HorizontalAlignment="Center"/>
         </StackPanel>
-        <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="3">
-          <Button x:Name="SleepTimerButton" Width="58" Height="58" MinWidth="58" MinHeight="58" Padding="0" CornerRadius="16" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="SleepTimerClicked" ToolTip.Tip="Sleep timer">
-            <Path Width="27" Height="27" Stretch="Uniform" Data="M 12,4 V 2 M 8,2 H 16 M 18.5,6.5 L 20,5 M 12,7 A 7,7 0 1 1 12,21 A 7,7 0 1 1 12,7 M 12,10 V 14 L 15,16" Stroke="#E4E6F0" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/>
+        <StackPanel Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5">
+          <Button Width="42" Height="36" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Click="TogglePlayerHistoryPanelClicked" ToolTip.Tip="Logs">
+            <Viewbox Width="28" Height="28" Stretch="Uniform">
+              <Canvas Width="24" Height="24">
+                <Path Data="M 6,6 A 8.5,8.5 0 1 1 3.5,12 M 1,9.5 L 3.5,12.3 L 6.3,9.8 M 12,7 V 12 L 15.5,14.5"
+                      Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+              </Canvas>
+            </Viewbox>
           </Button>
-          <TextBlock x:Name="SleepTimerCaptionLabel" Text="Timer" FontSize="10" Opacity="0.75" HorizontalAlignment="Center"/>
+          <TextBlock Text="Logs" FontSize="11" Foreground="#E4E6F0" HorizontalAlignment="Center"/>
         </StackPanel>
-        <StackPanel Grid.Column="2" HorizontalAlignment="Center" Spacing="3">
-          <Button Width="58" Height="58" MinWidth="58" MinHeight="58" Padding="0" CornerRadius="16" Background="#171525" BorderBrush="#38334F" BorderThickness="1" Click="OpenChaptersClicked" ToolTip.Tip="Chapters">
-            <Path Width="27" Height="27" Stretch="Uniform" Data="M 5,5 H 19 M 5,12 H 19 M 5,19 H 19 M 2,5 H 2.1 M 2,12 H 2.1 M 2,19 H 2.1" Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+        <StackPanel Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5">
+          <Button x:Name="PlaybackSpeedButton" Width="42" Height="36" MinWidth="0" MinHeight="0" Padding="0"
+                  Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Click="PlaybackSpeedClicked" ToolTip.Tip="Playback speed">
+            <Viewbox Width="28" Height="28" Stretch="Uniform">
+              <Canvas Width="24" Height="24">
+                <Path Data="M 3.5,18 A 8.5,8.5 0 1 1 20.5,18"
+                      Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round"/>
+                <Path Data="M 12,15 L 17,8"
+                      Stroke="#E4E6F0" StrokeThickness="2" StrokeLineCap="Round"/>
+              </Canvas>
+            </Viewbox>
           </Button>
-          <TextBlock Text="Chapters" FontSize="10" Opacity="0.75" HorizontalAlignment="Center"/>
+          <TextBlock x:Name="PlaybackSpeedValueLabel" Text="1.0×" IsVisible="False"/>
+          <TextBlock Text="Speed" FontSize="11" Foreground="#E4E6F0" HorizontalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Grid.Column="3" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5">
+          <Button x:Name="SleepTimerButton" Width="42" Height="36" MinWidth="0" MinHeight="0" Padding="0"
+                  Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Click="SleepTimerClicked" ToolTip.Tip="Sleep timer">
+            <Viewbox Width="28" Height="28" Stretch="Uniform">
+              <Canvas Width="24" Height="24">
+                <Path Data="M 12,5 A 8,8 0 1 1 12,21 A 8,8 0 1 1 12,5 M 12,1.5 V 4 M 9,1.5 H 15"
+                      Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+                <Path Data="M 12,9 V 13 L 15,15"
+                      Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+              </Canvas>
+            </Viewbox>
+          </Button>
+          <TextBlock x:Name="SleepTimerCaptionLabel" Text="Timer" FontSize="11" Foreground="#E4E6F0" HorizontalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel Grid.Column="4" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5">
+          <Button Width="42" Height="36" MinWidth="0" MinHeight="0" Padding="0" Background="Transparent" BorderThickness="0"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  Click="OpenChaptersClicked" ToolTip.Tip="Chapters">
+            <Viewbox Width="28" Height="28" Stretch="Uniform">
+              <Canvas Width="24" Height="24">
+                <Path Data="M 7,5 H 21 M 7,12 H 21 M 7,19 H 21 M 2.5,5 H 2.6 M 2.5,12 H 2.6 M 2.5,19 H 2.6"
+                      Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+              </Canvas>
+            </Viewbox>
+          </Button>
+          <TextBlock Text="Chapters" FontSize="11" Foreground="#E4E6F0" HorizontalAlignment="Center"/>
         </StackPanel>
       </Grid>
 
