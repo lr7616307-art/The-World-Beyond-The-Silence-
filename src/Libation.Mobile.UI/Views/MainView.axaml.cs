@@ -918,19 +918,19 @@ public partial class MainView : UserControl
 
         if (_sleepTimerEndsAt is not { } endsAt)
         {
-            sleepButton.Content = "⏱ Timer";
+            sleepLabel.Text = "⏱ Timer";
             return;
         }
 
         var remaining = endsAt - DateTimeOffset.UtcNow;
         if (remaining <= TimeSpan.Zero)
         {
-            sleepButton.Content = "⏱ Stopping…";
+            sleepLabel.Text = "⏱ Stopping…";
             return;
         }
 
         var totalSeconds = (int)Math.Ceiling(remaining.TotalSeconds);
-        sleepButton.Content = totalSeconds >= 3600
+        sleepLabel.Text = totalSeconds >= 3600
             ? $"⏱ {totalSeconds / 3600}:{totalSeconds % 3600 / 60:D2}:{totalSeconds % 60:D2}"
             : $"⏱ {totalSeconds / 60:D2}:{totalSeconds % 60:D2}";
     }
