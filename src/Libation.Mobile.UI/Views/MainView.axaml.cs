@@ -1101,13 +1101,6 @@ public partial class MainView : UserControl
                 miniPlayPauseIcon.Stroke = Avalonia.Media.Brushes.White;
             }
         }
-        if (speedButton is not null)
-        {
-            var speed = player?.PlaybackSpeed ?? 1f;
-            var speedLabel = ResolveControl(PlaybackSpeedValueLabel, "PlaybackSpeedValueLabel");
-            if (speedLabel is not null) speedLabel.Text = PlaybackSpeedRules.Format(speed);
-        }
-
         UpdateCurrentChapterUi(position, duration);
 
         // The main timeline represents the entire audiobook, not the current chapter.
