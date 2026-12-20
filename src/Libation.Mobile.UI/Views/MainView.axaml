@@ -1033,8 +1033,22 @@
 
           <StackPanel IsVisible="{Binding IsSettingsTab}" Spacing="16">
             <TextBlock Text="Settings" FontSize="30" FontWeight="Bold" IsVisible="{Binding IsSettingsHomeVisible}"/>
-            <Button Content="Player Settings  ›" HorizontalAlignment="Stretch" Click="OpenPlayerSettingsClicked" IsVisible="{Binding IsSettingsHomeVisible}"/>
-            <Button Content="Download Settings  ›" HorizontalAlignment="Stretch" Click="OpenDownloadSettingsClicked" IsVisible="{Binding IsSettingsHomeVisible}"/>
+            <Border CornerRadius="14" Padding="0" Background="#171525" BorderBrush="#302B45" BorderThickness="1" IsVisible="{Binding IsSettingsHomeVisible}">
+              <Button Background="Transparent" BorderThickness="0" Padding="16,17" HorizontalContentAlignment="Stretch" Click="OpenDownloadSettingsClicked">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <TextBlock Text="Download Settings" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="›" FontSize="24" Foreground="#A68CFF" VerticalAlignment="Center"/>
+                </Grid>
+              </Button>
+            </Border>
+            <Border CornerRadius="14" Padding="0" Background="#171525" BorderBrush="#302B45" BorderThickness="1" IsVisible="{Binding IsSettingsHomeVisible}">
+              <Button Background="Transparent" BorderThickness="0" Padding="16,17" HorizontalContentAlignment="Stretch" Click="OpenPlayerSettingsClicked">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <TextBlock Text="Player Settings" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="›" FontSize="24" Foreground="#A68CFF" VerticalAlignment="Center"/>
+                </Grid>
+              </Button>
+            </Border>
             <Border CornerRadius="16" Padding="14" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1" IsVisible="{Binding IsSettingsHomeVisible}">
               <Button Background="Transparent" BorderThickness="0" Padding="4"
                       HorizontalContentAlignment="Stretch" Click="OpenDownloadsPageClicked">
@@ -1050,7 +1064,7 @@
               </Button>
             </Border>
 <Border CornerRadius="16" Padding="16" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1" IsVisible="{Binding IsDownloadSettingsPageVisible}">
-              <StackPanel Spacing="11"><Grid ColumnDefinitions="Auto,*"><Button Content="‹ Back" Click="CloseSettingsSubPageClicked"/><TextBlock Grid.Column="1" Text="Download Settings" FontSize="19" FontWeight="Bold" VerticalAlignment="Center"/></Grid>
+              <StackPanel Spacing="11"><Grid ColumnDefinitions="Auto,*"><Button Content="‹" Width="42" MinWidth="42" Padding="0" ToolTip.Tip="Back" Click="CloseSettingsSubPageClicked"/><TextBlock Grid.Column="1" Text="Download Settings" FontSize="19" FontWeight="Bold" VerticalAlignment="Center"/></Grid>
                 <TextBlock Text="Download settings" FontSize="19" FontWeight="Bold"/>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                   <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
@@ -1212,7 +1226,7 @@
                 </Grid>
               </StackPanel>
             </Border>
-            <Border CornerRadius="16" Padding="16" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
+            <Border CornerRadius="16" Padding="16" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1" IsVisible="{Binding IsSettingsHomeVisible}">
               <StackPanel Spacing="8">
                 <TextBlock Text="App information" FontSize="18" FontWeight="Bold"/>
                 <TextBlock Text="VØRATH · Beyond the Silence" FontSize="13" Opacity="0.85"/>

@@ -1750,9 +1750,33 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     }
     public void OpenQueuePicker() { _isQueuePickerVisible = true; OnPropertyChanged(nameof(IsQueuePickerVisible)); }
     public void CloseQueuePicker() { _isQueuePickerVisible = false; OnPropertyChanged(nameof(IsQueuePickerVisible)); }
-    public void OpenPlayerSettingsPage() { _settingsSubPage = "player"; RaiseSettingsNavigation(); }
-    public void OpenDownloadSettingsPage() { _settingsSubPage = "download"; RaiseSettingsNavigation(); }
-    public void CloseSettingsSubPage() { _settingsSubPage = string.Empty; RaiseSettingsNavigation(); }
+    public void OpenPlayerSettingsPage()
+    {
+        _selectedTabIndex = 3;
+        _isDownloadsPageVisible = false;
+        _settingsSubPage = "player";
+        ScheduleUiStateSave();
+        RaiseNavigationState();
+        RaiseSettingsNavigation();
+    }
+    public void OpenDownloadSettingsPage()
+    {
+        _selectedTabIndex = 3;
+        _isDownloadsPageVisible = false;
+        _settingsSubPage = "download";
+        ScheduleUiStateSave();
+        RaiseNavigationState();
+        RaiseSettingsNavigation();
+    }
+    public void CloseSettingsSubPage()
+    {
+        _selectedTabIndex = 3;
+        _isDownloadsPageVisible = false;
+        _settingsSubPage = string.Empty;
+        ScheduleUiStateSave();
+        RaiseNavigationState();
+        RaiseSettingsNavigation();
+    }
     private void RaiseSettingsNavigation()
     {
         OnPropertyChanged(nameof(IsSettingsHomeVisible));
@@ -2366,6 +2390,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (_isCoverEditorVisible) { CloseCoverEditor(); return true; }
         if (_isInfoVisible) { CloseBookInfo(); return true; }
         if (_isHomeSearchVisible) { CloseHomeSearch(); return true; }
+        if (!string.IsNullOrEmpty(_settingsSubPage)) { CloseSettingsSubPage(); return true; }
         if (_selectedTabIndex == 1 && (IsLibrarySearchOpen || !string.IsNullOrWhiteSpace(ActiveLibrarySearchText)))
         {
             IsLibrarySearchOpen = false;
