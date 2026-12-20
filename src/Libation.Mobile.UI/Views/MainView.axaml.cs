@@ -417,6 +417,8 @@ public partial class MainView : UserControl
             return;
 
         _playingAudiobookId = currentBook.Id;
+        // The foreground service is authoritative when restoring an already-running session.
+        ShowSpeedInUi(_localAudioPlayer.PlaybackSpeed);
         System.Threading.Interlocked.Increment(ref _playbackSessionGeneration);
         _viewModel.SetNowPlayingBook(currentBook.Id);
         _ = _viewModel.RecordPlaybackHistoryAsync(currentBook.Id, _localAudioPlayer.PositionMilliseconds, _localAudioPlayer.DurationMilliseconds);
@@ -1070,7 +1072,6 @@ public partial class MainView : UserControl
         // keeps elapsed/remaining time fresh between transitions.
         var playPauseButton = ResolveControl(PlayPauseButton, "PlayPauseButton");
         var miniPlayPauseButton = ResolveControl(MiniPlayPauseButton, "MiniPlayPauseButton");
-        var speedButton = ResolveControl(PlaybackSpeedButton, "PlaybackSpeedButton");
         var seekSlider = ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider");
         var positionLabel = ResolveControl(PlaybackPositionLabel, "PlaybackPositionLabel");
         var durationLabel = ResolveControl(PlaybackDurationLabel, "PlaybackDurationLabel");
