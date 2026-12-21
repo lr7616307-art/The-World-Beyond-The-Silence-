@@ -2,7 +2,7 @@
   <UserControl.Styles>
     <Style Selector="TextBlock"><Setter Property="Foreground" Value="#E4E6F0"/></Style>
     <Style Selector="Button"><Setter Property="Background" Value="#171526"/><Setter Property="Foreground" Value="#E4E6F0"/><Setter Property="BorderBrush" Value="#302B49"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="12,9"/></Style>
-    <Style Selector="Button.category"><Setter Property="CornerRadius" Value="18"/><Setter Property="Padding" Value="13,8"/></Style>
+    <Style Selector="Button.category"><Setter Property="CornerRadius" Value="16"/><Setter Property="Padding" Value="5,10"/><Setter Property="MinHeight" Value="66"/><Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
     <Style Selector="Button.primary"><Setter Property="Background" Value="#6E55B8"/><Setter Property="BorderBrush" Value="#A68CFF"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
     <Style Selector="TextBox"><Setter Property="Background" Value="#11101A"/><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="BorderBrush" Value="#302B49"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="12,10"/></Style>
     <Style Selector="ComboBox"><Setter Property="Background" Value="#11101A"/><Setter Property="Foreground" Value="#E4E6F0"/><Setter Property="BorderBrush" Value="#302B49"/></Style>
@@ -70,15 +70,15 @@
             <Button Grid.Column="2" Content="Search" Classes="primary" Click="SearchClicked"/>
           </Grid>
           <TextBlock Text="Filtering" FontSize="17" FontWeight="Bold"/>
-          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
-            <ComboBox x:Name="MediaFilterBox" SelectedIndex="0" SelectionChanged="FilterChanged"><ComboBoxItem Content="Audiobooks"/><ComboBoxItem Content="All audio"/><ComboBoxItem Content="Other audio"/></ComboBox>
-            <ComboBox x:Name="SortBox" Grid.Column="1" SelectedIndex="0" SelectionChanged="FilterChanged"><ComboBoxItem Content="Relevance"/><ComboBoxItem Content="Newest"/><ComboBoxItem Content="Most downloaded"/></ComboBox>
-            <ComboBox x:Name="LanguageBox" Grid.Column="2" SelectedIndex="0" SelectionChanged="FilterChanged"><ComboBoxItem Content="Any language"/><ComboBoxItem Content="English"/><ComboBoxItem Content="Hindi"/></ComboBox>
-          </Grid>
-          <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-            <ComboBox x:Name="FormatBox" SelectedIndex="0" SelectionChanged="FilterChanged"><ComboBoxItem Content="Any format"/><ComboBoxItem Content="MP3"/><ComboBoxItem Content="M4B"/><ComboBoxItem Content="Ogg Vorbis"/><ComboBoxItem Content="FLAC"/></ComboBox>
-            <ComboBox x:Name="SubjectBox" Grid.Column="1" SelectedIndex="0" SelectionChanged="FilterChanged"><ComboBoxItem Content="Any subject"/><ComboBoxItem Content="Literature"/><ComboBoxItem Content="Science Fiction"/><ComboBoxItem Content="Poetry"/><ComboBoxItem Content="History"/><ComboBoxItem Content="Education"/></ComboBox>
-          </Grid>
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <ComboBox x:Name="MediaFilterBox" Width="132" SelectedIndex="0" SelectionChanged="FilterChanged"><ComboBoxItem Content="Audiobooks"/><ComboBoxItem Content="All audio"/><ComboBoxItem Content="Other audio"/></ComboBox>
+              <ComboBox x:Name="SortBox" Width="132" SelectedIndex="0" SelectionChanged="FilterChanged"><ComboBoxItem Content="Relevance"/><ComboBoxItem Content="Newest"/><ComboBoxItem Content="Most downloaded"/></ComboBox>
+              <ComboBox x:Name="LanguageBox" Width="132" SelectedIndex="0" SelectionChanged="FilterChanged"><ComboBoxItem Content="Any language"/><ComboBoxItem Content="English"/><ComboBoxItem Content="Hindi"/></ComboBox>
+              <ComboBox x:Name="FormatBox" Width="132" SelectedIndex="0" SelectionChanged="FilterChanged"><ComboBoxItem Content="Any format"/><ComboBoxItem Content="MP3"/><ComboBoxItem Content="M4B"/><ComboBoxItem Content="Ogg Vorbis"/><ComboBoxItem Content="FLAC"/></ComboBox>
+              <ComboBox x:Name="SubjectBox" Width="132" SelectedIndex="0" SelectionChanged="FilterChanged"><ComboBoxItem Content="Any subject"/><ComboBoxItem Content="Literature"/><ComboBoxItem Content="Science Fiction"/><ComboBoxItem Content="Poetry"/><ComboBoxItem Content="History"/><ComboBoxItem Content="Education"/></ComboBox>
+            </StackPanel>
+          </ScrollViewer>
           <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Search results" FontSize="17" FontWeight="Bold"/><TextBlock Grid.Column="1" Text="{Binding TotalResults, StringFormat='{}{0} items'}" FontSize="11" Opacity="0.6"/></Grid>
           <ProgressBar Height="4" IsIndeterminate="True" IsVisible="{Binding IsLoading}"/>
           <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasNoResults}" Foreground="#D7B8FF" TextWrapping="Wrap"/>
@@ -103,23 +103,23 @@
       <ScrollViewer IsVisible="{Binding IsCatalogueSectionVisible}" ClipToBounds="True" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="12">
           <TextBlock Text="Choose a collection or category" FontSize="11" Opacity="0.65"/>
-          <WrapPanel>
-            <Button Content="Audiobooks" Tag="Audiobooks" Classes="category" Click="CategoryClicked"/>
-            <Button Content="Classic Literature" Tag="Classic Literature" Classes="category" Click="CategoryClicked"/>
-            <Button Content="Science Fiction" Tag="Science Fiction" Classes="category" Click="CategoryClicked"/>
-            <Button Content="Poetry and Stories" Tag="Poetry and Stories" Classes="category" Click="CategoryClicked"/>
-            <Button Content="Radio and Drama" Tag="Radio and Drama" Classes="category" Click="CategoryClicked"/>
-            <Button Content="Educational Audio" Tag="Educational Audio" Classes="category" Click="CategoryClicked"/>
-            <Button Content="Hindi" Tag="Hindi" Classes="category" Click="CategoryClicked"/>
-            <Button Content="English" Tag="English" Classes="category" Click="CategoryClicked"/>
-            <Button Content="All Audio" Tag="All Audio" Classes="category" Click="CategoryClicked"/>
-          </WrapPanel>
-          <TextBlock Text="Filtering" FontSize="17" FontWeight="Bold"/>
-          <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-            <ComboBox x:Name="CatalogueSortBox" SelectedIndex="1" SelectionChanged="CatalogueFilterChanged"><ComboBoxItem Content="Relevance"/><ComboBoxItem Content="Newest"/><ComboBoxItem Content="Most downloaded"/></ComboBox>
-            <ComboBox x:Name="CatalogueLanguageBox" Grid.Column="1" SelectedIndex="0" SelectionChanged="CatalogueFilterChanged"><ComboBoxItem Content="Any language"/><ComboBoxItem Content="English"/><ComboBoxItem Content="Hindi"/></ComboBox>
+          <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+            <Button Grid.Row="0" Grid.Column="0" Content="Audiobooks" Tag="Audiobooks" Classes="category" Click="CategoryClicked"/>
+            <Button Grid.Row="0" Grid.Column="1" Content="Classic Literature" Tag="Classic Literature" Classes="category" Click="CategoryClicked"/>
+            <Button Grid.Row="0" Grid.Column="2" Content="Science Fiction" Tag="Science Fiction" Classes="category" Click="CategoryClicked"/>
+            <Button Grid.Row="1" Grid.Column="0" Content="Poetry &amp; Stories" Tag="Poetry and Stories" Classes="category" Click="CategoryClicked"/>
+            <Button Grid.Row="1" Grid.Column="1" Content="Radio &amp; Drama" Tag="Radio and Drama" Classes="category" Click="CategoryClicked"/>
+            <Button Grid.Row="1" Grid.Column="2" Content="Educational Audio" Tag="Educational Audio" Classes="category" Click="CategoryClicked"/>
+            <Button Grid.Row="2" Grid.Column="0" Content="Hindi" Tag="Hindi" Classes="category" Click="CategoryClicked"/>
+            <Button Grid.Row="2" Grid.Column="1" Content="English" Tag="English" Classes="category" Click="CategoryClicked"/>
+            <Button Grid.Row="2" Grid.Column="2" Content="All Audio" Tag="All Audio" Classes="category" Click="CategoryClicked"/>
           </Grid>
-          <ComboBox x:Name="CatalogueSubjectBox" SelectedIndex="0" SelectionChanged="CatalogueFilterChanged"><ComboBoxItem Content="Any subject"/><ComboBoxItem Content="Literature"/><ComboBoxItem Content="Science Fiction"/><ComboBoxItem Content="Poetry"/><ComboBoxItem Content="History"/><ComboBoxItem Content="Education"/></ComboBox>
+          <TextBlock Text="Filtering" FontSize="17" FontWeight="Bold"/>
+          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="7">
+            <ComboBox x:Name="CatalogueSortBox" SelectedIndex="1" SelectionChanged="CatalogueFilterChanged"><ComboBoxItem Content="Newest"/><ComboBoxItem Content="Relevance"/><ComboBoxItem Content="Most downloaded"/></ComboBox>
+            <ComboBox x:Name="CatalogueLanguageBox" Grid.Column="1" SelectedIndex="0" SelectionChanged="CatalogueFilterChanged"><ComboBoxItem Content="Any language"/><ComboBoxItem Content="English"/><ComboBoxItem Content="Hindi"/></ComboBox>
+            <ComboBox x:Name="CatalogueSubjectBox" Grid.Column="2" SelectedIndex="0" SelectionChanged="CatalogueFilterChanged"><ComboBoxItem Content="Any subject"/><ComboBoxItem Content="Literature"/><ComboBoxItem Content="Science Fiction"/><ComboBoxItem Content="Poetry"/><ComboBoxItem Content="History"/><ComboBoxItem Content="Education"/></ComboBox>
+          </Grid>
           <Grid ColumnDefinitions="*,Auto"><TextBlock Text="Latest audiobooks" FontSize="17" FontWeight="Bold"/><TextBlock Grid.Column="1" Text="{Binding TotalResults, StringFormat='{}{0} items'}" FontSize="11" Opacity="0.6"/></Grid>
           <ProgressBar Height="4" IsIndeterminate="True" IsVisible="{Binding IsLoading}"/>
           <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding HasNoResults}" Foreground="#D7B8FF" TextWrapping="Wrap"/>
@@ -157,8 +157,29 @@
         <TextBlock Text="{Binding ItemSubjects, StringFormat='Subjects: {0}'}" FontSize="12" TextWrapping="Wrap"/>
         <TextBlock Text="{Binding ItemIdentifier, StringFormat='Identifier: {0}'}" FontSize="11" Opacity="0.65"/>
         <Border CornerRadius="10" Background="#11101A" Padding="12"><StackPanel Spacing="4"><TextBlock Text="{Binding AccessLabel}" Foreground="#B9A5FF" FontWeight="Bold"/><TextBlock Text="{Binding AccessExplanation}" FontSize="11" TextWrapping="Wrap"/><TextBlock Text="{Binding ItemRights, StringFormat='Rights: {0}'}" FontSize="11" TextWrapping="Wrap"/></StackPanel></Border>
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="8"><Button Content="Listen" Classes="primary" Click="ListenClicked" IsEnabled="{Binding CanListen}"/><Button Grid.Column="1" Content="Download" Click="DownloadOptionsClicked" IsEnabled="{Binding CanDownload}"/></Grid>
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="8"><Button Content="{Binding AddToLibraryButtonLabel}" Click="AddClicked" IsEnabled="{Binding CanAddToLibrary}"/><Button Grid.Column="1" Content="Open Archive.org" Click="OpenOriginalClicked"/></Grid><Button Content="Share item link" Click="ShareClicked" HorizontalAlignment="Left"/>
+        <Border Background="#171526" BorderBrush="#302B49" BorderThickness="1" CornerRadius="20" Padding="12">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+              <Button MinHeight="104" Background="#7655C8" BorderBrush="#A68CFF" Click="ListenClicked" IsEnabled="{Binding CanListen}" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                <StackPanel Spacing="9" HorizontalAlignment="Center"><TextBlock Text="♫" FontSize="25" HorizontalAlignment="Center"/><TextBlock Text="Listen" FontSize="14" FontWeight="SemiBold"/></StackPanel>
+              </Button>
+              <Button Grid.Column="1" MinHeight="104" Click="DownloadOptionsClicked" IsEnabled="{Binding CanDownload}" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                <StackPanel Spacing="9" HorizontalAlignment="Center"><TextBlock Text="↓" FontSize="25" HorizontalAlignment="Center"/><TextBlock Text="Download" FontSize="14" FontWeight="SemiBold"/></StackPanel>
+              </Button>
+              <Button Grid.Column="2" MinHeight="104" Click="AddClicked" IsEnabled="{Binding CanAddToLibrary}" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                <StackPanel Spacing="6" HorizontalAlignment="Center"><TextBlock Text="♧" FontSize="25" HorizontalAlignment="Center"/><TextBlock Text="{Binding AddToLibraryButtonLabel}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center"/></StackPanel>
+              </Button>
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+              <Button MinHeight="86" Click="OpenOriginalClicked" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                <StackPanel Spacing="8" HorizontalAlignment="Left"><TextBlock Text="↗" FontSize="23"/><TextBlock Text="Open Archive.org" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
+              </Button>
+              <Button Grid.Column="1" MinHeight="86" Click="ShareClicked" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                <StackPanel Spacing="8" HorizontalAlignment="Left"><TextBlock Text="♧" FontSize="23"/><TextBlock Text="Share item link" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/></StackPanel>
+              </Button>
+            </Grid>
+          </StackPanel>
+        </Border>
         <TextBlock Text="{Binding TrackCountLabel}" FontSize="15" FontWeight="Bold"/>
         <ItemsControl ItemsSource="{Binding TrackGroups}"><ItemsControl.ItemTemplate><DataTemplate>
           <Border Background="#0F0E18" BorderBrush="#302B49" BorderThickness="1" CornerRadius="12" Padding="10" Margin="0,0,0,8">
@@ -179,7 +200,7 @@
                       <StackPanel Spacing="2">
                         <TextBlock Text="{Binding Version, FallbackValue='Original'}" FontSize="12" FontWeight="SemiBold" Foreground="#D7C8FF"/>
                         <TextBlock Text="{Binding Format}" FontSize="10" Opacity="0.75"/>
-                        <TextBlock Text="{Binding SizeBytes, StringFormat='{}{0} bytes'}" FontSize="10" Opacity="0.55"/>
+                        <TextBlock Text="{Binding DisplaySize}" FontSize="11" Opacity="0.7"/>
                       </StackPanel>
                       <Button Grid.Column="1" Content="▶" Tag="{Binding}" Click="TrackPlayClicked" ToolTip.Tip="Play this version"/>
                       <Button Grid.Column="2" Content="↓" Tag="{Binding}" Click="TrackDownloadClicked" ToolTip.Tip="Download this version"/>
@@ -194,8 +215,8 @@
       <ScrollViewer IsVisible="{Binding IsDownloadSelectionVisible}" ClipToBounds="True" HorizontalScrollBarVisibility="Disabled"><StackPanel Spacing="13">
         <TextBlock Text="{Binding ItemTitle}" FontSize="15" TextWrapping="Wrap"/><TextBlock Text="Only files approved by Archive.org access checks can be queued." FontSize="12" Opacity="0.7" TextWrapping="Wrap"/>
         <ComboBox x:Name="DownloadScopeBox" SelectedIndex="2" SelectionChanged="DownloadScopeChanged"><ComboBoxItem Content="Complete audiobook"/><ComboBoxItem Content="Individual track"/><ComboBoxItem Content="Selected files"/></ComboBox>
-        <TextBlock Text="Choose audio versions" FontWeight="SemiBold"/><Grid ColumnDefinitions="*,*" ColumnSpacing="8"><Button Content="Select recommended" Click="SelectRecommendedClicked"/><Button Grid.Column="1" Content="Clear selection" Click="ClearSelectionClicked"/></Grid><TextBlock Text="{Binding SelectedVersionCount, StringFormat='{}{0} versions selected'}" FontSize="11" Foreground="#B9A5FF"/><TextBlock Text="{Binding SelectedTrackDisplay, StringFormat='Selected individual track: {0}'}" FontSize="11" Foreground="#B9A5FF" TextWrapping="Wrap"/><ItemsControl ItemsSource="{Binding SelectableTracks}"><ItemsControl.ItemTemplate><DataTemplate><Border Background="#11101A" CornerRadius="9" Padding="8" Margin="0,0,0,5"><Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="7"><CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Spacing="2"><TextBlock Text="{Binding ChapterLabel}" FontSize="10" Foreground="#A68CFF"/><TextBlock Text="{Binding Label}" TextWrapping="Wrap"/></StackPanel><Button Grid.Column="2" Content="Use" Tag="{Binding}" Click="SelectTrackClicked"/></Grid></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-        <TextBlock Text="{Binding DownloadEstimate, StringFormat='Estimated size: {0}'}" FontSize="12"/><TextBlock Text="{Binding DownloadRestriction}" FontSize="11" Opacity="0.7" TextWrapping="Wrap"/><ProgressBar Height="4" IsIndeterminate="True" IsVisible="{Binding IsEvaluatingAccess}"/><Button Content="Start download" Classes="primary" Click="StartDownloadClicked" IsEnabled="{Binding CanDownload}"/><TextBlock Text="{Binding StatusMessage}" Foreground="#D7B8FF" TextWrapping="Wrap"/>
+        <TextBlock Text="Choose audio versions" FontWeight="SemiBold"/><Grid ColumnDefinitions="*,*" ColumnSpacing="8"><Button Content="Select recommended" Click="SelectRecommendedClicked"/><Button Grid.Column="1" Content="Clear selection" Click="ClearSelectionClicked"/></Grid><TextBlock Text="{Binding SelectedVersionCount, StringFormat='{}{0} versions selected'}" FontSize="11" Foreground="#B9A5FF"/><TextBlock Text="{Binding SelectedTrackDisplay, StringFormat='Selected individual track: {0}'}" FontSize="11" Foreground="#B9A5FF" TextWrapping="Wrap"/><ItemsControl ItemsSource="{Binding SelectableTracks}"><ItemsControl.ItemTemplate><DataTemplate><Border Background="#11101A" CornerRadius="9" Padding="8" Margin="0,0,0,5"><Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="7"><CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Spacing="2"><TextBlock Text="{Binding ChapterLabel}" FontSize="10" Foreground="#A68CFF"/><TextBlock Text="{Binding Label}" TextWrapping="Wrap"/></StackPanel><Button Grid.Column="2" Content="Select version" Tag="{Binding}" Click="SelectTrackClicked" ToolTip.Tip="Choose this version for individual download"/></Grid></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        <TextBlock Text="{Binding DownloadEstimate, StringFormat='Estimated download: {0}'}" FontSize="13" FontWeight="SemiBold"/><TextBlock Text="{Binding DownloadRestriction}" FontSize="11" Opacity="0.7" TextWrapping="Wrap"/><ProgressBar Height="4" IsIndeterminate="True" IsVisible="{Binding IsEvaluatingAccess}"/><Button Content="Start download" Classes="primary" Click="StartDownloadClicked" IsEnabled="{Binding CanDownload}"/><TextBlock Text="{Binding StatusMessage}" Foreground="#D7B8FF" TextWrapping="Wrap"/>
       </StackPanel></ScrollViewer>
       <ProgressBar Height="4" VerticalAlignment="Top" IsIndeterminate="True" IsVisible="{Binding IsLoading}"/>
     </Grid>
