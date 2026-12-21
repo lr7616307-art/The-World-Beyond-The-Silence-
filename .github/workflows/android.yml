@@ -2,7 +2,7 @@ name: Android lab build
 
 on:
   push:
-    branches: [ pass46-base, main, claude/telegram-audiobook-bay, claude/archive-org-integration ]
+    branches: [ A1, pass46-base, main, claude/telegram-audiobook-bay, claude/archive-org-integration ]
   workflow_dispatch:
 
 jobs:
