@@ -80,7 +80,19 @@ public sealed record ArchiveOrgAudioTrack(
     long? SizeBytes = null,
     string? Format = null,
     string? Version = null,
-    IReadOnlyList<ArchiveOrgChapter>? Chapters = null);
+    IReadOnlyList<ArchiveOrgChapter>? Chapters = null)
+{
+    public string DisplaySize => SizeBytes is long bytes ? FormatSize(bytes) : "Size unavailable";
+
+    private static string FormatSize(long bytes)
+    {
+        if (bytes < 0) return "Size unavailable";
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024L * 1024) return $"{bytes / 1024d:0.##} KB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024d * 1024):0.##} MB";
+        return $"{bytes / (1024d * 1024 * 1024):0.##} GB";
+    }
+}
 
 /// <summary>Optional chapter timing supplied by a catalogue or embedded track manifest.</summary>
 public sealed record ArchiveOrgChapter(string? Title, long? StartPositionMilliseconds, int Order = 0);
