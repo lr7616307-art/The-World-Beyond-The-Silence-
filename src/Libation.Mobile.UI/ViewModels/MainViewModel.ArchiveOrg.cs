@@ -71,6 +71,23 @@ public sealed partial class MainViewModel
         return _allBooks.First(entry => entry.Id == book.Id);
     }
 
+    public async Task<Audiobook> SetArchiveOrgCoverImagePathAsync(
+        string audiobookId,
+        string coverImagePath,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(coverImagePath);
+        var book = _allBooks.FirstOrDefault(entry => entry.Id == audiobookId)
+            ?? throw new InvalidOperationException("The Archive.org audiobook is no longer in the library.");
+        var updated = book with { CoverImagePath = coverImagePath };
+        await _repository.UpsertAsync(updated, cancellationToken);
+        _allBooks = await _repository.GetBooksAsync(cancellationToken);
+        ApplyFilter(_allBooks);
+        RefreshFreeLibraryBooks(_allBooks);
+        return _allBooks.First(entry => entry.Id == audiobookId);
+    }
+
     public Audiobook? FindArchiveOrgBookForPlayback(string? playbackReference)
     {
         if (string.IsNullOrWhiteSpace(playbackReference)) return null;
