@@ -116,7 +116,7 @@
           </Grid>
           <TextBlock Text="Filtering" FontSize="17" FontWeight="Bold"/>
           <Grid ColumnDefinitions="*,*,*" ColumnSpacing="7">
-            <ComboBox x:Name="CatalogueSortBox" SelectedIndex="1" SelectionChanged="CatalogueFilterChanged"><ComboBoxItem Content="Newest"/><ComboBoxItem Content="Relevance"/><ComboBoxItem Content="Most downloaded"/></ComboBox>
+            <ComboBox x:Name="CatalogueSortBox" SelectedIndex="1" SelectionChanged="CatalogueFilterChanged"><ComboBoxItem Content="Relevance"/><ComboBoxItem Content="Newest"/><ComboBoxItem Content="Most downloaded"/></ComboBox>
             <ComboBox x:Name="CatalogueLanguageBox" Grid.Column="1" SelectedIndex="0" SelectionChanged="CatalogueFilterChanged"><ComboBoxItem Content="Any language"/><ComboBoxItem Content="English"/><ComboBoxItem Content="Hindi"/></ComboBox>
             <ComboBox x:Name="CatalogueSubjectBox" Grid.Column="2" SelectedIndex="0" SelectionChanged="CatalogueFilterChanged"><ComboBoxItem Content="Any subject"/><ComboBoxItem Content="Literature"/><ComboBoxItem Content="Science Fiction"/><ComboBoxItem Content="Poetry"/><ComboBoxItem Content="History"/><ComboBoxItem Content="Education"/></ComboBox>
           </Grid>
@@ -182,12 +182,12 @@
         </Border>
         <TextBlock Text="{Binding TrackCountLabel}" FontSize="15" FontWeight="Bold"/>
         <ItemsControl ItemsSource="{Binding TrackGroups}"><ItemsControl.ItemTemplate><DataTemplate>
-          <Border Background="#0F0E18" BorderBrush="#302B49" BorderThickness="1" CornerRadius="12" Padding="10" Margin="0,0,0,8">
+          <Border Background="#11101A" BorderBrush="#39334F" BorderThickness="1" CornerRadius="16" Padding="13" Margin="0,0,0,9">
             <StackPanel Spacing="8">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                 <StackPanel Spacing="2">
-                  <TextBlock Text="{Binding ChapterLabel}" FontSize="10" Foreground="#A68CFF"/>
-                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding ChapterLabel}" FontSize="11" FontWeight="Bold" LetterSpacing="1" Foreground="#B99AFF"/>
+                  <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap"/>
                 </StackPanel>
                 <Border Grid.Column="1" Background="#211D35" CornerRadius="10" Padding="8,4" VerticalAlignment="Center">
                   <TextBlock Text="{Binding VersionCountLabel}" FontSize="10" Foreground="#C8B8FF"/>
@@ -195,10 +195,10 @@
               </Grid>
               <ItemsControl ItemsSource="{Binding Versions}">
                 <ItemsControl.ItemTemplate><DataTemplate>
-                  <Border Background="#171526" CornerRadius="9" Padding="9" Margin="0,0,0,4">
+                  <Border Background="#1A1728" CornerRadius="12" Padding="11" Margin="0,0,0,5">
                     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                       <StackPanel Spacing="2">
-                        <TextBlock Text="{Binding Version, FallbackValue='Original'}" FontSize="12" FontWeight="SemiBold" Foreground="#D7C8FF"/>
+                        <TextBlock Text="{Binding Version, FallbackValue='Original'}" FontSize="14" FontWeight="Bold" Foreground="#D7C8FF"/>
                         <TextBlock Text="{Binding Format}" FontSize="10" Opacity="0.75"/>
                         <TextBlock Text="{Binding DisplaySize}" FontSize="11" Opacity="0.7"/>
                       </StackPanel>
