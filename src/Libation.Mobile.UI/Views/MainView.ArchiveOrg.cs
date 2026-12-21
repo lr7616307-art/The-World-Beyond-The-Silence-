@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using System.Security.Cryptography;
+using System.Text;
 using Libation.Mobile.Core;
 using Libation.Mobile.Core.ArchiveOrg;
 using Libation.Mobile.UI.ViewModels;
@@ -125,18 +127,43 @@ public partial class MainView
         try
         {
             var book = await _viewModel.AddArchiveOrgItemAsync(metadata);
+            if (_downloadQueue is null)
+                throw new InvalidOperationException("The shared Downloads queue is unavailable.");
+
+            var displayTitle = $"{book.Title} · {track.Title ?? track.FileName}";
+            await _downloadQueue.EnqueueProviderAsync(book.Id, displayTitle);
+            await _downloadQueue.UpdateStatusAsync(book.Id, DownloadStatus.Downloading);
+            await _viewModel.RefreshDownloadQueueAsync();
+
             var now = DateTimeOffset.UtcNow;
-            var queueItem = new DownloadQueueItem(book.Id, DownloadStatus.Queued, now, now, DisplayTitle: book.Title);
+            var queueItem = new DownloadQueueItem(book.Id, DownloadStatus.Downloading, now, now, DisplayTitle: displayTitle);
             var progress = new Progress<DownloadQueueProgress>(value =>
+            {
+                _ = _downloadQueue.UpdateProgressAsync(book.Id, value.BytesReceived, value.TotalBytes);
                 _viewModel.ReportDownloadSettingsStatus(value.TotalBytes is > 0
-                    ? $"Archive.org · {value.Percentage:0}% · {value.BytesReceived / 1048576d:0.0} MB"
-                    : $"Archive.org · {value.BytesReceived / 1048576d:0.0} MB downloaded"));
+                    ? $"Archive.org · {value.Percentage:0}% · {FormatArchiveOrgBytes(value.BytesReceived)} of {FormatArchiveOrgBytes(value.TotalBytes.Value)}"
+                    : $"Archive.org · {FormatArchiveOrgBytes(value.BytesReceived)} downloaded");
+            });
             var stagingPath = await _archiveOrgTrackDownloads!.DownloadAsync(queueItem, track, progress);
             var updated = await _viewModel.SaveArchiveOrgDownloadedTrackAsync(metadata, track, stagingPath);
+            await _downloadQueue.UpdateStatusAsync(book.Id, DownloadStatus.Completed);
+            await _viewModel.RefreshDownloadQueueAsync();
             _viewModel.ReportAudioStatus($"Downloaded “{track.Title ?? track.FileName}” into “{updated.Title}”.");
         }
         catch (Exception exception)
         {
+            if (_downloadQueue is not null)
+            {
+                try
+                {
+                    await _downloadQueue.UpdateStatusAsync(
+                        AudiobookIds.ForArchiveOrg(metadata.Identifier),
+                        DownloadStatus.Failed,
+                        SafeArchiveOrgError(exception));
+                    await _viewModel.RefreshDownloadQueueAsync();
+                }
+                catch { /* Preserve the original transfer error. */ }
+            }
             _viewModel.ReportAudioStatus($"Could not download “{track.Title ?? track.FileName}”: " + SafeArchiveOrgError(exception));
         }
     }
@@ -170,6 +197,7 @@ public partial class MainView
         }
         try
         {
+            book = await EnsureArchiveOrgArtworkAsync(book);
             var generation = System.Threading.Interlocked.Increment(ref _playbackSessionGeneration);
             var title = string.IsNullOrWhiteSpace(book.StreamingTrackTitle)
                 ? book.Title : book.Title + " — " + book.StreamingTrackTitle;
@@ -190,6 +218,55 @@ public partial class MainView
         {
             _viewModel.ReportAudioStatus("Archive.org streaming failed: " + SafeArchiveOrgError(exception));
         }
+    }
+
+    private async Task<Audiobook> EnsureArchiveOrgArtworkAsync(Audiobook book)
+    {
+        if (!string.IsNullOrWhiteSpace(book.CoverImagePath) && File.Exists(book.CoverImagePath))
+            return book;
+        if (!Uri.TryCreate(book.CoverImageUrl, UriKind.Absolute, out var coverUri) ||
+            coverUri.Scheme != Uri.UriSchemeHttps ||
+            !coverUri.Host.Equals("archive.org", StringComparison.OrdinalIgnoreCase))
+            return book;
+
+        try
+        {
+            var directory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "archiveorg-covers");
+            Directory.CreateDirectory(directory);
+            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(book.Id))).ToLowerInvariant();
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            using var response = await client.GetAsync(coverUri);
+            response.EnsureSuccessStatusCode();
+            var mediaType = response.Content.Headers.ContentType?.MediaType;
+            var extension = mediaType switch
+            {
+                "image/png" => ".png",
+                "image/webp" => ".webp",
+                "image/jpeg" => ".jpg",
+                _ => ".jpg"
+            };
+            var path = Path.Combine(directory, key + extension);
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            if (bytes.Length == 0 || bytes.Length > 12 * 1024 * 1024)
+                return book;
+            await File.WriteAllBytesAsync(path, bytes);
+            return await _viewModel.SetArchiveOrgCoverImagePathAsync(book.Id, path);
+        }
+        catch (Exception exception)
+        {
+            DiagnosticLog.Write("Archive.org cover artwork could not be cached: " + SafeArchiveOrgError(exception));
+            return book;
+        }
+    }
+
+    private static string FormatArchiveOrgBytes(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024L * 1024) return $"{bytes / 1024d:0.##} KB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024d * 1024):0.##} MB";
+        return $"{bytes / (1024d * 1024 * 1024):0.##} GB";
     }
 
     private async void ArchiveOrgOpenOriginalRequested(Uri uri)
