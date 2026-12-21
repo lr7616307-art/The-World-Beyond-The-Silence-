@@ -71,6 +71,7 @@ public partial class MainView
         try
         {
             var book = await _viewModel.AddArchiveOrgItemAsync(metadata);
+            book = await EnsureArchiveOrgArtworkAsync(book);
             _archiveOrgPage?.ViewModel.MarkAddedToLibrary(metadata.Identifier);
             _viewModel.ReportAudioStatus($"Added “{book.Title}” to Free Library.");
         }
@@ -86,6 +87,7 @@ public partial class MainView
         try
         {
             var book = await _viewModel.AddArchiveOrgItemAsync(metadata);
+            book = await EnsureArchiveOrgArtworkAsync(book);
             if (_downloadQueue is null)
                 throw new InvalidOperationException("The shared download queue is unavailable.");
             await _viewModel.EnqueueSourceDownloadAsync(book);
@@ -127,6 +129,7 @@ public partial class MainView
         try
         {
             var book = await _viewModel.AddArchiveOrgItemAsync(metadata);
+            book = await EnsureArchiveOrgArtworkAsync(book);
             if (_downloadQueue is null)
                 throw new InvalidOperationException("The shared Downloads queue is unavailable.");
 
