@@ -50,7 +50,7 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
     public string FormatFilter { get => format; set => Set(ref format, value); }
     public string MediaFilter { get => media; set => Set(ref media, value); }
     public string Sort { get => sort; set => Set(ref sort, value); }
-    public string DownloadScope { get => scope; set => Set(ref scope, value); }
+    public string DownloadScope { get => scope; set { if (Set(ref scope, value)) Raise(nameof(DownloadEstimate)); } }
     public bool IsLoading { get => loading; private set { if (Set(ref loading, value)) Raise(nameof(IsBusy)); Raise(nameof(HasNoResults)); } }
     public bool IsLoadingMore { get => loadingMore; private set { if (Set(ref loadingMore, value)) Raise(nameof(IsBusy)); } }
     public bool IsBusy => loading || loadingMore;
@@ -110,7 +110,7 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
     public ArchiveOrgItemMetadata? SelectedItem { get => selected; private set => Set(ref selected, value); }
     public ArchiveOrgAccessDecision? ItemAccess { get => itemAccess; private set => Set(ref itemAccess, value); }
     public ArchiveOrgAudioTrack? SelectedTrack { get => selectedTrack; private set { if (Set(ref selectedTrack, value)) Raise(nameof(SelectedTrackDisplay)); } }
-    public string SelectedTrackDisplay => SelectedTrack is null ? "No track selected" : SelectedTrack.FileName;
+    public string SelectedTrackDisplay => SelectedTrack is null ? "No version selected" : $"{SelectedTrack.Format ?? "Audio"} · {SelectedTrack.Version ?? "Original"}";
     public int SelectedVersionCount => SelectableTracks.Count(entry => entry.IsSelected);
     public ArchiveOrgAccessDecision? SelectedTrackAccess { get => trackAccess; private set => Set(ref trackAccess, value); }
     public string ItemTitle => selected?.Title ?? selected?.Identifier ?? "Archive.org item";
@@ -131,7 +131,23 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
     public bool IsAddingToLibrary => addingToLibrary;
     public string AddToLibraryButtonLabel => inLibrary ? "✓ In Library" : addingToLibrary ? "Adding…" : "Add to library";
     public string TrackCountLabel => $"{TrackGroups.Count} chapters · {Tracks.Count} audio versions";
-    public string DownloadEstimate => SelectedTrack?.SizeBytes is long n ? SizeLabel(n) : "Size not reported";
+    public string DownloadEstimate
+    {
+        get
+        {
+            if (scope == "Individual track")
+                return SelectedTrack?.SizeBytes is long individualSize
+                    ? SizeLabel(individualSize)
+                    : "Select a version to estimate its size";
+
+            var selected = SelectableTracks.Where(entry => entry.IsSelected).Select(entry => entry.Track).ToArray();
+            if (selected.Length == 0) return "Select audio files to calculate the total";
+            var knownSizes = selected.Where(track => track.SizeBytes is >= 0).Sum(track => track.SizeBytes!.Value);
+            return selected.Any(track => track.SizeBytes is null)
+                ? $"At least {SizeLabel(knownSizes)} · some file sizes unavailable"
+                : SizeLabel(knownSizes);
+        }
+    }
     public string DownloadRestriction => ItemAccess?.IsAllowed == true ? "Only access-approved audio files can be downloaded." : AccessExplanation;
 
     public Task InitializeAsync() { section = "Discover"; return SearchAsync(); }
@@ -209,7 +225,13 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
         {
             var metadata = await catalogue.GetMetadataAsync(item.Identifier);
             var decision = await access.EvaluateItemAccessAsync(metadata);
-            var tracks = resolver.ResolveAudioTracks(metadata).OrderBy(x => x.Order).ThenBy(x => x.FileName, StringComparer.OrdinalIgnoreCase).ToArray();
+            var tracks = resolver.ResolveAudioTracks(metadata)
+                .OrderBy(x => x.Order)
+                .ThenBy(x => ReadBitrate(x.Version ?? x.FileName) ?? int.MaxValue)
+                .ThenBy(x => x.SizeBytes ?? long.MaxValue)
+                .ThenBy(x => x.Format, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.FileName, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
             SelectedItem = metadata; ItemAccess = decision;
             inLibrary = libraryIdentifiers.Contains(metadata.Identifier);
             addingToLibrary = false;
@@ -225,13 +247,23 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
                 entry.PropertyChanged += (_, args) =>
                 {
                     if (args.PropertyName == nameof(ArchiveOrgTrackSelection.IsSelected))
+                    {
                         Raise(nameof(SelectedVersionCount));
+                        Raise(nameof(DownloadEstimate));
+                    }
                 };
                 SelectableTracks.Add(entry);
             }
             TrackGroups.Clear();
             foreach (var group in tracks.GroupBy(track => track.Order).OrderBy(group => group.Key))
-                TrackGroups.Add(new ArchiveOrgTrackGroup(group.Key, group.ToArray()));
+            {
+                var versions = group
+                    .OrderBy(track => ReadBitrate(track.Version ?? track.FileName) ?? int.MaxValue)
+                    .ThenBy(track => track.SizeBytes ?? long.MaxValue)
+                    .ThenBy(track => track.Format, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                TrackGroups.Add(new ArchiveOrgTrackGroup(group.Key, versions));
+            }
             SelectRecommendedQuality();
             Formats.Clear(); foreach (var f in tracks.Select(x => x.Format).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase)) Formats.Add(f!);
             SelectedTrack = Tracks.FirstOrDefault(); SelectedTrackAccess = null;
@@ -259,7 +291,7 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
         foreach (var group in SelectableTracks.GroupBy(entry => entry.Track.Order))
         {
             var preferred = group
-                .OrderByDescending(entry => ReadBitrate(entry.Track.Version ?? entry.Track.FileName))
+                .OrderByDescending(entry => ReadBitrate(entry.Track.Version ?? entry.Track.FileName) ?? 0)
                 .ThenByDescending(entry => entry.Track.SizeBytes ?? 0)
                 .FirstOrDefault();
             if (preferred is not null) preferred.IsSelected = true;
@@ -273,14 +305,23 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
         Raise(nameof(SelectedVersionCount));
     }
 
-    private static int ReadBitrate(string value)
+    private static int? ReadBitrate(string value)
     {
         var match = Regex.Match(value, @"(?i)(?<rate>\d{2,4})\s*(?:kbps|kb|kbit(?:/s)?|k)");
-        return match.Success && int.TryParse(match.Groups["rate"].Value, out var rate) ? rate : 0;
+        return match.Success && int.TryParse(match.Groups["rate"].Value, out var rate) ? rate : null;
     }
 
     public void BackFromDownloadSelection() { IsDownloadSelectionVisible = false; IsDetailsVisible = true; }
-    public void SelectTrack(ArchiveOrgAudioTrack track) { SelectedTrack = track; SelectedTrackAccess = null; RaiseDetails(); }
+    public void SelectTrack(ArchiveOrgAudioTrack track)
+    {
+        SelectedTrack = track;
+        SelectedTrackAccess = null;
+        foreach (var entry in SelectableTracks.Where(entry => entry.Track.Order == track.Order))
+            entry.IsSelected = ReferenceEquals(entry.Track, track) || entry.Track == track;
+        Raise(nameof(SelectedVersionCount));
+        Raise(nameof(DownloadEstimate));
+        RaiseDetails();
+    }
 
     public async Task PlayTrackAsync(ArchiveOrgAudioTrack? track = null)
     {
@@ -402,7 +443,14 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
         return text.Trim();
     }
     private static string Join(IEnumerable<string>? values) => values is null ? "" : string.Join(", ", values.Where(x => !string.IsNullOrWhiteSpace(x)));
-    private static string SizeLabel(long n) => n >= 1073741824 ? $"{n / 1073741824d:0.0} GB" : n >= 1048576 ? $"{n / 1048576d:0.0} MB" : $"{n / 1024d:0} KB";
+    private static string SizeLabel(long n)
+    {
+        if (n < 0) return "Size unavailable";
+        if (n < 1024) return $"{n} B";
+        if (n < 1024L * 1024) return $"{n / 1024d:0.##} KB";
+        if (n < 1024L * 1024 * 1024) return $"{n / (1024d * 1024):0.##} MB";
+        return $"{n / (1024d * 1024 * 1024):0.##} GB";
+    }
     private void RaiseDetails() { foreach (var p in new[] { nameof(ItemTitle), nameof(ItemAuthor), nameof(ItemNarrator), nameof(ItemDescription), nameof(ItemLanguage), nameof(ItemYear), nameof(ItemSubjects), nameof(ItemRights), nameof(ItemIdentifier), nameof(AccessLabel), nameof(AccessExplanation), nameof(CanListen), nameof(CanDownload), nameof(CanAddToLibrary), nameof(IsInLibrary), nameof(IsAddingToLibrary), nameof(AddToLibraryButtonLabel), nameof(TrackCountLabel), nameof(DownloadEstimate), nameof(DownloadRestriction) }) Raise(p); }
     private bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null) { if (EqualityComparer<T>.Default.Equals(field, value)) return false; field = value; Raise(name); return true; }
     private void Raise([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
