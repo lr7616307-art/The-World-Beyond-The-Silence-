@@ -129,7 +129,7 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
     public bool CanAddToLibrary => selected is not null && ItemAccess?.IsAllowed == true && !inLibrary && !addingToLibrary;
     public bool IsInLibrary => inLibrary;
     public bool IsAddingToLibrary => addingToLibrary;
-    public string AddToLibraryButtonLabel => inLibrary ? "✓ In Library" : addingToLibrary ? "Adding…" : "Add to library";
+    public string AddToLibraryButtonLabel => inLibrary ? "✓ In Library" : addingToLibrary ? "Saving…" : "Save to library";
     public string TrackCountLabel => $"{TrackGroups.Count} chapters · {Tracks.Count} audio versions";
     public string DownloadEstimate
     {
@@ -462,7 +462,7 @@ public sealed class ArchiveOrgTrackSelection : INotifyPropertyChanged
     private bool isSelected;
     public ArchiveOrgTrackSelection(ArchiveOrgAudioTrack track) => Track = track;
     public ArchiveOrgAudioTrack Track { get; }
-    public string Label => $"{Track.Title ?? Track.FileName} · {Track.Version ?? Track.Format ?? "Original"}";
+    public string Label => $"{Track.Title ?? Track.FileName} · {Track.Format ?? "Audio"} · {Track.Version ?? "Original"} · {Track.DisplaySize}";
     public string ChapterLabel => $"Chapter {Track.Order:D2}";
     public bool IsSelected
     {
