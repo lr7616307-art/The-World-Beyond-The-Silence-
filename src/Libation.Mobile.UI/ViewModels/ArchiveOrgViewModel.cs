@@ -55,8 +55,8 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
     public bool IsLoadingMore { get => loadingMore; private set { if (Set(ref loadingMore, value)) Raise(nameof(IsBusy)); } }
     public bool IsBusy => loading || loadingMore;
     public bool HasMore { get => hasMore; private set => Set(ref hasMore, value); }
-    public bool IsDetailsVisible { get => detailsVisible; private set { if (Set(ref detailsVisible, value)) Raise(nameof(IsSearchVisible)); } }
-    public bool IsDownloadSelectionVisible { get => downloadVisible; private set { if (Set(ref downloadVisible, value)) Raise(nameof(IsSearchVisible)); } }
+    public bool IsDetailsVisible { get => detailsVisible; private set { if (Set(ref detailsVisible, value)) RaiseSectionVisibility(); } }
+    public bool IsDownloadSelectionVisible { get => downloadVisible; private set { if (Set(ref downloadVisible, value)) RaiseSectionVisibility(); } }
     public bool IsSearchVisible => !detailsVisible && !downloadVisible;
     public bool IsDiscoverVisible => !detailsVisible && !downloadVisible && section == "Discover";
     public bool IsSearchSectionVisible => !detailsVisible && !downloadVisible && section == "Search";
