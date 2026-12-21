@@ -20,7 +20,7 @@ public sealed class ArchiveOrgCatalogueService : IArchiveOrgCatalogueService
 
     private static readonly string[] DefaultFields =
     [
-        "identifier", "title", "creator", "description", "language", "year", "date",
+        "identifier", "title", "creator", "description", "language", "narrator", "format", "year", "date",
         "subject", "collection", "mediatype", "licenseurl", "rights"
     ];
 
@@ -80,7 +80,12 @@ public sealed class ArchiveOrgCatalogueService : IArchiveOrgCatalogueService
                 identifier, GetString(doc, "title"), GetString(doc, "description"),
                 GetStringList(doc, "creator"), GetStringList(doc, "subject"),
                 GetString(doc, "mediatype"), GetString(doc, "date") ?? GetString(doc, "year"),
-                GetString(doc, "collection") ?? GetString(doc, "collectiontitle")));
+                GetString(doc, "collection") ?? GetString(doc, "collectiontitle"))
+            {
+                Narrator = GetString(doc, "narrator"),
+                Language = string.Join(", ", GetStringList(doc, "language")),
+                Format = string.Join(", ", GetStringList(doc, "format"))
+            });
         }
 
         var result = new ArchiveOrgSearchPage(items, page, rows, total);
@@ -208,7 +213,7 @@ public sealed class ArchiveOrgCatalogueService : IArchiveOrgCatalogueService
     {
         var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "identifier", "title", "description", "creator", "creator_sort", "subject", "language",
+            "identifier", "title", "description", "creator", "creator_sort", "subject", "language", "narrator", "format",
             "publisher", "date", "year", "collection", "mediatype", "rights", "licenseurl"
         };
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

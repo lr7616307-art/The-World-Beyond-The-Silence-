@@ -169,7 +169,7 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
             if (media == "Other audio") terms.Add("-collection:(audio_bookspoetry OR librivoxaudio)");
             var order = sort switch { "Newest" => "date desc", "Most downloaded" => "downloads desc", _ => null };
             var query = new ArchiveOrgSearchQuery(string.Join(" AND ", terms), page, 30, order,
-                new[] { "identifier", "title", "description", "creator", "subject", "mediatype", "date", "collection" });
+                new[] { "identifier", "title", "description", "creator", "subject", "mediatype", "date", "collection", "narrator", "language", "format" });
             var result = await catalogue.SearchAsync(query);
             var ids = Results.Select(x => x.Identifier).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var item in result.Items.Where(x => !string.IsNullOrWhiteSpace(x.Identifier) && ids.Add(x.Identifier)))

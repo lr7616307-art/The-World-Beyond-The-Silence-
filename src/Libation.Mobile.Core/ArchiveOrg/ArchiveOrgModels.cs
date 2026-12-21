@@ -17,7 +17,20 @@ public sealed record ArchiveOrgSearchItem(
     IReadOnlyList<string>? Subjects = null,
     string? Mediatype = null,
     string? Date = null,
-    string? Collection = null);
+    string? Collection = null)
+{
+    public string DisplayTitle => !string.IsNullOrWhiteSpace(Title) &&
+        !string.Equals(Title.Trim(), Identifier, StringComparison.OrdinalIgnoreCase)
+        ? Title.Trim() : "Untitled audiobook";
+    public string DisplayCreator => Creators?.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "Author not listed";
+    public string DisplayNarrator => string.IsNullOrWhiteSpace(Narrator) ? string.Empty : "Narrator · " + Narrator;
+    public string DisplayLanguageFormat => string.Join(" · ", new[] { Language, Format }
+        .Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!.Trim())
+        .Distinct(StringComparer.OrdinalIgnoreCase));
+    public string? Narrator { get; init; }
+    public string? Language { get; init; }
+    public string? Format { get; init; }
+}
 
 /// <summary>One page of catalogue results and the server-reported total hit count.</summary>
 public sealed record ArchiveOrgSearchPage(
