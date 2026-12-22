@@ -660,34 +660,17 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             throw new TelegramDownloadException("This file was removed from the Telegram channel or group.");
         var fileId = file.GetInt32();
 
-        string? local;
         try
         {
-            var progress = new ImmediateProgress(done => bytesWritten.Report(Math.Max(resumeFrom, done)));
-            local = await TelegramFiles.DownloadAsync(account, client, fileId, progress, cancellationToken);
+            var progress = new ImmediateProgress(done => bytesWritten.Report(done));
+            await TelegramFiles.DownloadToStreamAsync(
+                account, client, fileId, destination, resumeFrom, progress, cancellationToken);
         }
-        catch (TdException ex) when (ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase))
+        catch (TdException ex) when (ex.Message.Contains("FLOOD_WAIT", StringComparison.OrdinalIgnoreCase) || ex.Code == 429)
         {
             var digits = new string(ex.Message.Where(char.IsDigit).ToArray());
             throw new TelegramFloodWaitException(int.TryParse(digits, out var s) ? s : 30);
         }
-        if (local is null || !File.Exists(local)) throw new TelegramDownloadException("Telegram could not provide this file. Please retry.");
-
-        // TDLib keeps its own copy; hand the bytes on from where the caller stopped, then free the space.
-        await using (var input = new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 256 * 1024, useAsync: true))
-        {
-            input.Seek(resumeFrom, SeekOrigin.Begin);
-            var buffer = new byte[256 * 1024];
-            var written = resumeFrom;
-            int read;
-            while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
-            {
-                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                written += read;
-                bytesWritten.Report(written);
-            }
-        }
-        try { await client.SendAsync(Td.Request("deleteFile", ("file_id", fileId)), CancellationToken.None); } catch (Exception) { }
     }
 
     private sealed class ImmediateProgress(Action<long> action) : IProgress<long>

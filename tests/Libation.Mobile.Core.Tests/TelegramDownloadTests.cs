@@ -33,10 +33,12 @@ public sealed class TelegramDownloadTests : IDisposable
         public List<long> Downloaded = [];
         public long? FailOn;
         public bool CrashMidway;
+        public bool PauseMidway;
         public long LastResumeFrom = -1;
         public async Task DownloadAsync(TelegramMediaItem item, Stream destination, long resumeFrom, IProgress<long> bytes, CancellationToken c = default)
         {
             LastResumeFrom = resumeFrom;
+            if (PauseMidway) { PauseMidway = false; await destination.WriteAsync(new byte[700_000], c); throw new OperationCanceledException("paused"); }
             if (CrashMidway) { CrashMidway = false; await destination.WriteAsync(new byte[700_000], c); throw new InvalidOperationException("connection lost"); }
             if (FailOn == item.MessageId) { FailOn = null; await destination.WriteAsync(new byte[10], c); throw new TelegramDownloadException("boom"); }
             Downloaded.Add(item.MessageId);
@@ -88,6 +90,25 @@ public sealed class TelegramDownloadTests : IDisposable
         Assert.Equal(1000, last.TotalBytes);
         // Progress carries on from the first part's bytes instead of restarting.
         Assert.Contains(progress.Items, p => p.Stage == DownloadStages.Downloading && p.BytesReceived == 400);
+    }
+
+    [Fact]
+    public async Task PausedDownload_RetainsPartialFile_AndResumesAtLastWholeChunk()
+    {
+        var files = new FakeFiles { PauseMidway = true };
+        var store = new Store(File_(31, "Paused.mp3", size: 1_500_000));
+        var transport = Transport(store, files);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            transport.FetchAsync(Item(31), new Capture()));
+
+        var partial = Assert.Single(Directory.GetFiles(Path.Combine(_root, "staging"), "*.part", SearchOption.AllDirectories));
+        Assert.Equal(700_000, new FileInfo(partial).Length);
+
+        var path = await transport.FetchAsync(Item(31), new Capture());
+        Assert.Equal(ITelegramFileSource.ChunkSize, files.LastResumeFrom);
+        Assert.Equal(1_500_000, new FileInfo(path).Length);
+        Assert.Empty(Directory.GetFiles(Path.Combine(_root, "staging"), "*.part", SearchOption.AllDirectories));
     }
 
     [Fact]
