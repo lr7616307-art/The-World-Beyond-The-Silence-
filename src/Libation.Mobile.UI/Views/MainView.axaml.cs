@@ -54,7 +54,6 @@ public partial class MainView : UserControl
     }
     private ILocalAudioPlayer? _localAudioPlayer;
     private TelegramCatalogueService? _telegramCatalogue;
-    private ITelegramProgressiveFileSource? _telegramProgressiveFileSource;
     private readonly IDownloadQueue? _downloadQueue;
     private readonly DownloadQueueWorker? _downloadWorker;
     private readonly IAudioDownloadCompletionHandler? _downloadCompletionHandler;
@@ -136,7 +135,6 @@ public partial class MainView : UserControl
             repository, dataDirectory, () => constructedViewModel?.CurrentDownloadSettings.DeleteArchivesAfterImport ?? false));
         var telegramMessageSource = MeasureStartupStep("Telegram message source factory", () => PlatformTelegramMessageSourceFactory?.Invoke());
         var audiobookBayAccountService = MeasureStartupStep("Audiobook Bay account factory", () => PlatformAudiobookBayAccountServiceFactory?.Invoke());
-        _telegramProgressiveFileSource = telegramMessageSource as ITelegramProgressiveFileSource;
         _telegramCatalogue = telegramMessageSource is { } catalogueSource
             ? new TelegramCatalogueService(catalogueSource, telegramStore, repository) { CoverDirectory = coverDirectory }
             : null;
@@ -743,61 +741,26 @@ public partial class MainView : UserControl
         try
         {
             var resumeAt = _viewModel.GetResumePositionMilliseconds(book.Id);
-            var startedProgressive = false;
-
-            // Telegram catalogue items have metadata but no local audio path. Open their
-            // TDLib cache as a progressive stream so Media3 can begin decoding immediately.
+            // Never read from a growing TDLib cache file while a Telegram transfer is active.
+            // Wait for the normal download/import pipeline to finish, then play the local copy.
             if (book.Source == AudiobookSource.Telegram && string.IsNullOrWhiteSpace(book.AudioFilePath))
             {
-                if (_telegramCatalogue is null ||
-                    _telegramProgressiveFileSource is null ||
-                    _localAudioPlayer is not ITelegramProgressiveAudioPlayer progressivePlayer)
-                {
-                    _viewModel.ReportAudioStatus("Progressive Telegram playback is unavailable on this platform.");
-                    return;
-                }
-
-                var telegramBook = await _telegramCatalogue.FindBookByIdAsync(book.Id);
-                if (telegramBook is null || telegramBook.IsArchive || telegramBook.Files.Count != 1)
-                {
-                    _viewModel.ReportAudioStatus("Streaming is currently supported for single-file Telegram audiobooks. Download this multi-file book first.");
-                    return;
-                }
-
-                var media = telegramBook.Files[0];
-                Stream? progressiveStream = await _telegramProgressiveFileSource.OpenProgressiveReadAsync(
-                    media, cancellationToken: CancellationToken.None);
-                try
-                {
-                    progressivePlayer.PlayProgressive(
-                        progressiveStream,
-                        string.IsNullOrWhiteSpace(media.MimeType) ? "audio/*" : media.MimeType,
-                        resumeAt,
-                        book.Title);
-                    progressiveStream = null; // Ownership transferred to the Android playback service.
-                }
-                finally
-                {
-                    if (progressiveStream is not null)
-                        await progressiveStream.DisposeAsync();
-                }
-                startedProgressive = true;
+                _viewModel.ReportAudioStatus(
+                    "Download this Telegram audiobook first. Progressive playback is disabled to protect download speed.");
+                return;
             }
 
-            if (!startedProgressive)
+            if (string.IsNullOrWhiteSpace(book.AudioFilePath) ||
+                (!AudioPath.IsReference(book.AudioFilePath) && !File.Exists(book.AudioFilePath)))
             {
-                if (string.IsNullOrWhiteSpace(book.AudioFilePath) ||
-                    (!AudioPath.IsReference(book.AudioFilePath) && !File.Exists(book.AudioFilePath)))
-                {
-                    _viewModel.ReportAudioStatus("Audio file not found or moved");
-                    return;
-                }
-
-                if (book.IsMultiTrack)
-                    _localAudioPlayer.PlayTracks(book.Tracks, resumeAt, book.Title);
-                else
-                    _localAudioPlayer.Play(book.AudioFilePath, resumeAt, book.Title);
+                _viewModel.ReportAudioStatus("Audio file not found or moved");
+                return;
             }
+
+            if (book.IsMultiTrack)
+                _localAudioPlayer.PlayTracks(book.Tracks, resumeAt, book.Title);
+            else
+                _localAudioPlayer.Play(book.AudioFilePath, resumeAt, book.Title);
 
             _localAudioPlayer.SetArtwork(book.CoverImagePath);
             _playingAudiobookId = book.Id;
@@ -818,7 +781,7 @@ public partial class MainView : UserControl
         catch (Exception)
         {
             if (playbackSessionGeneration == System.Threading.Interlocked.Read(ref _playbackSessionGeneration))
-                _viewModel.ReportAudioStatus("Could not start Telegram streaming playback. Check your connection and try again.");
+                _viewModel.ReportAudioStatus("Could not start audio playback. Check the audio file and try again.");
         }
     }
 
