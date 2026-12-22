@@ -98,10 +98,14 @@ public sealed class AudioFileDownloaderTests
         var destination = Path.Combine(directory.Path, "book.m4b");
         await File.WriteAllTextAsync(destination, "existing");
         using var client = new HttpClient(new StubHandler((_, _) =>
-            new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StreamContent(new FaultingReadStream([1, 2, 3, 4, 5]))
-            }));
+            };
+            response.Headers.ETag = System.Net.Http.Headers.EntityTagHeaderValue.Parse("\"v1\"");
+            return response;
+        }));
         var downloader = new AudioFileDownloader(client);
 
         await Assert.ThrowsAsync<IOException>(() => downloader.DownloadAsync(
@@ -119,6 +123,8 @@ public sealed class AudioFileDownloaderTests
         Directory.CreateDirectory(directory.Path);
         var destination = Path.Combine(directory.Path, "book.aaxc");
         await File.WriteAllBytesAsync(destination + ".part", [1, 2]);
+        await File.WriteAllTextAsync(destination + ".part.meta.json",
+            """{"ResourceKey":"https://cdn.example/book","StrongETag":"\"v1\"","LastModified":null,"TotalBytes":4}""");
         var handler = new StubHandler((request, _) =>
         {
             Assert.Equal(2L, request.Headers.Range?.Ranges.Single().From);
@@ -129,6 +135,7 @@ public sealed class AudioFileDownloaderTests
                 Content = new ByteArrayContent([3, 4])
             };
             response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(2, 3, 4);
+            response.Headers.ETag = System.Net.Http.Headers.EntityTagHeaderValue.Parse("\"v1\"");
             return response;
         });
         using var client = new HttpClient(handler);
@@ -157,7 +164,7 @@ public sealed class AudioFileDownloaderTests
         await File.WriteAllBytesAsync(destination + ".part", [1, 2]);
         using var client = new HttpClient(new StubHandler((request, _) =>
         {
-            Assert.Equal(2L, request.Headers.Range?.Ranges.Single().From);
+            Assert.Null(request.Headers.Range);
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent([7, 8, 9])
@@ -180,11 +187,14 @@ public sealed class AudioFileDownloaderTests
         Directory.CreateDirectory(directory.Path);
         var destination = Path.Combine(directory.Path, "book.aaxc");
         await File.WriteAllBytesAsync(destination + ".part", [5, 4, 3]);
+        await File.WriteAllTextAsync(destination + ".part.meta.json",
+            """{"ResourceKey":"https://cdn.example/book","StrongETag":"\"v1\"","LastModified":null,"TotalBytes":3}""");
         using var client = new HttpClient(new StubHandler((request, _) =>
         {
             Assert.Equal(3L, request.Headers.Range?.Ranges.Single().From);
             var response = new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable);
             response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(3);
+            response.Headers.ETag = System.Net.Http.Headers.EntityTagHeaderValue.Parse("\"v1\"");
             return response;
         }));
         var downloader = new AudioFileDownloader(client);
@@ -195,6 +205,80 @@ public sealed class AudioFileDownloaderTests
         Assert.Equal(3, result.BytesReceived);
         Assert.Equal(new byte[] { 5, 4, 3 }, await File.ReadAllBytesAsync(destination));
         Assert.False(File.Exists(destination + ".part"));
+        Assert.False(File.Exists(destination + ".part.meta.json"));
+    }
+
+    [Fact]
+    public async Task DownloadAsync_RestartsWhenIfRangeValidatorChanges()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(directory.Path);
+        var destination = Path.Combine(directory.Path, "book.m4b");
+        await File.WriteAllBytesAsync(destination + ".part", [1, 2]);
+        await File.WriteAllTextAsync(destination + ".part.meta.json",
+            """{"ResourceKey":"https://cdn.example/book","StrongETag":"\"old\"","LastModified":null,"TotalBytes":4}""");
+        using var client = new HttpClient(new StubHandler((request, _) =>
+        {
+            Assert.Equal(2L, request.Headers.Range?.Ranges.Single().From);
+            Assert.Equal("\"old\"", request.Headers.IfRange?.EntityTag?.ToString());
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([7, 8, 9])
+            };
+            response.Headers.ETag = System.Net.Http.Headers.EntityTagHeaderValue.Parse("\"new\"");
+            return response;
+        }));
+        var downloader = new AudioFileDownloader(client);
+
+        var result = await downloader.DownloadAsync(new Uri("https://cdn.example/book"), destination);
+
+        Assert.Equal(3, result.BytesReceived);
+        Assert.Equal(new byte[] { 7, 8, 9 }, await File.ReadAllBytesAsync(destination));
+        Assert.False(File.Exists(destination + ".part.meta.json"));
+    }
+
+    [Fact]
+    public async Task DownloadAsync_ResumesWithLastModifiedWhenStrongETagIsUnavailable()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(directory.Path);
+        var destination = Path.Combine(directory.Path, "book.m4b");
+        var modified = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+        await File.WriteAllBytesAsync(destination + ".part", [1, 2]);
+        await File.WriteAllTextAsync(destination + ".part.meta.json",
+            """{"ResourceKey":"https://cdn.example/book","StrongETag":null,"LastModified":"2026-12-01T12:00:00+00:00","TotalBytes":4}""");
+        using var client = new HttpClient(new StubHandler((request, _) =>
+        {
+            Assert.Equal(2L, request.Headers.Range?.Ranges.Single().From);
+            Assert.Equal(modified, request.Headers.IfRange?.Date);
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent([3, 4])
+            };
+            response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(2, 3, 4);
+            response.Content.Headers.LastModified = modified;
+            return response;
+        }));
+        var downloader = new AudioFileDownloader(client);
+
+        var result = await downloader.DownloadAsync(new Uri("https://cdn.example/book"), destination);
+
+        Assert.Equal(4, result.BytesReceived);
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(destination));
+    }
+
+    [Fact]
+    public async Task DeleteCachedFiles_RemovesMetadataAndSegmentMarker()
+    {
+        using var directory = new TemporaryDirectory();
+        Directory.CreateDirectory(directory.Path);
+        var destination = Path.Combine(directory.Path, "book.zip");
+        foreach (var path in new[] { destination, destination + ".part", destination + ".part.meta.json",
+                     destination + ".part.meta.json.tmp", destination + ".part.progress" })
+            await File.WriteAllTextAsync(path, "cache");
+
+        Assert.True(AudioFileDownloader.DeleteCachedFiles(destination));
+        Assert.Empty(Directory.GetFiles(directory.Path));
     }
 
     [Fact]

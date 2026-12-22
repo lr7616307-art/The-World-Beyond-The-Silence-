@@ -1,15 +1,22 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
 
 namespace Libation.Mobile.Core;
 
 /// <summary>
 /// Streams an authorized HTTPS media object to app-private storage. A stable .part
-/// file is retained across cancellation or connection loss and resumed with HTTP
-/// Range when the provider supports it. This component does not discover URLs,
-/// authenticate to a store, or decrypt protected media.
+/// file and validator metadata are retained across interruption. Resume is allowed
+/// only when the provider proves that the saved bytes still belong to the same resource.
 /// </summary>
 public sealed class AudioFileDownloader
 {
+    private sealed record PartialDownloadMetadata(
+        string ResourceKey,
+        string? StrongETag,
+        DateTimeOffset? LastModified,
+        long? TotalBytes);
+
     private readonly HttpClient _httpClient;
     private readonly long _maximumBytes;
     private readonly long _segmentedMinimumBytes;
@@ -22,6 +29,40 @@ public sealed class AudioFileDownloader
         if (maximumBytes <= 0)
             throw new ArgumentOutOfRangeException(nameof(maximumBytes));
         _maximumBytes = maximumBytes;
+    }
+
+    private static string MetadataPath(string partialPath) => partialPath + ".meta.json";
+    private static string ResourceKey(Uri uri) => uri.GetLeftPart(UriPartial.Path);
+
+    private static PartialDownloadMetadata? ReadMetadata(string path)
+    {
+        try { return JsonSerializer.Deserialize<PartialDownloadMetadata>(File.ReadAllText(path)); }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static void WriteMetadata(string path, PartialDownloadMetadata metadata)
+    {
+        var temporary = path + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(metadata));
+        File.Move(temporary, path, overwrite: true);
+    }
+
+    private static bool HasValidator(PartialDownloadMetadata? metadata)
+        => metadata is { StrongETag.Length: > 0 } || metadata?.LastModified is not null;
+
+    private static bool MatchesValidator(HttpResponseMessage response, PartialDownloadMetadata metadata)
+    {
+        if (!string.IsNullOrWhiteSpace(metadata.StrongETag))
+            return string.Equals(response.Headers.ETag?.ToString(), metadata.StrongETag, StringComparison.Ordinal);
+        return metadata.LastModified is { } modified && response.Content.Headers.LastModified == modified;
+    }
+
+    private static void ApplyIfRange(HttpRequestMessage request, PartialDownloadMetadata metadata)
+    {
+        if (!string.IsNullOrWhiteSpace(metadata.StrongETag))
+            request.Headers.IfRange = new RangeConditionHeaderValue(EntityTagHeaderValue.Parse(metadata.StrongETag));
+        else if (metadata.LastModified is { } modified)
+            request.Headers.IfRange = new RangeConditionHeaderValue(modified);
     }
 
     public async Task<AudioDownloadResult> DownloadAsync(
@@ -42,29 +83,52 @@ public sealed class AudioFileDownloader
             ?? throw new ArgumentException("Destination must include a parent directory.", nameof(destinationPath));
         Directory.CreateDirectory(directory);
         var partialPath = fullPath + ".part";
-
-        // A parallel transfer that was cut off by the app being killed only vouches for its gap-free part.
+        var metadataPath = MetadataPath(partialPath);
         var marker = SegmentedHttpDownload.MarkerPath(partialPath);
+
+        // Recover only the gap-free prefix if a segmented transfer was killed.
         if (File.Exists(marker))
         {
             try
             {
-                if (File.Exists(partialPath) && long.TryParse(File.ReadAllText(marker).Trim(), out var safe) && safe >= 0 &&
-                    new FileInfo(partialPath).Length > safe)
+                if (File.Exists(partialPath) &&
+                    long.TryParse(File.ReadAllText(marker).Trim(), out var safe) &&
+                    safe >= 0 && new FileInfo(partialPath).Length > safe)
                 {
                     using var trim = new FileStream(partialPath, FileMode.Open, FileAccess.Write, FileShare.None);
                     trim.SetLength(safe);
                 }
                 File.Delete(marker);
             }
-            catch (IOException) { TryDelete(partialPath); }
+            catch (IOException)
+            {
+                TryDelete(partialPath);
+                TryDelete(metadataPath);
+            }
         }
 
         var existingBytes = File.Exists(partialPath) ? new FileInfo(partialPath).Length : 0L;
+        var metadata = existingBytes > 0 ? ReadMetadata(metadataPath) : null;
+
+        // No stable validator, changed resource identity, or impossible size means
+        // the fragment is untrusted. Restart from byte zero rather than risk a bad merge.
+        if (existingBytes > 0 &&
+            (metadata is null || !HasValidator(metadata) ||
+             !string.Equals(metadata.ResourceKey, ResourceKey(authorizedDownloadUri), StringComparison.Ordinal) ||
+             (metadata.TotalBytes is { } oldTotal && existingBytes > oldTotal)))
+        {
+            TryDelete(partialPath);
+            TryDelete(metadataPath);
+            existingBytes = 0;
+            metadata = null;
+        }
+
         if (existingBytes > _maximumBytes)
         {
-            File.Delete(partialPath);
+            TryDelete(partialPath);
+            TryDelete(metadataPath);
             existingBytes = 0;
+            metadata = null;
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Get, authorizedDownloadUri);
@@ -77,77 +141,119 @@ public sealed class AudioFileDownloader
             }
         }
         if (existingBytes > 0)
-            request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existingBytes, null);
+        {
+            request.Headers.Range = new RangeHeaderValue(existingBytes, null);
+            ApplyIfRange(request, metadata!);
+        }
 
         using var response = await _httpClient.SendAsync(
             request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
 
+        if (response.RequestMessage?.RequestUri is { } finalUri &&
+            !string.Equals(finalUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            throw new HttpRequestException("The download redirected to a non-HTTPS address.");
+
         if (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && existingBytes > 0)
         {
             var resourceLength = response.Content.Headers.ContentRange?.Length;
-            if (resourceLength == existingBytes)
+            if (resourceLength == existingBytes &&
+                (metadata!.TotalBytes is null || metadata.TotalBytes == resourceLength) &&
+                MatchesValidator(response, metadata))
             {
                 File.Move(partialPath, fullPath, overwrite: true);
+                DeleteSidecars(partialPath);
                 return new AudioDownloadResult(fullPath, existingBytes);
             }
 
-            // The saved fragment is incompatible with the current URL. Preserve
-            // no corrupt merge: delete the fragment and let a deliberate retry
-            // request the file from byte zero.
             TryDelete(partialPath);
+            TryDelete(metadataPath);
             throw new HttpRequestException(
-                "The saved partial download no longer matches the provider resource. Retry to restart it.",
-                null,
-                response.StatusCode);
+                "The saved partial download could not be validated. Its cache was discarded; retry to download it again.",
+                null, response.StatusCode);
         }
 
         var isRangeResponse = response.StatusCode == HttpStatusCode.PartialContent;
         if (isRangeResponse)
         {
-            if (existingBytes == 0 ||
-                response.Content.Headers.ContentRange?.From != existingBytes)
+            var range = response.Content.Headers.ContentRange;
+            if (existingBytes == 0 || range?.From != existingBytes ||
+                metadata is null || !MatchesValidator(response, metadata) ||
+                (metadata.TotalBytes is { } previousTotal && range?.Length != previousTotal))
             {
                 TryDelete(partialPath);
-                throw new InvalidDataException("The provider returned an unexpected partial-download range.");
+                TryDelete(metadataPath);
+                throw new InvalidDataException(
+                    "The provider could not validate the saved partial download. Its cache was discarded; retry to download it again.");
             }
         }
         else
         {
             response.EnsureSuccessStatusCode();
-            // A server may not support Range. HTTP 200 means it sent the complete
-            // resource, so replace the saved fragment instead of appending twice.
+            // HTTP 200 after If-Range means the old representation cannot be resumed,
+            // or the server ignores Range. Replace the old fragment with this full response.
             existingBytes = 0;
+            metadata = null;
         }
-
-        if (response.RequestMessage?.RequestUri is { } finalUri &&
-            !string.Equals(finalUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-            throw new HttpRequestException("The download redirected to a non-HTTPS address.");
 
         var totalBytes = isRangeResponse
             ? response.Content.Headers.ContentRange?.Length
             : response.Content.Headers.ContentLength;
         if (totalBytes is null && response.Content.Headers.ContentLength is { } responseLength)
             totalBytes = existingBytes + responseLength;
+
+        if (!isRangeResponse)
+        {
+            var etag = response.Headers.ETag;
+            var strongETag = etag is { IsWeak: false } ? etag.ToString() : null;
+            var lastModified = response.Content.Headers.LastModified;
+            metadata = new PartialDownloadMetadata(ResourceKey(authorizedDownloadUri),
+                strongETag, lastModified, totalBytes);
+            if (HasValidator(metadata)) WriteMetadata(metadataPath, metadata);
+            else TryDelete(metadataPath);
+        }
+        else if (metadata is not null && metadata.TotalBytes is null && totalBytes is not null)
+        {
+            metadata = metadata with { TotalBytes = totalBytes };
+            WriteMetadata(metadataPath, metadata);
+        }
+
         if (totalBytes > _maximumBytes)
+        {
+            TryDelete(partialPath);
+            TryDelete(metadataPath);
             throw new InvalidDataException("The audiobook exceeds the configured download size limit.");
+        }
         if (totalBytes is { } knownLength && knownLength < existingBytes)
         {
             TryDelete(partialPath);
+            TryDelete(metadataPath);
             throw new InvalidDataException("The saved partial download is larger than the provider resource.");
         }
 
-        // Large file, and the server proves it can serve exact ranges: fetch it in a few parallel parts.
-        if (totalBytes is { } wholeSize && wholeSize - existingBytes >= _segmentedMinimumBytes &&
+        // Keep the parallel-range optimization, but only when every request can be
+        // pinned to a strong validator or Last-Modified timestamp.
+        if (metadata is not null && HasValidator(metadata) &&
+            totalBytes is { } wholeSize && wholeSize - existingBytes >= _segmentedMinimumBytes &&
             (isRangeResponse || response.Headers.AcceptRanges.Contains("bytes")))
         {
-            var probed = await SegmentedHttpDownload.ProbeAsync(_httpClient, authorizedDownloadUri, requestHeaders, existingBytes, cancellationToken)
-                .ConfigureAwait(false);
+            var validatorHeaders = new Dictionary<string, string>(
+                requestHeaders ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+            if (metadata.StrongETag is { Length: > 0 } strongTag)
+                validatorHeaders["If-Range"] = strongTag;
+            else if (metadata.LastModified is { } modified)
+                validatorHeaders["If-Range"] = modified.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+
+            var probed = await SegmentedHttpDownload.ProbeAsync(
+                _httpClient, authorizedDownloadUri, validatorHeaders, existingBytes, cancellationToken,
+                metadata.StrongETag, metadata.LastModified).ConfigureAwait(false);
             if (probed == wholeSize)
             {
-                response.Dispose();
-                await SegmentedHttpDownload.RunAsync(_httpClient, authorizedDownloadUri, requestHeaders, partialPath,
-                    existingBytes, wholeSize, progress, cancellationToken).ConfigureAwait(false);
+                await SegmentedHttpDownload.RunAsync(
+                    _httpClient, authorizedDownloadUri, validatorHeaders, partialPath,
+                    existingBytes, wholeSize, progress, cancellationToken,
+                    metadata.StrongETag, metadata.LastModified).ConfigureAwait(false);
                 File.Move(partialPath, fullPath, overwrite: true);
+                DeleteSidecars(partialPath);
                 return new AudioDownloadResult(fullPath, wholeSize);
             }
         }
@@ -187,6 +293,7 @@ public sealed class AudioFileDownloader
         if (received == 0)
         {
             TryDelete(partialPath);
+            TryDelete(metadataPath);
             throw new InvalidDataException("The provider returned an empty audiobook download.");
         }
         if (totalBytes is { } expectedBytes && received != expectedBytes)
@@ -196,17 +303,31 @@ public sealed class AudioFileDownloader
         cancellationToken.ThrowIfCancellationRequested();
         output.Close();
         File.Move(partialPath, fullPath, overwrite: true);
+        DeleteSidecars(partialPath);
         return new AudioDownloadResult(fullPath, received);
     }
 
-    /// <summary>Deletes a staged destination and its resumable HTTP sidecar files.</summary>
+    /// <summary>Deletes a staged destination and all resumable HTTP sidecar files.</summary>
     public static bool DeleteCachedFiles(string destinationPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
         var partialPath = destinationPath + ".part";
+        return DeleteSidecars(partialPath, destinationPath);
+    }
+
+    private static bool DeleteSidecars(string partialPath, string? destinationPath = null)
+    {
         var success = true;
-        foreach (var path in new[] { destinationPath, partialPath, SegmentedHttpDownload.MarkerPath(partialPath) })
+        foreach (var path in new[]
         {
+            destinationPath,
+            partialPath,
+            MetadataPath(partialPath),
+            MetadataPath(partialPath) + ".tmp",
+            SegmentedHttpDownload.MarkerPath(partialPath)
+        })
+        {
+            if (path is null) continue;
             try { if (File.Exists(path)) File.Delete(path); }
             catch (IOException) { success = false; }
             catch (UnauthorizedAccessException) { success = false; }
@@ -216,10 +337,7 @@ public sealed class AudioFileDownloader
 
     private static void TryDelete(string path)
     {
-        try
-        {
-            if (File.Exists(path)) File.Delete(path);
-        }
+        try { if (File.Exists(path)) File.Delete(path); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }

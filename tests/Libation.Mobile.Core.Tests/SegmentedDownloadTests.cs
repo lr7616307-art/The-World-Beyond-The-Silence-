@@ -31,6 +31,7 @@ public sealed class SegmentedDownloadTests
             {
                 Interlocked.Increment(ref FullRequests);
                 var full = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(data) };
+                full.Headers.ETag = EntityTagHeaderValue.Parse("\"range-v1\"");
                 if (SupportRanges) full.Headers.AcceptRanges.Add("bytes");
                 return Task.FromResult(full);
             }
@@ -43,7 +44,9 @@ public sealed class SegmentedDownloadTests
             part.Headers.ContentRange = WrongContentRange
                 ? new ContentRangeHeaderValue(from + 1, to + 1, data.Length)
                 : new ContentRangeHeaderValue(from, to, data.Length);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = part });
+            var partial = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = part };
+            partial.Headers.ETag = EntityTagHeaderValue.Parse("\"range-v1\"");
+            return Task.FromResult(partial);
         }
     }
 

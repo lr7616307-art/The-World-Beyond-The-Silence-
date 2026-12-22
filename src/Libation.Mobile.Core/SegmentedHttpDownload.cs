@@ -47,8 +47,16 @@ public static class SegmentedHttpDownload
         return request;
     }
 
-    /// <summary>The resource size, only if the server proves range support with a correct 206.</summary>
-    public static async Task<long?> ProbeAsync(HttpClient client, Uri uri, IReadOnlyDictionary<string, string>? headers, long at, CancellationToken token)
+    private static bool MatchesValidator(HttpResponseMessage response, string? strongETag, DateTimeOffset? lastModified)
+    {
+        if (!string.IsNullOrWhiteSpace(strongETag))
+            return string.Equals(response.Headers.ETag?.ToString(), strongETag, StringComparison.Ordinal);
+        return lastModified is { } modified && response.Content.Headers.LastModified == modified;
+    }
+
+    /// <summary>The resource size, only if the server proves range support and the validator matches.</summary>
+    public static async Task<long?> ProbeAsync(HttpClient client, Uri uri, IReadOnlyDictionary<string, string>? headers,
+        long at, CancellationToken token, string? strongETag = null, DateTimeOffset? lastModified = null)
     {
         try
         {
@@ -58,6 +66,7 @@ public static class SegmentedHttpDownload
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
             if (response.StatusCode != HttpStatusCode.PartialContent) return null;
             if (response.RequestMessage?.RequestUri is { } final && final.Scheme != Uri.UriSchemeHttps) return null;
+            if (!MatchesValidator(response, strongETag, lastModified)) return null;
             var range = response.Content.Headers.ContentRange;
             if (range is { From: { } from, To: { } to, Length: { } length } && from == at && to == at && length > at)
                 return length;
@@ -77,7 +86,9 @@ public static class SegmentedHttpDownload
         long start,
         long total,
         IProgress<AudioDownloadProgress>? progress,
-        CancellationToken token)
+        CancellationToken token,
+        string? strongETag = null,
+        DateTimeOffset? lastModified = null)
     {
         var ranges = Split(start, total, SegmentCount(total - start));
         var done = new long[ranges.Count];
@@ -103,7 +114,8 @@ public static class SegmentedHttpDownload
         for (var i = 0; i < ranges.Count; i++)
         {
             var index = i;
-            tasks.Add(Task.Run(() => RunSegmentAsync(client, uri, headers, handle, ranges[index].From, ranges[index].To, done, index, stop.Token), stop.Token));
+            tasks.Add(Task.Run(() => RunSegmentAsync(client, uri, headers, handle, ranges[index].From,
+                ranges[index].To, done, index, stop.Token, strongETag, lastModified), stop.Token));
         }
         var all = Task.WhenAll(tasks);
         var marker = MarkerPath(partialPath);
@@ -142,7 +154,8 @@ public static class SegmentedHttpDownload
 
     private static async Task RunSegmentAsync(
         HttpClient client, Uri uri, IReadOnlyDictionary<string, string>? headers, Microsoft.Win32.SafeHandles.SafeFileHandle handle,
-        long from, long to, long[] done, int index, CancellationToken token)
+        long from, long to, long[] done, int index, CancellationToken token,
+        string? strongETag, DateTimeOffset? lastModified)
     {
         var length = to - from + 1;
         for (var attempt = 1; ; attempt++)
@@ -158,8 +171,9 @@ public static class SegmentedHttpDownload
                 if (response.StatusCode != HttpStatusCode.PartialContent)
                     throw new HttpRequestException($"Unexpected HTTP {(int)response.StatusCode} for a range request.", null, response.StatusCode);
                 var range = response.Content.Headers.ContentRange;
-                if (range?.From != from + already || range?.To != to)
-                    throw new InvalidDataException("The server returned the wrong part of the file.");
+                if (range?.From != from + already || range?.To != to ||
+                    !MatchesValidator(response, strongETag, lastModified))
+                    throw new InvalidDataException("The server returned a different resource or the wrong part of the file.");
                 await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
                 var buffer = new byte[ReadBuffer];
                 while (true)
