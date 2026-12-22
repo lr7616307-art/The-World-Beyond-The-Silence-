@@ -114,11 +114,6 @@
       </Transitions>
     </Grid.Transitions>
     <Grid x:Name="MainContentRoot" Grid.Row="0">
-      <Grid.Transitions>
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="CubicEaseOut" />
-        </Transitions>
-      </Grid.Transitions>
       <ScrollViewer x:Name="MainScrollViewer">
         <StackPanel Margin="20,4,20,20" Spacing="16">
           <Border Height="36" IsVisible="{Binding IsSelectionBarVisible}"/>

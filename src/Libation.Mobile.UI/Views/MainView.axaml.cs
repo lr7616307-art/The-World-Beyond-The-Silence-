@@ -198,7 +198,6 @@ public partial class MainView : UserControl
         InitializeComponent();
         DiagnosticLog.Write($"startup milestone: MainView constructed and XAML loaded in {_viewConstructionClock.ElapsedMilliseconds}ms");
         DataContext = _viewModel;
-        ConfigureShellReveal();
         // Some Android/Avalonia startup paths do not populate generated x:Name fields.
         // Resolve the controls from the live visual tree so player updates still reach them.
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
@@ -285,17 +284,9 @@ public partial class MainView : UserControl
         _downloadQueue = downloadQueue;
         InitializeComponent();
         DataContext = _viewModel;
-        ConfigureShellReveal();
         _activeView = new WeakReference<MainView>(this);
         Loaded += MainViewLoaded;
         Unloaded += MainViewUnloaded;
-    }
-
-    private void ConfigureShellReveal()
-    {
-        // The native Android launch screen is the only splash. The shell starts invisible and
-        // is revealed once, with a 220 ms fade and 0.98 -> 1.0 scale, when the first frame is ready.
-        _viewModel.PropertyChanged += MainViewModelPropertyChanged;
     }
 
     private bool _shellRevealed;
@@ -310,28 +301,6 @@ public partial class MainView : UserControl
             return;
         shell.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)");
         shell.Opacity = 1;
-    }
-
-    private void MainViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        // IsHomeTab is the first navigation-state notification emitted for a tab
-        // selection, so one 200 ms fade is enough for the whole main content surface.
-        if (e.PropertyName == nameof(MainViewModel.IsHomeTab))
-            Dispatcher.UIThread.Post(FadeMainContentForNavigation, DispatcherPriority.Render);
-    }
-
-    private void FadeMainContentForNavigation()
-    {
-        var content = this.FindControl<Grid>("MainContentRoot");
-        if (content is null || !content.IsVisible)
-            return;
-
-        content.Opacity = 0;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (content.IsVisible)
-                content.Opacity = 1;
-        }, DispatcherPriority.Render);
     }
 
     private void MainViewLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
