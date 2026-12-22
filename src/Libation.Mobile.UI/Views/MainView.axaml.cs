@@ -1551,6 +1551,7 @@ public partial class MainView : UserControl
     private string? _scrollKey;
     private double _currentScrollOffset;
     private bool _scrollSettling;
+    private bool _scrollUpdatePending;
 
     /// <summary>One key per page the scroller can show; null while a full-screen overlay (player, chapters) covers it.</summary>
     private string? ScrollPageKey()
@@ -1582,32 +1583,38 @@ public partial class MainView : UserControl
         _scrollKey = ScrollPageKey();
         scroller.ScrollChanged += (_, _) =>
         {
-            var y = scroller.Offset.Y;
-            if (!_scrollSettling) _currentScrollOffset = y;
-
-            // Keep main-page scroll reactions together and inexpensive.
-            if (_viewModel.IsHomeTab) _homeScrollOffset = y;
-            var delta = y - _lastFabScrollOffset;
-            if (Math.Abs(delta) > 1.5) CancelLongPress();
-            _lastFabScrollOffset = y;
-            if (y < 24 || delta < -3) _viewModel.SetImportFabScrolledAway(false);
-            else if (delta > 3) _viewModel.SetImportFabScrolledAway(true);
-
-            if (y < 0)
+            if (_scrollUpdatePending) return;
+            _scrollUpdatePending = true;
+            Dispatcher.UIThread.Post(() =>
             {
-                scroller.Offset = new Avalonia.Vector(scroller.Offset.X, 0);
-                y = 0;
-            }
+                _scrollUpdatePending = false;
+                var y = scroller.Offset.Y;
+                if (!_scrollSettling) _currentScrollOffset = y;
 
-            var remaining = scroller.Extent.Height - (y + scroller.Viewport.Height);
-            if (_viewModel.IsAudibleSearchPage && remaining < 1200)
-                _ = _viewModel.LoadMoreAudibleResultsAsync();
+                // Coalesce bursts into one lightweight render-priority update.
+                if (_viewModel.IsHomeTab) _homeScrollOffset = y;
+                var delta = y - _lastFabScrollOffset;
+                if (Math.Abs(delta) > 1.5) CancelLongPress();
+                _lastFabScrollOffset = y;
+                if (y < 24 || delta < -3) _viewModel.SetImportFabScrolledAway(false);
+                else if (delta > 3) _viewModel.SetImportFabScrolledAway(true);
 
-            if (_viewModel.IsHomeTab &&
-                remaining < Math.Max(720, scroller.Viewport.Height * 1.25))
-                _viewModel.LoadMoreHomeLocalAudiobooks();
+                if (y < 0)
+                {
+                    scroller.Offset = new Avalonia.Vector(scroller.Offset.X, 0);
+                    y = 0;
+                }
 
-            TryLoadMoreAudiobookBayFromScroll(scroller);
+                var remaining = scroller.Extent.Height - (y + scroller.Viewport.Height);
+                if (_viewModel.IsAudibleSearchPage && remaining < 1200)
+                    _ = _viewModel.LoadMoreAudibleResultsAsync();
+
+                if (_viewModel.IsHomeTab &&
+                    remaining < Math.Max(720, scroller.Viewport.Height * 1.25))
+                    _viewModel.LoadMoreHomeLocalAudiobooks();
+
+                TryLoadMoreAudiobookBayFromScroll(scroller);
+            }, DispatcherPriority.Render);
         };
         _viewModel.AudiobookBayPageLoaded += () =>
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>

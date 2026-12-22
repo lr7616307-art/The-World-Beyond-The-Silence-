@@ -55,6 +55,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private Audiobook? _selectedBook;
     private Audiobook? _nowPlayingBook;
     private string _audibleSearchText = string.Empty;
+    private CancellationTokenSource? _audibleSearchDebounceCancellation;
     private int _selectedTabIndex;
     private bool _isDownloadsPageVisible;
     private string _settingsSubPage = string.Empty;
@@ -385,7 +386,41 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _audibleSearchText = value;
             OnPropertyChanged();
             if (IsAudibleSourceSelected) OnPropertyChanged(nameof(ActiveLibrarySearchText));
-            RefreshAudibleBooks(_allBooks);
+            if (_allBooks.Count < 256)
+                RefreshAudibleCatalogueBooks(_allBooks);
+            else
+                _ = ApplyDebouncedAudibleSearchAsync(_audibleSearchText);
+        }
+    }
+
+    private async Task ApplyDebouncedAudibleSearchAsync(string query)
+    {
+        var owner = new CancellationTokenSource();
+        var token = owner.Token;
+        var previous = Interlocked.Exchange(ref _audibleSearchDebounceCancellation, owner);
+        previous?.Cancel();
+        previous?.Dispose();
+
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(160), token).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (token.IsCancellationRequested
+                    || !string.Equals(query, _audibleSearchText, StringComparison.Ordinal)) return;
+                Interlocked.CompareExchange(ref _audibleSearchDebounceCancellation, null, owner);
+                RefreshAudibleCatalogueBooks(_allBooks);
+            });
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("debounced Audible search failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _audibleSearchDebounceCancellation, null, owner);
+            owner.Dispose();
         }
     }
     // ---- Library source tabs (Audible | Telegram) ----
@@ -1218,10 +1253,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         // Lists bound to the screen change only on the UI thread; refreshes from worker threads could otherwise show a book twice.
         OnUi(() =>
         {
-            var same = TorrentBooks.Count == wanted.Length && TorrentBooks.Select((b, i) => b == wanted[i]).All(x => x);
-            if (same) return;
-            TorrentBooks.Clear();
-            foreach (var book in wanted) TorrentBooks.Add(book);
+            ReconcileAudiobookCollection(TorrentBooks, wanted);
         });
         OnPropertyChanged(nameof(HasNoTorrentBooks));
         OnPropertyChanged(nameof(TorrentLibraryEmptyMessage));
@@ -1575,11 +1607,18 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             if (IsFreeLibrarySourceSelected)
             {
-                if (_freeLibrarySearchText == value) return;
-                _freeLibrarySearchText = value ?? string.Empty;
-                RefreshFreeLibraryBooks(_allBooks);
+                var nextValue = value ?? string.Empty;
+                if (_freeLibrarySearchText == nextValue) return;
+                _freeLibrarySearchText = nextValue;
+                OnPropertyChanged();
+                if (_allBooks.Count < 256)
+                    RefreshFreeLibraryBooks(_allBooks);
+                else
+                    _ = ApplyDebouncedFreeLibrarySearchAsync(nextValue);
+                return;
             }
-            else AudibleSearchText = value;
+
+            AudibleSearchText = value;
             OnPropertyChanged();
         }
     }
@@ -4130,16 +4169,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         var wanted = _audibleMatches.Take(_audibleShown).ToArray();
         // Add or remove only what changed so the list does not rebuild (and flash) on each refresh.
-        var same = AudibleBooks.Count <= wanted.Length &&
-            AudibleBooks.Select((book, index) => ReferenceEquals(book, wanted[index]) || book == wanted[index]).All(x => x);
-        if (!same) AudibleBooks.Clear();
-        for (var index = AudibleBooks.Count; index < wanted.Length; index++)
-            AudibleBooks.Add(wanted[index]);
+        ReconcileAudiobookCollection(AudibleBooks, wanted);
         OnPropertyChanged(nameof(HasMoreAudibleBooks));
         OnPropertyChanged(nameof(ShowMoreAudibleLabel));
     }
 
-    private void RefreshAudibleBooks(IReadOnlyList<Audiobook> source)
+    private void RefreshAudibleCatalogueBooks(IReadOnlyList<Audiobook> source)
     {
         var query = AudibleSearchText.Trim();
         var books = source
@@ -4149,13 +4184,27 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 || book.Author.Contains(query, StringComparison.OrdinalIgnoreCase))
             .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        // Showing hundreds of rows with covers at once made the Library page freeze. Show a page at a
-        // time; the user can ask for more.
+
         var searchChanged = !string.Equals(_lastAudibleQuery, query, StringComparison.Ordinal);
         _lastAudibleQuery = query;
         _audibleMatches = books;
         if (searchChanged || _audibleShown < AudiblePageSize) _audibleShown = AudiblePageSize;
         FillAudibleBooks();
+        OnPropertyChanged(nameof(HasAudibleBooks));
+        OnPropertyChanged(nameof(HasNoAudibleBooks));
+        OnPropertyChanged(nameof(AudibleLibraryEmptyMessage));
+    }
+
+    private void RefreshAudibleBooks(IReadOnlyList<Audiobook> source)
+    {
+        var pendingSearch = Interlocked.Exchange(ref _audibleSearchDebounceCancellation, null);
+        if (pendingSearch is not null)
+        {
+            pendingSearch.Cancel();
+            pendingSearch.Dispose();
+        }
+
+        RefreshAudibleCatalogueBooks(source);
         var downloaded = source
             .Where(book => (AudiobookIds.IsAudible(book.Id) || AudiobookIds.IsTelegram(book.Id) || AudiobookIds.IsTorrent(book.Id) || AudiobookIds.IsLibriVox(book.Id))
                 && !string.IsNullOrWhiteSpace(book.AudioFilePath)
@@ -4169,9 +4218,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasDownloadedBooks));
         OnPropertyChanged(nameof(HasNoDownloadedBooks));
         OnPropertyChanged(nameof(DownloadedCountLabel));
-        OnPropertyChanged(nameof(HasAudibleBooks));
-        OnPropertyChanged(nameof(HasNoAudibleBooks));
-        OnPropertyChanged(nameof(AudibleLibraryEmptyMessage));
         RefreshTelegramBooks(source);
         RefreshTorrentBooks(source);
     }
@@ -4395,6 +4441,44 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
     }
 
+    private static void ReconcileAudiobookCollection(
+        ObservableCollection<Audiobook> target,
+        IReadOnlyList<Audiobook> desired)
+    {
+        for (var index = 0; index < desired.Count; index++)
+        {
+            var wanted = desired[index];
+            if (index < target.Count && string.Equals(target[index].Id, wanted.Id, StringComparison.Ordinal))
+            {
+                if (!EqualityComparer<Audiobook>.Default.Equals(target[index], wanted))
+                    target[index] = wanted;
+                continue;
+            }
+
+            var existingIndex = -1;
+            for (var candidate = index + 1; candidate < target.Count; candidate++)
+            {
+                if (!string.Equals(target[candidate].Id, wanted.Id, StringComparison.Ordinal)) continue;
+                existingIndex = candidate;
+                break;
+            }
+
+            if (existingIndex >= 0)
+            {
+                target.Move(existingIndex, index);
+                if (!EqualityComparer<Audiobook>.Default.Equals(target[index], wanted))
+                    target[index] = wanted;
+            }
+            else
+            {
+                target.Insert(index, wanted);
+            }
+        }
+
+        while (target.Count > desired.Count)
+            target.RemoveAt(target.Count - 1);
+    }
+
     private static void ReplaceCollection<T>(ObservableCollection<T> target, IEnumerable<T> items)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -4436,6 +4520,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                     return;
                 }
             }
+        }
+
+        if (typeof(T) == typeof(Audiobook) && target.Count <= 128 && next.Count <= 128)
+        {
+            ReconcileAudiobookCollection(
+                (ObservableCollection<Audiobook>)(object)target,
+                (IReadOnlyList<Audiobook>)(object)next);
+            return;
         }
 
         if (target is RangeObservableCollection<T> ranged)

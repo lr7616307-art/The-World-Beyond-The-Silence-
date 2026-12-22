@@ -201,12 +201,12 @@
                         <Border Grid.Column="0" Width="72" Height="88" CornerRadius="10" ClipToBounds="True" VerticalAlignment="Center">
                           <ctl:AsyncCoverImage CoverPath="{CompiledBinding CoverImagePath}" Stretch="UniformToFill"/>
                         </Border>
-                        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-                          <TextBlock Text="{CompiledBinding Title}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{CompiledBinding Author}" FontSize="12" Opacity="0.7" MaxLines="1" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{CompiledBinding Length}" FontSize="11" Opacity="0.65"/>
-                          <TextBlock Text="Resume from saved position" FontSize="11" Foreground="#A68CFF"/>
-                        </StackPanel>
+                        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="3" VerticalAlignment="Center">
+                          <TextBlock Grid.Row="0" Text="{CompiledBinding Title}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Grid.Row="1" Text="{CompiledBinding Author}" FontSize="12" Opacity="0.7" MaxLines="1" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Grid.Row="2" Text="{CompiledBinding Length}" FontSize="11" Opacity="0.65"/>
+                          <TextBlock Grid.Row="3" Text="Resume from saved position" FontSize="11" Foreground="#A68CFF"/>
+                        </Grid>
                         <Button Grid.Column="2" Width="38" Height="38" MinWidth="38" MinHeight="38"
                                 VerticalAlignment="Center" Padding="0"
                                 Background="Transparent" BorderBrush="#262338" BorderThickness="1" CornerRadius="19"
@@ -242,16 +242,16 @@
                         <Border Grid.Column="0" Width="72" Height="96" CornerRadius="10" ClipToBounds="True" VerticalAlignment="Center">
                           <ctl:AsyncCoverImage CoverPath="{CompiledBinding CoverImagePath}" Stretch="UniformToFill"/>
                         </Border>
-                        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-                          <TextBlock Text="{CompiledBinding Title}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{CompiledBinding Author}" FontSize="12" Opacity="0.7" MaxLines="1" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{CompiledBinding Length}" FontSize="11" Opacity="0.6"/>
-                          <Border CornerRadius="8" Padding="6,3" HorizontalAlignment="Left" Background="{CompiledBinding ListeningStatus, Converter={x:Static local:ListeningStatusBackgroundConverter.Instance}}">
+                        <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="3" VerticalAlignment="Center">
+                          <TextBlock Grid.Row="0" Text="{CompiledBinding Title}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Grid.Row="1" Text="{CompiledBinding Author}" FontSize="12" Opacity="0.7" MaxLines="1" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Grid.Row="2" Text="{CompiledBinding Length}" FontSize="11" Opacity="0.6"/>
+                          <Border Grid.Row="3" CornerRadius="8" Padding="6,3" HorizontalAlignment="Left" Background="{CompiledBinding ListeningStatus, Converter={x:Static local:ListeningStatusBackgroundConverter.Instance}}">
                             <TextBlock Text="{CompiledBinding ListeningStatus}" FontSize="10" FontWeight="SemiBold"/>
                           </Border>
-                        </StackPanel>
-                        <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10"
-                                    IsVisible="{Binding DataContext.IsSelectionMode, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                        </Grid>
+                        <Grid Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center"
+                              IsVisible="{Binding DataContext.IsSelectionMode, RelativeSource={RelativeSource AncestorType=UserControl}}">
                           <Grid Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
                             <Border Width="20" Height="20" CornerRadius="4" BorderBrush="#8A8D9A" BorderThickness="1.5"/>
                             <Border Width="20" Height="20" CornerRadius="4" Background="#268A4C" BorderBrush="#268A4C" BorderThickness="1"
@@ -261,28 +261,28 @@
                                   HorizontalAlignment="Center" VerticalAlignment="Center"
                                   IsVisible="{CompiledBinding IsSelectedForBulkAction}"/>
                           </Grid>
-                        </StackPanel>
-                        <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4"
-                                    IsVisible="{Binding DataContext.IsNotSelectionMode, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                          <Button Width="38" Height="38" MinWidth="38" MinHeight="38"
+                        </Grid>
+                        <Grid Grid.Column="2" RowDefinitions="Auto,Auto" RowSpacing="4" VerticalAlignment="Center" HorizontalAlignment="Center"
+                              IsVisible="{Binding DataContext.IsNotSelectionMode, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                          <Button Grid.Row="0" Width="38" Height="38" MinWidth="38" MinHeight="38"
                                   HorizontalAlignment="Center" Padding="0" Background="Transparent"
                                   BorderBrush="#262338" BorderThickness="1" CornerRadius="19"
                                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                   ToolTip.Tip="Play audiobook" Click="PlayAudioClicked" IsVisible="{CompiledBinding HasPlayableAudio}">
                             <Path Data="{StaticResource PlayIconGeometry}" Fill="#E4E6F0" Width="14" Height="14" Stretch="Uniform" Margin="2,0,0,0"/>
                           </Button>
-                          <Button Width="38" Height="38" MinWidth="38" MinHeight="38"
+                          <Button Grid.Row="1" Width="38" Height="38" MinWidth="38" MinHeight="38"
                                   HorizontalAlignment="Center" Padding="0" Background="Transparent"
                                   BorderBrush="#262338" BorderThickness="1" CornerRadius="19"
                                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                                   ToolTip.Tip="More" Click="BookOverflowClicked">
-                            <StackPanel Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
-                              <Ellipse Width="4" Height="4" Fill="#E4E6F0"/>
-                              <Ellipse Width="4" Height="4" Fill="#E4E6F0"/>
-                              <Ellipse Width="4" Height="4" Fill="#E4E6F0"/>
-                            </StackPanel>
+                            <Grid Width="14" Height="16" RowDefinitions="Auto,Auto,Auto" RowSpacing="2">
+                              <Ellipse Grid.Row="0" Width="4" Height="4" Fill="#E4E6F0" HorizontalAlignment="Center"/>
+                              <Ellipse Grid.Row="1" Width="4" Height="4" Fill="#E4E6F0" HorizontalAlignment="Center"/>
+                              <Ellipse Grid.Row="2" Width="4" Height="4" Fill="#E4E6F0" HorizontalAlignment="Center"/>
+                            </Grid>
                           </Button>
-                        </StackPanel>
+                        </Grid>
                       </Grid>
                     </Border>
                   </DataTemplate>

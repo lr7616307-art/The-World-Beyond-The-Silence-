@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia.Threading;
 using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
@@ -6,6 +7,7 @@ namespace Libation.Mobile.UI.ViewModels;
 public sealed partial class MainViewModel
 {
     private string _freeLibrarySearchText = string.Empty;
+    private CancellationTokenSource? _freeLibrarySearchDebounceCancellation;
 
     /// <summary>Telegram and Audiobook Bay imports presented as one user-facing library.</summary>
     public ObservableCollection<Audiobook> FreeLibraryBooks { get; } = [];
@@ -35,6 +37,37 @@ public sealed partial class MainViewModel
         ? "Your Free Library is empty. Import from Telegram or discover free audiobooks online."
         : "No free-library audiobooks match your search.";
 
+    private async Task ApplyDebouncedFreeLibrarySearchAsync(string query)
+    {
+        var owner = new CancellationTokenSource();
+        var token = owner.Token;
+        var previous = Interlocked.Exchange(ref _freeLibrarySearchDebounceCancellation, owner);
+        previous?.Cancel();
+        previous?.Dispose();
+
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(160), token).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (token.IsCancellationRequested
+                    || !string.Equals(query, _freeLibrarySearchText, StringComparison.Ordinal)) return;
+                Interlocked.CompareExchange(ref _freeLibrarySearchDebounceCancellation, null, owner);
+                RefreshFreeLibraryBooks(_allBooks);
+            });
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("debounced Free Library search failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _freeLibrarySearchDebounceCancellation, null, owner);
+            owner.Dispose();
+        }
+    }
+
     private void RefreshFreeLibraryBooks(IReadOnlyList<Audiobook> source)
     {
         var query = _freeLibrarySearchText.Trim();
@@ -54,24 +87,10 @@ public sealed partial class MainViewModel
 
         OnUi(() =>
         {
-            var same = FreeLibraryBooks.Count == wanted.Length
-                && FreeLibraryBooks.Select((book, index) => book == wanted[index]).All(equal => equal);
-            if (!same)
-            {
-                FreeLibraryBooks.Clear();
-                foreach (var book in wanted) FreeLibraryBooks.Add(book);
-            }
+            ReplaceCollection(FreeLibraryBooks, wanted);
 
             var visible = wanted.Take(_freeLibraryShown).ToArray();
-            var visibleSame = VisibleFreeLibraryBooks.Count == visible.Length
-                && VisibleFreeLibraryBooks.Select((book, index) => book == visible[index]).All(equal => equal);
-            if (!visibleSame && VisibleFreeLibraryBooks is RangeObservableCollection<Audiobook> batched)
-                batched.ReplaceAll(visible);
-            else if (!visibleSame)
-            {
-                VisibleFreeLibraryBooks.Clear();
-                foreach (var book in visible) VisibleFreeLibraryBooks.Add(book);
-            }
+            ReplaceCollection(VisibleFreeLibraryBooks, visible);
 
             OnPropertyChanged(nameof(HasNoFreeLibraryBooks));
             OnPropertyChanged(nameof(HasMoreFreeLibraryBooks));
