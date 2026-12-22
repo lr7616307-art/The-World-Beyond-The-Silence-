@@ -1581,7 +1581,10 @@
       <Grid RowDefinitions="Auto,*">
         <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="12,18,12,12"><Button Content="‹ Back" Click="CloseQueuePickerClicked"/>
           <TextBlock Grid.Column="1" Text="Add to Queue" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0"/></Grid>
-        <ScrollViewer Grid.Row="1"><ItemsControl ItemsSource="{Binding LocalAudioBooks}"><ItemsControl.ItemTemplate><DataTemplate>
+        <ScrollViewer Grid.Row="1">
+          <ItemsControl ItemsSource="{Binding LocalAudioBooks}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel BufferFactor="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate><DataTemplate>
           <Button Tag="{Binding Id}" Click="QueuePickerBookClicked" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" Padding="14,10">
             <Grid ColumnDefinitions="48,*"><ctl:AsyncCoverImage Width="44" Height="56" CoverPath="{Binding CoverImagePath}" Stretch="UniformToFill"/>
               <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Spacing="3"><TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2"/>
@@ -1616,7 +1619,10 @@
         <StackPanel Spacing="8">
           <Grid ColumnDefinitions="*,Auto"><TextBlock Text="QUEUE" FontSize="11" LetterSpacing="2" Foreground="#A68CFF" VerticalAlignment="Center"/><Button Grid.Column="1" Content="＋ Add" Padding="8,3" Click="OpenQueuePickerClicked"/></Grid>
           <TextBlock Text="Your queue is empty. Tap Add to choose an audiobook." FontSize="12" Opacity="0.7" IsVisible="{Binding HasNoUpNextBooks}"/>
-          <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto"><ItemsControl ItemsSource="{Binding UpNextBooks}"><ItemsControl.ItemTemplate><DataTemplate>
+          <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding UpNextBooks}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel BufferFactor="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate><DataTemplate>
             <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" Margin="0,2">
               <Button Grid.Column="0" Tag="{Binding Id}" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Left" Padding="5,7" Click="PlayUpNextNowClicked"><StackPanel Spacing="1"><TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="1"/><TextBlock Text="{Binding Author}" FontSize="10" Opacity="0.6"/></StackPanel></Button>
               <Button Grid.Column="1" Tag="{Binding Id}" Content="↑" Width="32" MinWidth="32" Padding="0" Click="MoveUpNextUpClicked" ToolTip.Tip="Move up"/>
@@ -1628,7 +1634,10 @@
       <Border Grid.Row="5" Margin="16,0,16,8" Padding="12" CornerRadius="16" Background="#171525" BorderBrush="#38334F" BorderThickness="1" IsVisible="{Binding IsPlayerHistoryPanelVisible}">
         <StackPanel Spacing="7"><TextBlock Text="LOGS" FontSize="11" LetterSpacing="2" Foreground="#A68CFF"/>
           <TextBlock Text="Play, pause and chapter changes for this audiobook will appear here." FontSize="12" Opacity="0.7" IsVisible="{Binding HasNoPlaybackLogEntries}"/>
-          <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto"><ItemsControl ItemsSource="{Binding PlaybackLogEntries}"><ItemsControl.ItemTemplate><DataTemplate>
+          <ScrollViewer MaxHeight="132" VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding PlaybackLogEntries}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel BufferFactor="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate><DataTemplate>
             <Grid ColumnDefinitions="48,*" ColumnSpacing="8" Margin="0,3"><TextBlock Text="{Binding TimeLabel}" FontSize="10" Opacity="0.65" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center"><TextBlock Text="{Binding Action}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="1"/><TextBlock Text="{Binding DetailLabel}" FontSize="10" Foreground="#A68CFF" TextWrapping="Wrap"/></StackPanel></Grid>
           </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
         </StackPanel>
@@ -2463,7 +2472,7 @@
             </StackPanel>
             <ScrollViewer Grid.Row="1" x:Name="TgChatScroll">
                 <ItemsControl ItemsSource="{Binding TelegramChannelFiles}" Margin="6,6,6,10">
-                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel BufferFactor="0.5"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <StackPanel>
