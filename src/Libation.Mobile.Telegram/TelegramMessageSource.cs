@@ -10,7 +10,7 @@ namespace Libation.Mobile.Telegram;
 /// Ids at this boundary are the ones the catalogue has always stored (chat numbers without the -100 prefix,
 /// and Telegram's own message numbers), so books added earlier keep working.
 /// </summary>
-public sealed class TelegramMessageSource(TelegramAccountService account) : ITelegramMessageSource, ITelegramFileSource, ITelegramUploader
+public sealed class TelegramMessageSource(TelegramAccountService account) : ITelegramMessageSource, ITelegramFileSource, ITelegramProgressiveFileSource, ITelegramUploader
 {
     private sealed record ChatEntry(long TdId, string Title, string Kind, bool CanPost, bool Protected, int PhotoFileId, long UnreadCount,
         string Preview, long LastDate, bool Pinned);
@@ -567,6 +567,10 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         }
         catch (TdException) { throw new TelegramDownloadException("This file was removed from the Telegram channel or group."); }
     }
+
+    async Task<Stream> ITelegramProgressiveFileSource.OpenProgressiveReadAsync(
+        TelegramMediaItem item, IProgress<long>? downloadedBytes, CancellationToken cancellationToken)
+        => await StartProgressiveDownloadAsync(item, downloadedBytes, cancellationToken).ConfigureAwait(false);
 
     /// <summary>
     /// Starts a TDLib download and returns a stream as soon as its cache path is available.
