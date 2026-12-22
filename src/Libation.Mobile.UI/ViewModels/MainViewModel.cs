@@ -2745,6 +2745,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     private IReadOnlyList<Audiobook> _allBooks = [];
     private int _filterGeneration;
+    private CancellationTokenSource? _filterCancellation;
     public bool IsLoading { get => _isLoading; private set { if (_isLoading == value) return; _isLoading = value; OnPropertyChanged(); } }
     public string ErrorMessage
     {
@@ -4152,6 +4153,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     private int _localProjectionGeneration;
     private int _localFilterGeneration;
+    private CancellationTokenSource? _localProjectionCancellation;
+    private CancellationTokenSource? _localFilterCancellation;
 
     private sealed record LocalAudioProjection(
         Audiobook[] All,
@@ -4162,15 +4165,27 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private static LocalAudioProjection BuildLocalAudioProjection(
         IReadOnlyList<Audiobook> source,
         IReadOnlySet<string> selectedIds,
-        string filter)
+        string filter,
+        CancellationToken cancellationToken)
     {
-        var all = source
-            .Where(book => !string.IsNullOrWhiteSpace(book.AudioFilePath))
-            // Newest download first; books with no known download time keep the A-Z order after them.
-            .OrderByDescending(book => book.DownloadedUtcTicks)
-            .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
-            .Select(book => book with { IsSelectedForBulkAction = selectedIds.Contains(book.Id) })
-            .ToArray();
+        var ordered = new List<(Audiobook Book, int SourceIndex)>(source.Count);
+        for (var i = 0; i < source.Count; i++)
+        {
+            if ((i & 63) == 0) cancellationToken.ThrowIfCancellationRequested();
+            var book = source[i];
+            if (!string.IsNullOrWhiteSpace(book.AudioFilePath))
+                ordered.Add((book with { IsSelectedForBulkAction = selectedIds.Contains(book.Id) }, i));
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        ordered.Sort(static (left, right) =>
+        {
+            var date = right.Book.DownloadedUtcTicks.CompareTo(left.Book.DownloadedUtcTicks);
+            if (date != 0) return date;
+            var title = StringComparer.OrdinalIgnoreCase.Compare(left.Book.Title, right.Book.Title);
+            return title != 0 ? title : left.SourceIndex.CompareTo(right.SourceIndex);
+        });
+        var all = ordered.Select(item => item.Book).ToArray();
         var filtered = all.Where(book => filter == "All" || book.ListeningStatus == filter).ToArray();
         var recentlyPlayed = source
             .Where(book => !string.IsNullOrWhiteSpace(book.AudioFilePath) && book.PlaybackPositionMilliseconds > 0)
@@ -4179,6 +4194,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .Take(1)
             .ToArray();
+        cancellationToken.ThrowIfCancellationRequested();
         return new LocalAudioProjection(all, filtered, recentlyPlayed, filter);
     }
 
@@ -4188,34 +4204,58 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         var selectedIds = _selectedAudiobookIds.ToHashSet(StringComparer.Ordinal);
         var filter = _listeningStatusFilter;
         var generation = Interlocked.Increment(ref _localProjectionGeneration);
+        var cancellation = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref _localProjectionCancellation, cancellation);
+        previous?.Cancel();
+        previous?.Dispose();
 
-        // Large library sorting and the per-book bulk-selection projection are pure work.
-        // Compute off-thread; one collection Reset per visible list replaces thousands of
-        // ObservableCollection Add notifications on the UI thread.
+        // Large catalogue projections run away from the UI thread. New projections cancel
+        // stale sorting/filtering instead of letting obsolete work compete with scrolling.
         if (snapshot.Length >= 256)
         {
-            var started = Stopwatch.StartNew();
-            _ = Task.Run(() => BuildLocalAudioProjection(snapshot, selectedIds, filter))
-                .ContinueWith(task =>
-                {
-                    if (task.IsCanceled) return;
-                    if (task.IsFaulted)
-                    {
-                        DiagnosticLog.Write("background local-library projection failed: " + task.Exception?.GetBaseException().GetType().Name);
-                        return;
-                    }
-                    var projection = task.Result;
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (generation != Volatile.Read(ref _localProjectionGeneration)) return;
-                        ApplyLocalAudioProjection(projection);
-                        DiagnosticLog.Write($"background local-library projection applied in {started.ElapsedMilliseconds}ms items={projection.All.Length}");
-                    });
-                }, TaskScheduler.Default);
+            _ = ApplyLocalAudioProjectionAsync(snapshot, selectedIds, filter, generation, cancellation);
             return;
         }
 
-        ApplyLocalAudioProjection(BuildLocalAudioProjection(snapshot, selectedIds, filter));
+        try
+        {
+            ApplyLocalAudioProjection(BuildLocalAudioProjection(snapshot, selectedIds, filter, cancellation.Token));
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _localProjectionCancellation, null, cancellation);
+            cancellation.Dispose();
+        }
+    }
+
+    private async Task ApplyLocalAudioProjectionAsync(
+        IReadOnlyList<Audiobook> snapshot,
+        IReadOnlySet<string> selectedIds,
+        string filter,
+        int generation,
+        CancellationTokenSource owner)
+    {
+        try
+        {
+            var projection = await Task.Run(
+                () => BuildLocalAudioProjection(snapshot, selectedIds, filter, owner.Token),
+                owner.Token).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (owner.IsCancellationRequested || generation != Volatile.Read(ref _localProjectionGeneration)) return;
+                ApplyLocalAudioProjection(projection);
+            });
+        }
+        catch (OperationCanceledException) when (owner.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("background local-library projection failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _localProjectionCancellation, null, owner);
+            owner.Dispose();
+        }
     }
 
     private void ApplyLocalAudioProjection(LocalAudioProjection projection)
@@ -4244,33 +4284,74 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         var snapshot = LocalAudioBooks.ToArray();
         var filter = _listeningStatusFilter;
         var generation = Interlocked.Increment(ref _localFilterGeneration);
+        var cancellation = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref _localFilterCancellation, cancellation);
+        previous?.Cancel();
+        previous?.Dispose();
+
         if (snapshot.Length >= 256)
         {
-            _ = Task.Run(() => snapshot.Where(book => filter == "All" || book.ListeningStatus == filter).ToArray())
-                .ContinueWith(task =>
-                {
-                    if (task.IsCanceled) return;
-                    if (task.IsFaulted)
-                    {
-                        DiagnosticLog.Write("background local-library filter failed: " + task.Exception?.GetBaseException().GetType().Name);
-                        return;
-                    }
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (generation != Volatile.Read(ref _localFilterGeneration)
-                            || !string.Equals(filter, _listeningStatusFilter, StringComparison.Ordinal)) return;
-                        ReplaceCollection(FilteredLocalAudioBooks, task.Result);
-                        RefreshVisibleLocalAudioBooks();
-                        OnPropertyChanged(nameof(CatalogueSummaryLabel));
-                    });
-                }, TaskScheduler.Default);
+            _ = ApplyLocalAudioFilterAsync(snapshot, filter, generation, cancellation);
             return;
         }
 
-        ReplaceCollection(FilteredLocalAudioBooks,
-            snapshot.Where(book => filter == "All" || book.ListeningStatus == filter).ToArray());
-        RefreshVisibleLocalAudioBooks();
-        OnPropertyChanged(nameof(CatalogueSummaryLabel));
+        try
+        {
+            var filtered = snapshot.Where(book => filter == "All" || book.ListeningStatus == filter).ToArray();
+            if (!cancellation.IsCancellationRequested)
+            {
+                ReplaceCollection(FilteredLocalAudioBooks, filtered);
+                RefreshVisibleLocalAudioBooks();
+                OnPropertyChanged(nameof(CatalogueSummaryLabel));
+            }
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _localFilterCancellation, null, cancellation);
+            cancellation.Dispose();
+        }
+    }
+
+    private async Task ApplyLocalAudioFilterAsync(
+        IReadOnlyList<Audiobook> snapshot,
+        string filter,
+        int generation,
+        CancellationTokenSource owner)
+    {
+        try
+        {
+            var filtered = await Task.Run(() =>
+            {
+                var result = new List<Audiobook>(snapshot.Count);
+                for (var i = 0; i < snapshot.Count; i++)
+                {
+                    if ((i & 63) == 0) owner.Token.ThrowIfCancellationRequested();
+                    var book = snapshot[i];
+                    if (filter == "All" || book.ListeningStatus == filter) result.Add(book);
+                }
+                return result.ToArray();
+            }, owner.Token).ConfigureAwait(false);
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (owner.IsCancellationRequested
+                    || generation != Volatile.Read(ref _localFilterGeneration)
+                    || !string.Equals(filter, _listeningStatusFilter, StringComparison.Ordinal)) return;
+                ReplaceCollection(FilteredLocalAudioBooks, filtered);
+                RefreshVisibleLocalAudioBooks();
+                OnPropertyChanged(nameof(CatalogueSummaryLabel));
+            });
+        }
+        catch (OperationCanceledException) when (owner.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("background local-library filter failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _localFilterCancellation, null, owner);
+            owner.Dispose();
+        }
     }
 
     private static void ReplaceCollection<T>(ObservableCollection<T> target, IEnumerable<T> items)
@@ -4292,51 +4373,90 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         var filterIndex = _catalogueFilterIndex;
         var ascending = _sortAscending;
         var generation = Interlocked.Increment(ref _filterGeneration);
+        var cancellation = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref _filterCancellation, cancellation);
+        previous?.Cancel();
+        previous?.Dispose();
 
-        // A large local catalogue can take long enough to block typing and scrolling.
-        // Keep the small-list path synchronous for instant UI updates; sort/filter larger
-        // snapshots on a worker and only touch ObservableCollections on the UI dispatcher.
+        // Small lists remain instant; large catalogue queries are cancellable background work.
         if (snapshot.Length >= 256)
         {
-            _ = Task.Run(() => FilterBooks(snapshot, query, filterIndex, ascending))
-                .ContinueWith(task =>
-                {
-                    if (task.IsCanceled) return;
-                    if (task.IsFaulted)
-                    {
-                        DiagnosticLog.Write("background catalogue filter failed: " + task.Exception?.GetBaseException().GetType().Name);
-                        return;
-                    }
-                    var result = task.Result;
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (generation != Volatile.Read(ref _filterGeneration)) return;
-                        ApplyFilterResults(result);
-                    });
-                }, TaskScheduler.Default);
+            _ = ApplyFilterInBackgroundAsync(snapshot, query, filterIndex, ascending, generation, cancellation);
             return;
         }
 
-        ApplyFilterResults(FilterBooks(snapshot, query, filterIndex, ascending));
+        try
+        {
+            ApplyFilterResults(FilterBooks(snapshot, query, filterIndex, ascending, cancellation.Token));
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _filterCancellation, null, cancellation);
+            cancellation.Dispose();
+        }
+    }
+
+    private async Task ApplyFilterInBackgroundAsync(
+        IReadOnlyList<Audiobook> snapshot,
+        string query,
+        int filterIndex,
+        bool ascending,
+        int generation,
+        CancellationTokenSource owner)
+    {
+        try
+        {
+            var result = await Task.Run(
+                () => FilterBooks(snapshot, query, filterIndex, ascending, owner.Token),
+                owner.Token).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (owner.IsCancellationRequested || generation != Volatile.Read(ref _filterGeneration)) return;
+                ApplyFilterResults(result);
+            });
+        }
+        catch (OperationCanceledException) when (owner.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("background catalogue filter failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _filterCancellation, null, owner);
+            owner.Dispose();
+        }
     }
 
     private static Audiobook[] FilterBooks(
-        IReadOnlyList<Audiobook> source, string query, int filterIndex, bool ascending)
+        IReadOnlyList<Audiobook> source, string query, int filterIndex, bool ascending,
+        CancellationToken cancellationToken)
     {
-        var matches = source.Where(book =>
-            (filterIndex == 0 ||
-             (filterIndex == 1 && book.CanDelete) ||
-             (filterIndex == 2 && !book.CanDelete)) &&
-            (string.IsNullOrEmpty(query) ||
-             book.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             book.Author.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             book.Narrator.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             book.Series.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             book.Genre.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-             book.Description.Contains(query, StringComparison.OrdinalIgnoreCase)));
-        return (ascending
-            ? matches.OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
-            : matches.OrderByDescending(book => book.Title, StringComparer.OrdinalIgnoreCase)).ToArray();
+        var matches = new List<Audiobook>();
+        for (var i = 0; i < source.Count; i++)
+        {
+            if ((i & 63) == 0) cancellationToken.ThrowIfCancellationRequested();
+            var book = source[i];
+            var matchesFilter = filterIndex == 0 ||
+                (filterIndex == 1 && book.CanDelete) ||
+                (filterIndex == 2 && !book.CanDelete);
+            var matchesQuery = string.IsNullOrEmpty(query) ||
+                book.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                book.Author.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                book.Narrator.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                book.Series.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                book.Genre.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                book.Description.Contains(query, StringComparison.OrdinalIgnoreCase);
+            if (matchesFilter && matchesQuery) matches.Add(book);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        matches.Sort((left, right) =>
+        {
+            var comparison = StringComparer.OrdinalIgnoreCase.Compare(left.Title, right.Title);
+            return ascending ? comparison : -comparison;
+        });
+        cancellationToken.ThrowIfCancellationRequested();
+        return matches.ToArray();
     }
 
     public void LoadMoreSearchBooks()
