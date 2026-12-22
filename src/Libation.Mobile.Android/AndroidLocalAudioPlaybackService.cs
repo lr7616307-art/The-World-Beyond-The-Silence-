@@ -319,6 +319,12 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                     requestedAsin!,
                     "Android could not prepare the protected Audible offline stream. Check the saved offline licence and cached audio, then retry.");
 
+            // If player construction failed before the stream was handed to Media3,
+            // remove the process-local registration so its TDLib observer is not leaked.
+            if (requestedAction == ActionPlay &&
+                intent?.GetStringExtra(ExtraProgressiveStreamToken) is { Length: > 0 } progressiveToken)
+                AndroidLocalAudioPlayer.DiscardProgressiveStream(progressiveToken);
+
             SatisfyForegroundRequirement();
             StopPlayback(clearRecovery: false);
             try { StopForeground(StopForegroundFlags.Remove); } catch (Exception) { }
