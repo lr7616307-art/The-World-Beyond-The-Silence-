@@ -38,7 +38,13 @@ public sealed class TelegramDownloadTransport(
         var total = book.TotalBytes;
         var needed = (long)(total * (book.IsArchive ? 2.6 : 1.1)) + ReserveBytes;
         if (_freeSpace(stagingRoot) is { } free && needed > free + AlreadyDownloaded(directory))
-            throw new TelegramDownloadException("There is not enough free storage to download this book. Free up space and retry.");
+        {
+            long cachedBytes = 0;
+            foreach (var file in book.Files)
+                cachedBytes += await files.GetCachedBytesAsync(file, cancellationToken);
+            if (needed > free + AlreadyDownloaded(directory) + cachedBytes)
+                throw new TelegramDownloadException("There is not enough free storage to download this book. Free up space and retry.");
+        }
 
         // ---- download ----
         var downloadDirectory = Path.Combine(directory, "dl");
@@ -58,37 +64,52 @@ public sealed class TelegramDownloadTransport(
                 Report(done, total, DownloadStages.Downloading, Percent(done, total));
                 continue;
             }
-            var part = target + ".part";
+            var baseline = done;
+            var reporter = new ImmediateProgress(written =>
+                Report(baseline + written, total, DownloadStages.Downloading, Percent(baseline + written, total)));
             try
             {
-                // Keep what was already downloaded and continue from the last whole chunk.
-                long resumeFrom = 0;
-                if (File.Exists(part))
+                var cachedPath = await files.DownloadToCacheAsync(file, reporter, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(cachedPath))
                 {
-                    var length = new FileInfo(part).Length;
-                    resumeFrom = file.SizeBytes > 0 && length > file.SizeBytes
-                        ? 0
-                        : length / ITelegramFileSource.ChunkSize * ITelegramFileSource.ChunkSize;
+                    if (!File.Exists(cachedPath))
+                        throw new TelegramDownloadException("Telegram's completed cache file is missing. Please retry.");
+                    var cachedLength = new FileInfo(cachedPath).Length;
+                    if (file.SizeBytes > 0 && cachedLength != file.SizeBytes)
+                        throw new TelegramDownloadException("Telegram's cached file has an unexpected size. Please retry.");
+
+                    // Both paths are app-private on the same Android volume, so this is a rename,
+                    // not a second full-file write during or after the transfer.
+                    File.Move(cachedPath, target, overwrite: true);
+                    try { await files.ReleaseCachedFileAsync(file, CancellationToken.None); }
+                    catch (Exception ex) { DiagnosticLog.Write("telegram completed cache metadata cleanup failed: " + ex.GetType().Name); }
                 }
-                await using (var output = new FileStream(part, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 256 * 1024, useAsync: true))
+                else
                 {
-                    output.SetLength(resumeFrom);
-                    output.Seek(resumeFrom, SeekOrigin.Begin);
-                    var baseline = done;
-                    var reporter = new ImmediateProgress(written =>
-                        Report(baseline + written, total, DownloadStages.Downloading, Percent(baseline + written, total)));
-                    reporter.Report(resumeFrom);
-                    await files.DownloadAsync(file, output, resumeFrom, reporter, cancellationToken);
-                    await output.FlushAsync(cancellationToken);
+                    var part = target + ".part";
+                    long resumeFrom = 0;
+                    if (File.Exists(part))
+                    {
+                        var length = new FileInfo(part).Length;
+                        resumeFrom = file.SizeBytes > 0 && length > file.SizeBytes
+                            ? 0
+                            : length / ITelegramFileSource.ChunkSize * ITelegramFileSource.ChunkSize;
+                    }
+                    await using (var output = new FileStream(part, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 256 * 1024, useAsync: true))
+                    {
+                        output.SetLength(resumeFrom);
+                        output.Seek(resumeFrom, SeekOrigin.Begin);
+                        reporter.Report(resumeFrom);
+                        await files.DownloadAsync(file, output, resumeFrom, reporter, cancellationToken);
+                        await output.FlushAsync(cancellationToken);
+                    }
+                    if (file.SizeBytes > 0 && new FileInfo(part).Length != file.SizeBytes)
+                        throw new TelegramDownloadException("The download ended early. Please retry.");
+                    File.Move(part, target, overwrite: true);
                 }
-                if (file.SizeBytes > 0 && new FileInfo(part).Length != file.SizeBytes)
-                    throw new TelegramDownloadException("The download ended early. Please retry.");
-                File.Move(part, target, overwrite: true);
             }
             catch (TelegramDownloadException)
             {
-                // A file Telegram refuses or that ended early is not worth resuming.
-                try { File.Delete(part); } catch (IOException) { }
                 throw;
             }
             done += file.SizeBytes;

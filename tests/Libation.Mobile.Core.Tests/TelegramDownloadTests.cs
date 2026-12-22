@@ -34,7 +34,25 @@ public sealed class TelegramDownloadTests : IDisposable
         public long? FailOn;
         public bool CrashMidway;
         public bool PauseMidway;
+        public string? CachePath;
+        public bool CacheReleased;
         public long LastResumeFrom = -1;
+        public async Task<string?> DownloadToCacheAsync(TelegramMediaItem item, IProgress<long> bytes, CancellationToken c = default)
+        {
+            if (CachePath is null) return null;
+            var data = content?.Invoke(item) ?? new byte[item.SizeBytes];
+            Directory.CreateDirectory(Path.GetDirectoryName(CachePath)!);
+            await File.WriteAllBytesAsync(CachePath, data, c);
+            bytes.Report(data.Length);
+            return CachePath;
+        }
+        public Task<long> GetCachedBytesAsync(TelegramMediaItem item, CancellationToken c = default)
+            => Task.FromResult(0L);
+        public Task ReleaseCachedFileAsync(TelegramMediaItem item, CancellationToken c = default)
+        {
+            CacheReleased = true;
+            return Task.CompletedTask;
+        }
         public async Task DownloadAsync(TelegramMediaItem item, Stream destination, long resumeFrom, IProgress<long> bytes, CancellationToken c = default)
         {
             LastResumeFrom = resumeFrom;
@@ -90,6 +108,21 @@ public sealed class TelegramDownloadTests : IDisposable
         Assert.Equal(1000, last.TotalBytes);
         // Progress carries on from the first part's bytes instead of restarting.
         Assert.Contains(progress.Items, p => p.Stage == DownloadStages.Downloading && p.BytesReceived == 400);
+    }
+
+    [Fact]
+    public async Task PersistentSourceCache_IsMovedToStagingAndReleasedAfterCompletion()
+    {
+        var cachePath = Path.Combine(_root, "tdlib-files", "opaque-cache-file");
+        var files = new FakeFiles { CachePath = cachePath };
+        var path = await Transport(new Store(File_(32, "Cached.mp3", size: 600)), files)
+            .FetchAsync(Item(32), new Capture());
+
+        Assert.True(File.Exists(path));
+        Assert.Equal(600, new FileInfo(path).Length);
+        Assert.False(File.Exists(cachePath));
+        Assert.True(files.CacheReleased);
+        Assert.Empty(Directory.GetFiles(Path.Combine(_root, "staging"), "*.part", SearchOption.AllDirectories));
     }
 
     [Fact]

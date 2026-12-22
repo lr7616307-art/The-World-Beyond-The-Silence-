@@ -20,6 +20,14 @@ public interface ITelegramFileSource
     Task<string?> DownloadToCacheAsync(TelegramMediaItem item, IProgress<long> bytesWritten, CancellationToken cancellationToken = default)
         => Task.FromResult<string?>(null);
 
+    /// <summary>Bytes already held in the source's persistent partial-file cache.</summary>
+    Task<long> GetCachedBytesAsync(TelegramMediaItem item, CancellationToken cancellationToken = default)
+        => Task.FromResult(0L);
+
+    /// <summary>Releases the source's completed cache entry after the transport has moved its file.</summary>
+    Task ReleaseCachedFileAsync(TelegramMediaItem item, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
+
     /// <summary>Small thumbnail (cover) of the file, or null when it has none.</summary>
     Task<byte[]?> DownloadThumbnailAsync(TelegramMediaItem item, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
 }
