@@ -4522,7 +4522,14 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             }
         }
 
-        if (typeof(T) == typeof(Audiobook) && target.Count <= 128 && next.Count <= 128)
+        var isIncrementalAudiobookList =
+            ReferenceEquals(target, AudibleBooks)
+            || ReferenceEquals(target, TorrentBooks)
+            || ReferenceEquals(target, FreeLibraryBooks)
+            || ReferenceEquals(target, VisibleFreeLibraryBooks)
+            || ReferenceEquals(target, RecentlyPlayedBooks);
+        if (typeof(T) == typeof(Audiobook) && isIncrementalAudiobookList
+            && target.Count <= 128 && next.Count <= 128)
         {
             ReconcileAudiobookCollection(
                 (ObservableCollection<Audiobook>)(object)target,
