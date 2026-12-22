@@ -585,6 +585,8 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         var session = await TelegramFiles.StartProgressiveAsync(account, client, fileId, progress, cancellationToken);
         try
         {
+            // Wait for the first byte so TDLib has materialized the cache file before opening it.
+            await session.WaitForPrefixAsync(1, cancellationToken);
             var path = await session.WaitForPathAsync(cancellationToken);
             if (!File.Exists(path))
                 throw new TelegramDownloadException("Telegram has not created its progressive cache file yet.");
