@@ -2562,7 +2562,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 var span = TimeSpan.FromMilliseconds(duration);
                 var label = duration <= 0 ? "—" : span.TotalHours >= 1
                     ? span.ToString(@"h\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture)
-                    : span.ToString(@"m\:ss", System.Globalization.CultureInfo.InvariantCulture)
+                    : span.ToString(@"m\:ss", System.Globalization.CultureInfo.InvariantCulture);
                 return new ChapterRow(index + 1, chapter.Title, label, chapter.StartPositionMilliseconds, chapter.IsSection);
             }).ToList();
         }
