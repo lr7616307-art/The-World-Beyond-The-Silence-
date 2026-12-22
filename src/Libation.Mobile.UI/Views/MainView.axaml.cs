@@ -77,6 +77,7 @@ public partial class MainView : UserControl
     private bool _isUpdatingPlaybackSlider;
     private bool _isSeekingPlaybackSlider;
     private bool _audibleSignInPanelAttached;
+    private StackPanel? _observedAccountPanel;
     private CancellationTokenSource? _chapterMetadataLoadCts;
     private string? _chapterMetadataLoadBookId;
     private string? _chapterInfoStatusBookId;
@@ -304,23 +305,33 @@ public partial class MainView : UserControl
         shell.Opacity = 1;
     }
 
+    private void AccountPanelPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
+    {
+        if (args.Property != Avalonia.Visual.IsVisibleProperty || sender is not StackPanel { IsVisible: true })
+            return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            AttachAudibleSignInPanel();
+            RefreshTelegramXAddon();
+        }, DispatcherPriority.Background);
+    }
+
     private void MainViewLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _liveInstance = this;
+        _stallWatchdog.Resume();
         Dispatcher.UIThread.Post(RevealAppShell, DispatcherPriority.Render);
         DiagnosticLog.Write($"startup milestone: MainView attached after {_viewConstructionClock.ElapsedMilliseconds}ms");
         RunPendingTelegramAdd();
-        if (this.FindControl<Avalonia.Controls.StackPanel>("AccountContentPanel") is { } accountPanel)
+        if (this.FindControl<StackPanel>("AccountContentPanel") is { } accountPanel)
         {
-            accountPanel.PropertyChanged += (_, args) =>
+            if (!ReferenceEquals(_observedAccountPanel, accountPanel))
             {
-                if (args.Property == Avalonia.Visual.IsVisibleProperty && accountPanel.IsVisible)
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        AttachAudibleSignInPanel();
-                        RefreshTelegramXAddon();
-                    }, DispatcherPriority.Background);
-            };
+                if (_observedAccountPanel is not null)
+                    _observedAccountPanel.PropertyChanged -= AccountPanelPropertyChanged;
+                _observedAccountPanel = accountPanel;
+                _observedAccountPanel.PropertyChanged += AccountPanelPropertyChanged;
+            }
             if (accountPanel.IsVisible)
                 Dispatcher.UIThread.Post(() =>
                 {
@@ -998,6 +1009,12 @@ public partial class MainView : UserControl
         // Do not cancel the ADRM queue when the UI unloads or the activity
         // moves to the background. The foreground notification service keeps
         // the process alive while the worker continues independently of this view.
+        _stallWatchdog.Pause();
+        if (_observedAccountPanel is not null)
+        {
+            _observedAccountPanel.PropertyChanged -= AccountPanelPropertyChanged;
+            _observedAccountPanel = null;
+        }
         _playbackProgressTimer.Stop();
         _playbackCheckpointTimer.Stop();
         _sleepTimer.Stop();

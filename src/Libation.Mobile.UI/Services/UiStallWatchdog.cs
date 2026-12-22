@@ -18,6 +18,17 @@ public sealed class UiStallWatchdog : IDisposable
 
     public UiStallWatchdog() => _timer = new Timer(Tick, null, 500, 250);
 
+    /// <summary>Stops polling while the view is detached; no UI work is queued in the background.</summary>
+    public void Pause()
+    {
+        _timer.Change(Timeout.Infinite, Timeout.Infinite);
+        Interlocked.Exchange(ref _postedAt, -1);
+        _reported = false;
+    }
+
+    /// <summary>Restarts polling when the view returns to the foreground.</summary>
+    public void Resume() => _timer.Change(500, 250);
+
     private void Tick(object? state)
     {
         var posted = Interlocked.Read(ref _postedAt);
