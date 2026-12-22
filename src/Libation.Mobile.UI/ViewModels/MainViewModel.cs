@@ -82,6 +82,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public ObservableCollection<Audiobook> Books { get; } = new RangeObservableCollection<Audiobook>();
+    // Keep the full search model, but attach only a bounded page to the visual tree.
+    public ObservableCollection<Audiobook> VisibleSearchBooks { get; } = new RangeObservableCollection<Audiobook>();
+    private const int SearchResultsPageSize = 32;
+    private const int SearchResultsPageIncrement = 24;
+    public bool HasMoreSearchBooks => Books.Count > VisibleSearchBooks.Count;
+    public string ShowMoreSearchLabel => $"Show more ({Math.Max(0, Books.Count - VisibleSearchBooks.Count)} left)";
     public ObservableCollection<Audiobook> LocalAudioBooks { get; } = new RangeObservableCollection<Audiobook>();
     public ObservableCollection<Audiobook> FilteredLocalAudioBooks { get; } = new RangeObservableCollection<Audiobook>();
     // Only a small batch is attached to the Home visual tree; more rows are added as the user scrolls.
@@ -98,6 +104,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string LocalAudioEmptyMessage => HasLocalAudioBooks ? string.Empty : "Your library is empty. Import an audiobook file to get started.";
     public ObservableCollection<DownloadQueueItem> QueueItems { get; } = [];
     public ObservableCollection<Audiobook> DownloadedBooks { get; } = new RangeObservableCollection<Audiobook>();
+    // Finished downloads are paged independently from the full backing catalogue.
+    public ObservableCollection<Audiobook> VisibleDownloadedBooks { get; } = new RangeObservableCollection<Audiobook>();
+    private const int DownloadedBooksPageSize = 24;
+    private const int DownloadedBooksPageIncrement = 24;
+    private int _downloadedBooksShown = DownloadedBooksPageSize;
+    public bool HasMoreDownloadedBooks => DownloadedBooks.Count > VisibleDownloadedBooks.Count;
+    public string ShowMoreDownloadedLabel => $"Show more ({Math.Max(0, DownloadedBooks.Count - VisibleDownloadedBooks.Count)} left)";
     public bool HasDownloadedBooks => DownloadedBooks.Count > 0;
     public bool HasNoDownloadedBooks => DownloadedBooks.Count == 0;
     public string DownloadedCountLabel => $"Downloaded audiobooks ({DownloadedBooks.Count})";
@@ -4112,6 +4125,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         ReplaceCollection(DownloadedBooks, downloaded);
+        RefreshVisibleDownloadedBooks();
         OnPropertyChanged(nameof(HasDownloadedBooks));
         OnPropertyChanged(nameof(HasNoDownloadedBooks));
         OnPropertyChanged(nameof(DownloadedCountLabel));
@@ -4325,10 +4339,65 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             : matches.OrderByDescending(book => book.Title, StringComparer.OrdinalIgnoreCase)).ToArray();
     }
 
+    public void LoadMoreSearchBooks()
+    {
+        var start = VisibleSearchBooks.Count;
+        if (start >= Books.Count) return;
+        var next = Books.Skip(start).Take(SearchResultsPageIncrement).ToArray();
+        if (VisibleSearchBooks is RangeObservableCollection<Audiobook> batched) batched.AddRange(next);
+        else foreach (var book in next) VisibleSearchBooks.Add(book);
+        OnPropertyChanged(nameof(HasMoreSearchBooks));
+        OnPropertyChanged(nameof(ShowMoreSearchLabel));
+    }
+
+    private void RefreshVisibleSearchBooks()
+    {
+        var visible = Books.Take(SearchResultsPageSize).ToArray();
+        if (VisibleSearchBooks is RangeObservableCollection<Audiobook> batched) batched.ReplaceAll(visible);
+        else
+        {
+            VisibleSearchBooks.Clear();
+            foreach (var book in visible) VisibleSearchBooks.Add(book);
+        }
+        OnPropertyChanged(nameof(HasMoreSearchBooks));
+        OnPropertyChanged(nameof(ShowMoreSearchLabel));
+    }
+
+    public void LoadMoreDownloadedBooks()
+    {
+        var start = VisibleDownloadedBooks.Count;
+        if (start >= DownloadedBooks.Count) return;
+        var next = DownloadedBooks.Skip(start).Take(DownloadedBooksPageIncrement).ToArray();
+        _downloadedBooksShown += next.Length;
+        if (VisibleDownloadedBooks is RangeObservableCollection<Audiobook> batched) batched.AddRange(next);
+        else foreach (var book in next) VisibleDownloadedBooks.Add(book);
+        OnPropertyChanged(nameof(HasMoreDownloadedBooks));
+        OnPropertyChanged(nameof(ShowMoreDownloadedLabel));
+    }
+
+    private void RefreshVisibleDownloadedBooks()
+    {
+        var visible = DownloadedBooks.Take(_downloadedBooksShown).ToArray();
+        var same = VisibleDownloadedBooks.Count == visible.Length
+            && VisibleDownloadedBooks.Select((book, index) => book == visible[index]).All(equal => equal);
+        if (!same)
+        {
+            if (VisibleDownloadedBooks is RangeObservableCollection<Audiobook> batched) batched.ReplaceAll(visible);
+            else
+            {
+                VisibleDownloadedBooks.Clear();
+                foreach (var book in visible) VisibleDownloadedBooks.Add(book);
+            }
+        }
+        OnPropertyChanged(nameof(HasMoreDownloadedBooks));
+        OnPropertyChanged(nameof(ShowMoreDownloadedLabel));
+    }
+
     private void ApplyFilterResults(IReadOnlyList<Audiobook> matches)
     {
         var update = Stopwatch.StartNew();
         ReplaceCollection(Books, matches);
+        RefreshVisibleSearchBooks();
         OnPropertyChanged(nameof(Books));
         OnPropertyChanged(nameof(HasBooks));
         OnPropertyChanged(nameof(CatalogueSummaryLabel));

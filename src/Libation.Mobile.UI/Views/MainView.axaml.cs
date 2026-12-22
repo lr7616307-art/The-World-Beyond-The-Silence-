@@ -225,10 +225,8 @@ public partial class MainView : UserControl
                 .Subscribe(new SeekPreviewObserver(this));
         WireSpeedPanel();
         AttachSwipeToMiniPlayer();
-        AttachImportFabScroll();
         AttachLongPress();
         AttachHomeScrollRestore();
-        AttachTopOverscrollClamp();
         AttachTelegramGestures();
         AttachHandleDrag("PlayerDragHandle", "FullPlayerRoot", () => _viewModel.CloseFullPlayer());
         AttachHandleDrag("DetailsDragHandle", "MainScrollViewer", () => _viewModel.CloseBookDetails());
@@ -1584,7 +1582,31 @@ public partial class MainView : UserControl
         _scrollKey = ScrollPageKey();
         scroller.ScrollChanged += (_, _) =>
         {
-            if (!_scrollSettling) _currentScrollOffset = scroller.Offset.Y;
+            var y = scroller.Offset.Y;
+            if (!_scrollSettling) _currentScrollOffset = y;
+
+            // Keep main-page scroll reactions together and inexpensive.
+            if (_viewModel.IsHomeTab) _homeScrollOffset = y;
+            var delta = y - _lastFabScrollOffset;
+            if (Math.Abs(delta) > 1.5) CancelLongPress();
+            _lastFabScrollOffset = y;
+            if (y < 24 || delta < -3) _viewModel.SetImportFabScrolledAway(false);
+            else if (delta > 3) _viewModel.SetImportFabScrolledAway(true);
+
+            if (y < 0)
+            {
+                scroller.Offset = new Avalonia.Vector(scroller.Offset.X, 0);
+                y = 0;
+            }
+
+            var remaining = scroller.Extent.Height - (y + scroller.Viewport.Height);
+            if (_viewModel.IsAudibleSearchPage && remaining < 1200)
+                _ = _viewModel.LoadMoreAudibleResultsAsync();
+
+            if (_viewModel.IsHomeTab &&
+                remaining < Math.Max(720, scroller.Viewport.Height * 1.25))
+                _viewModel.LoadMoreHomeLocalAudiobooks();
+
             TryLoadMoreAudiobookBayFromScroll(scroller);
         };
         _viewModel.AudiobookBayPageLoaded += () =>
@@ -1707,22 +1729,6 @@ public partial class MainView : UserControl
         try { _viewModel.OpenDownloadsPage(); }
         finally { _forceScrollTopOnNextPageChange = false; }
         ResetVisibleScrollToTop();
-    }
-
-    private void AttachImportFabScroll()
-    {
-        var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
-        if (scroller is null) return;
-        scroller.ScrollChanged += (_, _) =>
-        {
-            var y = scroller.Offset.Y;
-            if (_viewModel.IsHomeTab) _homeScrollOffset = y;
-            var delta = y - _lastFabScrollOffset;
-            if (Math.Abs(delta) > 1.5) CancelLongPress();
-            _lastFabScrollOffset = y;
-            if (y < 24 || delta < -3) _viewModel.SetImportFabScrolledAway(false);
-            else if (delta > 3) _viewModel.SetImportFabScrolledAway(true);
-        };
     }
 
     private void SwipePressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
@@ -2003,25 +2009,6 @@ public partial class MainView : UserControl
         if (_viewModel.IsTelegramSourceSelected) await _viewModel.ScanTelegramAsync();
         else if (_viewModel.IsTorrentSourceSelected) await _viewModel.SyncTorrentsAsync();
         else await SyncLibraryAndUpdateAccountAsync();
-    }
-
-    /// <summary>Never rests above the first row: a slight pull from the top snaps back instead of leaving an empty gap.</summary>
-    private void AttachTopOverscrollClamp()
-    {
-        var scroller = ResolveControl(MainScrollViewer, "MainScrollViewer");
-        if (scroller is null) return;
-        scroller.ScrollChanged += (_, _) =>
-        {
-            if (scroller.Offset.Y < 0) scroller.Offset = new Avalonia.Vector(scroller.Offset.X, 0);
-            // Endless Audible search: ask for the next page when the end of the list is close.
-            if (_viewModel.IsAudibleSearchPage && scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height) < 1200)
-                _ = _viewModel.LoadMoreAudibleResultsAsync();
-            // Keep the Home visual tree bounded. Add the next small batch before the user
-            // reaches the end rather than creating every cover card during initial layout.
-            if (_viewModel.IsHomeTab &&
-                scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height) < Math.Max(720, scroller.Viewport.Height * 1.25))
-                _viewModel.LoadMoreHomeLocalAudiobooks();
-        };
     }
 
     private async void ChooseTelegramChatsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.OpenTelegramChatPickerAsync();
@@ -3808,6 +3795,15 @@ public partial class MainView : UserControl
 
     private void ShowMoreAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.ShowMoreAudibleBooks();
+
+    private void ShowMoreSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.LoadMoreSearchBooks();
+
+    private void ShowMoreFreeLibraryClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.LoadMoreFreeLibraryBooks();
+
+    private void ShowMoreDownloadedClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.LoadMoreDownloadedBooks();
 
     private void HomeTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => NavigateToTabAtTop(0);
     private void AudibleLibraryTabClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => NavigateToTabAtTop(1);

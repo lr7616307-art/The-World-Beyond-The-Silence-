@@ -305,7 +305,7 @@
             </Grid>
             <TextBlock Text="{Binding EmptyMessage}" FontSize="13" Opacity="0.7"
                        TextWrapping="Wrap"/>
-            <ItemsControl ItemsSource="{Binding Books}">
+            <ItemsControl ItemsSource="{Binding VisibleSearchBooks}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Button Tag="{Binding Id}" Click="OpenBookDetailsClicked"
@@ -332,6 +332,9 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <Button Content="{Binding ShowMoreSearchLabel}" HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center" Padding="14,12"
+                    IsVisible="{Binding HasMoreSearchBooks}" Click="ShowMoreSearchClicked"/>
           </StackPanel>
 
           <StackPanel IsVisible="{Binding IsBookDetailsVisible}" Spacing="14">
@@ -518,7 +521,10 @@
                          FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
               <TextBlock Text="{Binding FreeLibraryEmptyMessage}" IsVisible="{Binding HasNoFreeLibraryBooks}"
                          FontSize="14" Opacity="0.75" TextWrapping="Wrap" Margin="0,12"/>
-              <ItemsControl ItemsSource="{Binding FreeLibraryBooks}" ItemTemplate="{StaticResource LibraryBookCard}"/>
+              <ItemsControl ItemsSource="{Binding VisibleFreeLibraryBooks}" ItemTemplate="{StaticResource LibraryBookCard}"/>
+               <Button Content="{Binding ShowMoreFreeLibraryLabel}" HorizontalAlignment="Stretch"
+                       HorizontalContentAlignment="Center" Padding="14,12"
+                       IsVisible="{Binding HasMoreFreeLibraryBooks}" Click="ShowMoreFreeLibraryClicked"/>
             </StackPanel>
           </StackPanel>
 
@@ -1370,7 +1376,7 @@
                 <TextBlock Text="{Binding DownloadedCountLabel}" FontSize="21" FontWeight="Bold"/>
                 <TextBlock Text="Finished audiobooks appear here, ready to play."
                            FontSize="12" Opacity="0.65" IsVisible="{Binding HasNoDownloadedBooks}"/>
-                <ItemsControl ItemsSource="{Binding DownloadedBooks}">
+                <ItemsControl ItemsSource="{Binding VisibleDownloadedBooks}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <Border CornerRadius="14" Padding="10" Margin="0,4"
@@ -1396,6 +1402,9 @@
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                 <Button Content="{Binding ShowMoreDownloadedLabel}" HorizontalAlignment="Stretch"
+                         HorizontalContentAlignment="Center" Padding="14,12"
+                         IsVisible="{Binding HasMoreDownloadedBooks}" Click="ShowMoreDownloadedClicked"/>
               </StackPanel>
             </Border>
           </StackPanel>
