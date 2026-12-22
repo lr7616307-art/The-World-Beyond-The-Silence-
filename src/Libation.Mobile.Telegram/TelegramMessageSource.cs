@@ -965,7 +965,22 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         account.RawUpdate += OnUpdate;
         try
         {
-            var sent = await CallAsync(client, Td.Request("sendMessage", ("chat_id", chat.TdId), ("input_message_content", content)), token);
+            // Do not cancel the TDLib request itself: if cancellation races the sendMessage
+            // response, we still need its message id to remove the pending message and let
+            // TDLib cancel the upload while retaining its reusable partial remote location.
+            var sendTask = CallAsync(client,
+                Td.Request("sendMessage", ("chat_id", chat.TdId), ("input_message_content", content)),
+                CancellationToken.None);
+            JsonElement sent;
+            try
+            {
+                sent = await sendTask.WaitAsync(token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                _ = CancelMessageWhenAcceptedAsync(sendTask, client, chat);
+                throw;
+            }
             Volatile.Write(ref fileId, Td.Int(Td.Get(Td.Get(Td.Get(sent, "content"), "document"), "document"), "id"));
             Interlocked.Exchange(ref pendingId, Id(sent));
             Check();
@@ -984,6 +999,23 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             throw;
         }
         finally { account.RawUpdate -= OnUpdate; }
+    }
+
+    private static async Task CancelMessageWhenAcceptedAsync(Task<JsonElement> sendTask, TdClient client, ChatEntry chat)
+    {
+        try
+        {
+            var sent = await sendTask.ConfigureAwait(false);
+            var id = Id(sent);
+            if (id <= 0) return;
+            await CallAsync(client,
+                Td.Request("deleteMessages", ("chat_id", chat.TdId), ("message_ids", new long[] { id }), ("revoke", true)),
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("Telegram cancelled upload cleanup failed: " + ex.GetType().Name + ": " + ex.Message);
+        }
     }
 
     private static string SafeName(string title)

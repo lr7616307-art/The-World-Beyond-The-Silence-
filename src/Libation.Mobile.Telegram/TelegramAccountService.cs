@@ -64,7 +64,8 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     private string FilesDirectory => _filesDirectory;
 
     /// <summary>Stable app-private staging area for Telegram uploads. Files are retained so TDLib can reuse partial uploads.</summary>
-    internal string UploadDirectory => Path.Combine(_dataDirectory, "uploads");
+    internal string UploadDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "telegram", "uploads");
     private string? PhotoPath => Path.Combine(_dataDirectory, "telegram-profile.jpg");
 
     // ---- engine ----------------------------------------------------------------------------------------------
