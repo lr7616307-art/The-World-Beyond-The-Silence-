@@ -1469,7 +1469,7 @@
                       <TextBlock Grid.Column="0" Grid.ColumnSpan="2" Text="{Binding Title}" Margin="{Binding TitleMargin}" FontSize="14" FontWeight="{Binding TitleWeight}"
                                  TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                       <Border Grid.Column="2" CornerRadius="10" Padding="8,3" Background="#161424" VerticalAlignment="Center" HorizontalAlignment="Right">
-                        <TextBlock Text="{Binding StartTimeLabel}" FontSize="11" Foreground="#E4E6F0"/>
+                        <TextBlock Text="{Binding DurationLabel}" FontSize="11" Foreground="#E4E6F0"/>
                       </Border>
                     </Grid>
                   </Button>

@@ -184,11 +184,41 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
             if (media == "Audiobooks") terms.Add("collection:(audio_bookspoetry OR librivoxaudio)");
             if (media == "Other audio") terms.Add("-collection:(audio_bookspoetry OR librivoxaudio)");
             var order = sort switch { "Newest" => "date desc", "Most downloaded" => "downloads desc", _ => null };
-            var query = new ArchiveOrgSearchQuery(string.Join(" AND ", terms), page, 30, order,
+            var query = new ArchiveOrgSearchQuery(string.Join(" AND ", terms), page, 12, order,
                 new[] { "identifier", "title", "description", "creator", "subject", "mediatype", "date", "collection", "narrator", "language", "format" });
             var result = await catalogue.SearchAsync(query);
             var ids = Results.Select(x => x.Identifier).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var item in result.Items.Where(x => !string.IsNullOrWhiteSpace(x.Identifier) && ids.Add(x.Identifier)))
+            // Advanced Search indexes item metadata, not a reliable playable-file manifest.
+            // Validate each candidate against the Metadata API and the same resolver used by
+            // the details/download flow before advertising it as an audiobook.
+            using var validationGate = new SemaphoreSlim(3, 3);
+            var validated = await Task.WhenAll(result.Items
+                .Where(x => !string.IsNullOrWhiteSpace(x.Identifier))
+                .Select(async item =>
+                {
+                    await validationGate.WaitAsync();
+                    try
+                    {
+                        if (string.IsNullOrWhiteSpace(item.Title) ||
+                            item.Title.Trim().Equals(item.Identifier, StringComparison.OrdinalIgnoreCase))
+                            return null;
+                        var metadata = await catalogue.GetMetadataAsync(item.Identifier);
+                        if (string.IsNullOrWhiteSpace(metadata.Title) ||
+                            metadata.Title.Trim().Equals(metadata.Identifier, StringComparison.OrdinalIgnoreCase) ||
+                            resolver.ResolveAudioTracks(metadata).Count == 0)
+                            return null;
+                        return item with
+                        {
+                            Title = metadata.Title,
+                            Creators = metadata.Creators?.Count > 0 ? metadata.Creators : item.Creators,
+                            Description = metadata.Description ?? item.Description
+                        };
+                    }
+                    catch (Exception) { return null; }
+                    finally { validationGate.Release(); }
+                }));
+            foreach (var item in validated.Where(x => x is not null).Cast<ArchiveOrgSearchItem>()
+                         .Where(x => ids.Add(x.Identifier)))
             {
                 Results.Add(item);
                 recent.RemoveAll(x => x.Identifier.Equals(item.Identifier, StringComparison.OrdinalIgnoreCase));
@@ -201,7 +231,7 @@ public sealed class ArchiveOrgViewModel : INotifyPropertyChanged
             Raise(nameof(TotalResults));
             HasMore = Results.Count < result.TotalResults && result.Items.Count > 0;
             page++;
-            if (Results.Count == 0) StatusMessage = "No matching audio found. Try another title, author or subject.";
+            if (Results.Count == 0) StatusMessage = HasMore ? "No playable audiobooks were found on this page. Load more results to continue." : "No playable audiobooks found. Try another title, author or subject.";
             Raise(nameof(HasNoResults));
         }
         catch (Exception ex) { StatusMessage = "Archive.org results could not be loaded. " + ex.Message; }

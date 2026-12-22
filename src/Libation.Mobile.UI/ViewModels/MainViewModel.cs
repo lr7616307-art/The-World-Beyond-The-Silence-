@@ -2547,9 +2547,26 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         RaiseNavigationState();
     }
     /// <summary>Numbered rows for the chapter list (number left, title stretching, time right).</summary>
-    public IReadOnlyList<ChapterRow> NowPlayingChapterRows =>
-        (NowPlayingBook?.Chapters ?? Array.Empty<AudiobookChapter>())
-            .Select((c, i) => new ChapterRow(i + 1, c.Title, c.StartTimeLabel, c.StartPositionMilliseconds, c.IsSection)).ToList();
+    public IReadOnlyList<ChapterRow> NowPlayingChapterRows
+    {
+        get
+        {
+            var book = NowPlayingBook;
+            var chapters = AudiobookChapterService.Normalize(book?.Chapters, book?.DurationMilliseconds ?? 0);
+            return chapters.Select((chapter, index) =>
+            {
+                var end = index + 1 < chapters.Count
+                    ? chapters[index + 1].StartPositionMilliseconds
+                    : Math.Max(chapter.StartPositionMilliseconds, book?.DurationMilliseconds ?? 0);
+                var duration = Math.Max(0, end - chapter.StartPositionMilliseconds);
+                var span = TimeSpan.FromMilliseconds(duration);
+                var label = duration <= 0 ? "—" : span.TotalHours >= 1
+                    ? span.ToString(@"h\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture)
+                    : span.ToString(@"m\:ss", System.Globalization.CultureInfo.InvariantCulture)
+                return new ChapterRow(index + 1, chapter.Title, label, chapter.StartPositionMilliseconds, chapter.IsSection);
+            }).ToList();
+        }
+    }
 
     public void OpenChapters()
     {

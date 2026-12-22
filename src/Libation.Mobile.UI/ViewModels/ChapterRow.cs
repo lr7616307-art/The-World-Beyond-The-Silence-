@@ -1,6 +1,6 @@
 namespace Libation.Mobile.UI.ViewModels;
 
-public sealed record ChapterRow(int Number, string Title, string StartTimeLabel, long StartPositionMilliseconds, bool IsSection = false)
+public sealed record ChapterRow(int Number, string Title, string DurationLabel, long StartPositionMilliseconds, bool IsSection = false)
 {
     public bool IsNotSection => !IsSection;
     public Avalonia.Thickness RowMargin => IsSection ? new Avalonia.Thickness(0, 10, 0, 6) : new Avalonia.Thickness(14, 0, 0, 6);
