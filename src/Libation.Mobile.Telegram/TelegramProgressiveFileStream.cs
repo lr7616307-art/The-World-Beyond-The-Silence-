@@ -12,6 +12,7 @@ public sealed class TelegramProgressiveFileStream : Stream
     private readonly TelegramFileDownloadSession _session;
     private readonly FileStream _file;
     private readonly SemaphoreSlim _readGate = new(1, 1);
+    private readonly CancellationTokenSource _disposeCts = new();
     private long _position;
     private int _disposed;
 
@@ -60,12 +61,14 @@ public sealed class TelegramProgressiveFileStream : Stream
         ThrowIfDisposed();
         if (buffer.Length == 0) return 0;
 
-        await _readGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+        var readToken = linkedCancellation.Token;
+        await _readGate.WaitAsync(readToken).ConfigureAwait(false);
         try
         {
             while (true)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                readToken.ThrowIfCancellationRequested();
                 var state = _session.State;
                 var position = Interlocked.Read(ref _position);
 
@@ -73,14 +76,14 @@ public sealed class TelegramProgressiveFileStream : Stream
                 if (position >= state.DownloadedPrefixSize)
                 {
                     if (state.IsDownloadingCompleted) return 0;
-                    await _session.WaitForPrefixAsync(checked(position + 1), cancellationToken).ConfigureAwait(false);
+                    await _session.WaitForPrefixAsync(checked(position + 1), readToken).ConfigureAwait(false);
                     continue;
                 }
 
                 var available = state.DownloadedPrefixSize - position;
                 var count = (int)Math.Min(buffer.Length, available);
                 _file.Position = position;
-                var read = await _file.ReadAsync(buffer[..count], cancellationToken).ConfigureAwait(false);
+                var read = await _file.ReadAsync(buffer[..count], readToken).ConfigureAwait(false);
                 if (read <= 0)
                     throw new IOException("TDLib reported downloaded bytes that are not yet readable from its cache file.");
 
@@ -122,9 +125,18 @@ public sealed class TelegramProgressiveFileStream : Stream
     {
         if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
         {
-            _file.Dispose();
-            _session.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            _readGate.Dispose();
+            _disposeCts.Cancel();
+            _readGate.Wait();
+            try
+            {
+                _file.Dispose();
+                _session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+            finally
+            {
+                _readGate.Release();
+                _disposeCts.Dispose();
+            }
         }
         base.Dispose(disposing);
     }
@@ -133,9 +145,18 @@ public sealed class TelegramProgressiveFileStream : Stream
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
-            await _file.DisposeAsync().ConfigureAwait(false);
-            await _session.DisposeAsync().ConfigureAwait(false);
-            _readGate.Dispose();
+            _disposeCts.Cancel();
+            await _readGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await _file.DisposeAsync().ConfigureAwait(false);
+                await _session.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                _readGate.Release();
+                _disposeCts.Dispose();
+            }
         }
         GC.SuppressFinalize(this);
     }
