@@ -46,8 +46,9 @@ internal sealed class TelegramProgressiveMediaDataSource : MediaDataSource
     {
         if (Interlocked.Exchange(ref _closed, 1) != 0)
             return;
-        lock (_gate)
-            _stream.Dispose();
+        // Do not wait for the read lock here: ReadAt may be waiting for TDLib's next
+        // contiguous prefix. Disposing the stream cancels that pending read and lets it exit.
+        _stream.Dispose();
     }
 
     private void ThrowIfClosed()

@@ -31,7 +31,6 @@
   </ItemGroup>
   <ItemGroup>
     <AndroidJavaSource Include="Java\UnprotectedM4bExporter.java" />
-    <AndroidJavaSource Include="Java\TelegramProgressivePlaybackBridge.java" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Libation.Mobile.UI\Libation.Mobile.UI.csproj" />
