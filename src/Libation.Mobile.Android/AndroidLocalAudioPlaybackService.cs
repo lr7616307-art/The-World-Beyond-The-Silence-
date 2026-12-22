@@ -4,6 +4,7 @@ using AndroidX.Media3.Common;
 using AndroidX.Media3.ExoPlayer;
 using AndroidX.Media3.ExoPlayer.Dash;
 using AndroidX.Media3.ExoPlayer.Source;
+using Android.Media;
 using Android.OS;
 using Libation.Mobile.Audible;
 using Android.Graphics;
@@ -40,6 +41,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public const string ActionSaveNote = "org.libationmobile.app.action.SAVE_NOTE";
     public const string ActionSetArtwork = "org.libationmobile.app.action.SET_ARTWORK";
     public const string ExtraFilePath = "file_path";
+    public const string ExtraProgressiveStreamToken = "progressive_stream_token";
+    public const string ExtraProgressiveMimeType = "progressive_mime_type";
     public const string ExtraTrackPaths = "track_paths";
     public const string ExtraTrackDurations = "track_durations";
     public const string ExtraManifestUri = "widevine_manifest_uri";
@@ -71,6 +74,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _trackPaths.Select((path, i) => new Libation.Mobile.Core.AudioTrack(path, i < _trackDurations.Length ? _trackDurations[i] : 0)).ToArray();
     private bool IsMultiTrack => _trackPaths.Length > 1;
     private bool _isWidevinePlayback;
+    private bool _isProgressiveTelegramPlayback;
     private bool _completionPublished;
     private int _lastStartId;
     private bool _notificationDismissed = true;
@@ -346,6 +350,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private void StartPlayback(Intent intent, bool preserveNotification = false)
     {
         var path = intent.GetStringExtra(ExtraFilePath);
+        var progressiveToken = intent.GetStringExtra(ExtraProgressiveStreamToken);
+        var isProgressiveTelegram = !string.IsNullOrWhiteSpace(progressiveToken);
         var trackPaths = intent.GetStringArrayExtra(ExtraTrackPaths);
         if (trackPaths is { Length: > 1 })
         {
@@ -358,8 +364,11 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         {
             trackPaths = null;
         }
-        if (!Libation.Mobile.Core.AudioPath.Exists(path) && !IsRemoteHttpsAudio(path))
+        if (!isProgressiveTelegram &&
+            !Libation.Mobile.Core.AudioPath.Exists(path) && !IsRemoteHttpsAudio(path))
             throw new FileNotFoundException("Audiobook audio file was not found.", path);
+        if (isProgressiveTelegram && trackPaths is not null)
+            throw new InvalidOperationException("A progressive Telegram stream cannot be combined with a local track playlist.");
 
         if (!preserveNotification)
             DismissPlaybackNotification();
@@ -369,7 +378,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             _title = System.IO.Path.GetFileNameWithoutExtension(path);
         WidevinePlaybackRecoveryStore.Clear(this);
         _widevineAsin = null;
-        _currentFilePath = path;
+        _currentFilePath = isProgressiveTelegram ? "telegram-progressive://" + progressiveToken : path;
+        _isProgressiveTelegramPlayback = isProgressiveTelegram;
         _trackPaths = trackPaths ?? [];
         _trackDurations = trackPaths is null ? [] : (intent.GetLongArrayExtra(ExtraTrackDurations) ?? []);
         _isWidevinePlayback = false;
@@ -405,9 +415,35 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             Libation.Mobile.Core.DiagnosticLog.Write($"Playing {_trackPaths.Length} files, start file {startIndex + 1} at {startOffset}ms, declared lengths [{string.Join(", ", _trackDurations)}]");
             _player.SeekTo(startIndex, startOffset);
         }
+        else if (isProgressiveTelegram)
+        {
+            var stream = AndroidLocalAudioPlayer.TakeProgressiveStream(progressiveToken!);
+            if (stream is null)
+                throw new InvalidOperationException("The progressive Telegram stream expired before playback started.");
+
+            TelegramProgressiveMediaDataSource? mediaDataSource = null;
+            try
+            {
+                mediaDataSource = new TelegramProgressiveMediaDataSource(stream);
+                stream = null!; // MediaDataSource now owns the stream.
+                var mimeType = intent.GetStringExtra(ExtraProgressiveMimeType);
+                var mediaItem = new MediaItem.Builder()
+                    .SetUri(global::Android.Net.Uri.Parse(_currentFilePath)!)
+                    .SetMimeType(string.IsNullOrWhiteSpace(mimeType) ? "audio/*" : mimeType)
+                    .Build();
+                TelegramProgressivePlaybackBridge.SetMediaSource(_player, mediaItem, mediaDataSource);
+                mediaDataSource = null; // Media3 owns it and closes it with the source.
+            }
+            finally
+            {
+                mediaDataSource?.Close();
+                stream?.Dispose();
+            }
+            PlaybackRecoveryStore.Clear(this);
+        }
         else
         {
-            _player.SetMediaItem(MediaItem.FromUri(ToUri(path)));
+            _player.SetMediaItem(MediaItem.FromUri(ToUri(path!)));
             if (position > 0) _player.SeekTo(position);
         }
         _player.Prepare();
@@ -1026,6 +1062,11 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     private void SavePlaybackSnapshot()
     {
+        if (_isProgressiveTelegramPlayback)
+        {
+            PlaybackRecoveryStore.Clear(this);
+            return; // TDLib's in-flight cache is process-owned and cannot be restored after process death.
+        }
         if (_player is null) return;
         try
         {
@@ -1614,6 +1655,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _currentFilePath = null;
         _trackPaths = [];
         _trackDurations = [];
+        _isProgressiveTelegramPlayback = false;
     }
 
     private void StopPlayback(bool clearRecovery = true)

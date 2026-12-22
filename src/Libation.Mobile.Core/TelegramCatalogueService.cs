@@ -201,6 +201,26 @@ public sealed class TelegramCatalogueService(
             .ToDictionary(b => b.Id, b => new SourceFileSet(b.TotalBytes, b.Files.Count));
     }
 
+    /// <summary>Finds the saved Telegram source files behind a library audiobook id.</summary>
+    public async Task<TelegramBook?> FindBookByIdAsync(string audiobookId, CancellationToken cancellationToken = default)
+    {
+        if (!AudiobookIds.IsTelegram(audiobookId))
+            return null;
+
+        var identity = audiobookId[AudiobookIds.TelegramPrefix.Length..].Split(':');
+        if (identity.Length != 2 ||
+            !long.TryParse(identity[0], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var chatId) ||
+            !long.TryParse(identity[1], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _))
+            return null;
+
+        var data = await store.LoadAsync(cancellationToken).ConfigureAwait(false);
+        if (!data.Chats.TryGetValue(chatId, out var state))
+            return null;
+
+        return BooksOf(chatId, state).FirstOrDefault(book =>
+            string.Equals(book.Id, audiobookId, StringComparison.Ordinal));
+    }
+
     /// <summary>Refreshes the list of chats from Telegram, keeping each chat's selection and checkpoint.</summary>
     public async Task<IReadOnlyList<(TelegramChatInfo Chat, bool Selected)>> RefreshChatsAsync(CancellationToken cancellationToken = default)
     {

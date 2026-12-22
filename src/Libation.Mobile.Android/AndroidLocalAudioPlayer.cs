@@ -1,4 +1,5 @@
 using Android.Content;
+using System.Collections.Concurrent;
 using Libation.Mobile.Core;
 using Libation.Mobile.Audible;
 using Libation.Mobile.UI.Views;
@@ -6,7 +7,7 @@ using Libation.Mobile.UI.Views;
 namespace Libation.Mobile.Android;
 
 /// <summary>UI adapter for the playback service, including crash-safe session recovery.</summary>
-public sealed class AndroidLocalAudioPlayer : ILocalAudioPlayer, IStreamingAudioPlayer, ILocalAudioPlayerStateNotifier, ILocalAudioPlayerCompletionNotifier, ISleepTimerAudioPlayer, IChapterPositionAudioPlayer
+public sealed class AndroidLocalAudioPlayer : ILocalAudioPlayer, ITelegramProgressiveAudioPlayer, IStreamingAudioPlayer, ILocalAudioPlayerStateNotifier, ILocalAudioPlayerCompletionNotifier, ISleepTimerAudioPlayer, IChapterPositionAudioPlayer
 {
     private static Context AppContext => global::Android.App.Application.Context;
 
@@ -98,6 +99,46 @@ public sealed class AndroidLocalAudioPlayer : ILocalAudioPlayer, IStreamingAudio
         if (!string.IsNullOrWhiteSpace(title)) intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraTitle, title);
         intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraPosition, Math.Max(0, startPositionMilliseconds));
         StartService(intent, foreground: true);
+    }
+
+    private static readonly ConcurrentDictionary<string, Stream> ProgressiveStreams = new(StringComparer.Ordinal);
+
+    public void PlayProgressive(Stream stream, string mimeType, long startPositionMilliseconds = 0, string? title = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(stream);
+        var token = Guid.NewGuid().ToString("N");
+        if (!ProgressiveStreams.TryAdd(token, stream))
+            throw new InvalidOperationException("Could not register the progressive Telegram stream.");
+
+        try
+        {
+            var intent = CreateIntent(AndroidLocalAudioPlaybackService.ActionPlay);
+            intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraProgressiveStreamToken, token);
+            intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraProgressiveMimeType,
+                string.IsNullOrWhiteSpace(mimeType) ? "audio/*" : mimeType);
+            intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraFilePath, "telegram-progressive://" + token);
+            if (!string.IsNullOrWhiteSpace(title)) intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraTitle, title);
+            intent.PutExtra(AndroidLocalAudioPlaybackService.ExtraPosition, Math.Max(0, startPositionMilliseconds));
+            StartService(intent, foreground: true);
+        }
+        catch
+        {
+            if (ProgressiveStreams.TryRemove(token, out var abandoned))
+                abandoned.Dispose();
+            throw;
+        }
+    }
+
+    internal static Stream? TakeProgressiveStream(string token)
+        => ProgressiveStreams.TryRemove(token, out var stream) ? stream : null;
+
+    internal static void DiscardProgressiveStream(string token)
+    {
+        if (ProgressiveStreams.TryRemove(token, out var stream))
+        {
+            try { stream.Dispose(); } catch (Exception) { }
+        }
     }
 
     public void PlayStream(Uri streamUri, long startPositionMilliseconds = 0, string? title = null)
