@@ -140,13 +140,18 @@ public sealed class LibriVoxDownloadTransport : IDownloadTransport
 {
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
     private readonly LibriVoxCatalogueService _catalogue;
+    private readonly AudioFileDownloader _downloader;
     private readonly string _stagingDirectory;
 
-    public LibriVoxDownloadTransport(LibriVoxCatalogueService catalogue, string stagingDirectory)
+    public LibriVoxDownloadTransport(
+        LibriVoxCatalogueService catalogue,
+        string stagingDirectory,
+        AudioFileDownloader? downloader = null)
     {
         _catalogue = catalogue ?? throw new ArgumentNullException(nameof(catalogue));
         ArgumentException.ThrowIfNullOrWhiteSpace(stagingDirectory);
         _stagingDirectory = Path.GetFullPath(stagingDirectory);
+        _downloader = downloader ?? new AudioFileDownloader(Http);
     }
 
     public bool CanHandle(DownloadQueueItem item)
@@ -169,35 +174,61 @@ public sealed class LibriVoxDownloadTransport : IDownloadTransport
         if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, true);
         Directory.CreateDirectory(outputDirectory);
         var zipPath = Path.Combine(_stagingDirectory, safeId + ".zip");
+        var extracted = false;
         try
         {
-            using var response = await Http.GetAsync(zipUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            var total = response.Content.Headers.ContentLength;
-            await using (var input = await response.Content.ReadAsStreamAsync(cancellationToken))
-            await using (var output = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+            // AudioFileDownloader keeps <zip>.part across pause, connection loss and process death.
+            // A completed ZIP is also retained if extraction is interrupted, so retry can extract
+            // locally instead of downloading the archive again.
+            if (!File.Exists(zipPath))
             {
-                var buffer = new byte[81920];
-                long received = 0;
-                int read;
-                while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
-                {
-                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                    received += read;
-                    progress.Report(new DownloadQueueProgress(item.AudiobookId, received, total,
-                        total is > 0 ? Math.Clamp(received * 100d / total.Value, 0, 100) : null,
-                        "Downloading chapters"));
-                }
+                var result = await _downloader.DownloadAsync(
+                    zipUri,
+                    zipPath,
+                    new InlineProgress(value => progress.Report(new DownloadQueueProgress(
+                        item.AudiobookId,
+                        value.BytesReceived,
+                        value.TotalBytes,
+                        value.Percentage,
+                        "Downloading chapters"))),
+                    cancellationToken).ConfigureAwait(false);
+                progress.Report(new DownloadQueueProgress(
+                    item.AudiobookId, result.BytesReceived, result.BytesReceived, 100, "Downloading chapters"));
             }
+
             await ExtractAudioAsync(zipPath, outputDirectory, item.AudiobookId, progress, cancellationToken);
+            extracted = true;
             return outputDirectory;
         }
-        catch
+        catch (InvalidDataException)
         {
+            // A corrupt or unsupported completed archive must not be retried forever.
+            TryDelete(zipPath);
             try { if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, true); } catch (IOException) { }
             throw;
         }
-        finally { try { if (File.Exists(zipPath)) File.Delete(zipPath); } catch (IOException) { } }
+        catch
+        {
+            // Keep the ZIP and .part cache on interruption or transient extraction/storage errors.
+            try { if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, true); } catch (IOException) { }
+            throw;
+        }
+        finally
+        {
+            if (extracted) TryDelete(zipPath);
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private sealed class InlineProgress(Action<AudioDownloadProgress> report) : IProgress<AudioDownloadProgress>
+    {
+        public void Report(AudioDownloadProgress value) => report(value);
     }
 
     private static async Task ExtractAudioAsync(string zipPath, string outputDirectory, string id,
