@@ -568,6 +568,31 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         catch (TdException) { throw new TelegramDownloadException("This file was removed from the Telegram channel or group."); }
     }
 
+    /// <summary>
+    /// Starts a TDLib download and returns a stream as soon as its cache path is available.
+    /// Reads from the contiguous downloaded prefix and wait for subsequent bytes as TDLib writes them.
+    /// Disposing the stream detaches this observer but deliberately leaves the TDLib download running.
+    /// </summary>
+    public async Task<TelegramProgressiveFileStream> StartProgressiveDownloadAsync(
+        TelegramMediaItem item, IProgress<long>? bytesWritten = null, CancellationToken cancellationToken = default)
+    {
+        var (client, fileId) = await ResolveFileAsync(item, cancellationToken);
+        var progress = bytesWritten is null ? null : new ImmediateProgress(done => bytesWritten.Report(done));
+        var session = await TelegramFiles.StartProgressiveAsync(account, client, fileId, progress, cancellationToken);
+        try
+        {
+            var path = await session.WaitForPathAsync(cancellationToken);
+            if (!File.Exists(path))
+                throw new TelegramDownloadException("Telegram has not created its progressive cache file yet.");
+            return new TelegramProgressiveFileStream(session, path);
+        }
+        catch
+        {
+            await session.DisposeAsync();
+            throw;
+        }
+    }
+
     /// <summary>Downloads into TDLib's cache with top priority and returns where the finished file is.</summary>
     public async Task<string?> DownloadToCacheAsync(TelegramMediaItem item, IProgress<long> bytesWritten, CancellationToken cancellationToken = default)
     {
