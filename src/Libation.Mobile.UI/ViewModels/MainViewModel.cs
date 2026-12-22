@@ -4479,7 +4479,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             target.RemoveAt(target.Count - 1);
     }
 
-    private static void ReplaceCollection<T>(ObservableCollection<T> target, IEnumerable<T> items)
+    private void ReplaceCollection<T>(ObservableCollection<T> target, IEnumerable<T> items)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(items);
