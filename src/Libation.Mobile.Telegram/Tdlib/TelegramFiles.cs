@@ -100,7 +100,7 @@ internal sealed class TelegramFileDownloadSession : IAsyncDisposable
     private readonly TaskCompletionSource<Exception> _failed =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TelegramFileDownloadState _state;
-    private bool _disposed;
+    private int _disposed;
 
     internal TelegramFileDownloadSession(
         TelegramAccountService account, TdClient client, int fileId, IProgress<long>? progress)
@@ -212,6 +212,11 @@ internal sealed class TelegramFileDownloadSession : IAsyncDisposable
         await _client.SendAsync(
             Td.Request("cancelDownloadFile", ("file_id", _fileId), ("only_if_pending", false)),
             cancellationToken);
+
+        // A cancelled transfer will no longer grow its readable prefix. Wake every
+        // progressive reader instead of leaving it blocked forever on a missing range.
+        _failed.TrySetResult(new OperationCanceledException("The Telegram file download was cancelled."));
+        SignalChanged();
     }
 
     private void SignalChanged()
@@ -225,10 +230,17 @@ internal sealed class TelegramFileDownloadSession : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
-        if (_disposed) return ValueTask.CompletedTask;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return ValueTask.CompletedTask;
+
         _account.RawUpdate -= HandleUpdate;
-        _changed.Dispose();
+
+        // Do not dispose the semaphore: a waiter may already be between checking
+        // State and awaiting it. Completing the terminal signal safely releases it.
+        _failed.TrySetResult(new ObjectDisposedException(
+            nameof(TelegramFileDownloadSession),
+            "The progressive download session was disposed."));
+        SignalChanged();
         return ValueTask.CompletedTask;
     }
 }
