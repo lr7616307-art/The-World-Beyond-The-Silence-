@@ -1570,7 +1570,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private string GetChapterMetadataKey()
     {
         var identity = _currentFilePath ?? _widevineAsin ?? _title;
-        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+        var digest = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)));
         return "book_" + digest;
     }
 

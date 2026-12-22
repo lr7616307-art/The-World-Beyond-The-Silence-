@@ -1,3 +1,4 @@
+using Android.Runtime;
 using AndroidX.Media3.Common;
 using AndroidX.Media3.ExoPlayer;
 
@@ -27,6 +28,11 @@ internal static class TelegramProgressivePlaybackBridge
         if (method is null)
             throw new MissingMethodException("The Telegram progressive Media3 bridge is unavailable.");
 
-        method.Invoke(null, new Java.Lang.Object[] { player, mediaItem, dataSource });
+        // IExoPlayer is a generated Java interface binding. Convert the underlying JNI
+        // object to Java.Lang.Object before passing it to reflection; a CLR cast is not
+        // sufficient for Xamarin/.NET Android interface wrappers.
+        var javaPlayer = player.JavaCast<Java.Lang.Object>()
+            ?? throw new InvalidOperationException("Media3 ExoPlayer is not backed by a Java object.");
+        method.Invoke(null, new Java.Lang.Object[] { javaPlayer, mediaItem, dataSource });
     }
 }
