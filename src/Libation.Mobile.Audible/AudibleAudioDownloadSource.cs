@@ -23,7 +23,7 @@ public sealed record AudibleWidevineContent(
 /// Widevine licence exchange. Protected media remains protected; this class does
 /// not extract keys, decrypt streams, or bypass DRM.
 /// </summary>
-public sealed class AudibleAudioDownloadSource : IAuthorizedAudioDownloadSource
+public sealed class AudibleAudioDownloadSource : IAuthorizedAudioDownloadSource, IDownloadCacheCleaner
 {
     // Audible's Android media CDN varies responses by User-Agent. Use the
     // official Audible Player SDK identity on both the MPD request and Media3
@@ -409,6 +409,26 @@ public sealed class AudibleAudioDownloadSource : IAuthorizedAudioDownloadSource
         }
 
         return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    public Task RemovePartialCacheAsync(DownloadQueueItem item, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!AudiobookIds.IsAudible(item.AudiobookId) || !Directory.Exists(_downloadDirectory))
+            return Task.CompletedTask;
+
+        var asin = item.AudiobookId[AudiobookIds.AudiblePrefix.Length..];
+        ValidateAsin(asin);
+        foreach (var path in Directory.EnumerateFiles(_downloadDirectory))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Path.GetFileName(path).StartsWith(asin + ".", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!AudioFileDownloader.DeleteCachedFiles(path))
+                throw new IOException("Some Audible HTTP cache files could not be removed.");
+        }
+        return Task.CompletedTask;
     }
 
     private static void ValidateAsin(string audiobookId)

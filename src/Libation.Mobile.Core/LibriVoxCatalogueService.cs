@@ -136,7 +136,7 @@ public sealed class LibriVoxCatalogueService
 }
 
 /// <summary>Fetches and safely extracts LibriVox's ZIP into separate chapter tracks.</summary>
-public sealed class LibriVoxDownloadTransport : IDownloadTransport
+public sealed class LibriVoxDownloadTransport : IDownloadTransport, IDownloadCacheCleaner
 {
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
     private readonly LibriVoxCatalogueService _catalogue;
@@ -156,6 +156,21 @@ public sealed class LibriVoxDownloadTransport : IDownloadTransport
 
     public bool CanHandle(DownloadQueueItem item)
         => item is not null && AudiobookIds.IsLibriVox(item.AudiobookId);
+
+    public Task RemovePartialCacheAsync(DownloadQueueItem item, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!CanHandle(item)) return Task.CompletedTask;
+
+        var safeId = SafeName(item.AudiobookId);
+        var outputDirectory = Path.Combine(_stagingDirectory, safeId);
+        if (Directory.Exists(outputDirectory)) Directory.Delete(outputDirectory, recursive: true);
+        var zipPath = Path.Combine(_stagingDirectory, safeId + ".zip");
+        if (!AudioFileDownloader.DeleteCachedFiles(zipPath))
+            throw new IOException("Some LibriVox cache files could not be removed.");
+        return Task.CompletedTask;
+    }
 
     public async Task<string> FetchAsync(DownloadQueueItem item, IProgress<DownloadQueueProgress> progress,
         CancellationToken cancellationToken = default)

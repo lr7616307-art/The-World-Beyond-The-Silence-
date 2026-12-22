@@ -104,6 +104,21 @@ public sealed class DownloadQueueWorker
         _completionHandler = completionHandler;
     }
 
+    /// <summary>Removes per-book partial data without clearing shared provider metadata or engine state.</summary>
+    public async Task RemovePartialCacheAsync(DownloadQueueItem item, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        foreach (var transport in _transports)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (transport.CanHandle(item) && transport is IDownloadCacheCleaner cleaner)
+                await cleaner.RemovePartialCacheAsync(item, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (_source is IDownloadCacheCleaner sourceCleaner)
+            await sourceCleaner.RemovePartialCacheAsync(item, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Requeues items left in Downloading state after process death. The app does not
     /// automatically restart them on mobile data; the user starts the pending queue.

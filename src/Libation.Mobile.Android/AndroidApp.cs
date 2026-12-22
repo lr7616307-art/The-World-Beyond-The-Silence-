@@ -50,6 +50,17 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         base.OnCreate();
         Libation.Mobile.Core.DiagnosticLog.Write($"startup milestone: Android Application base OnCreate completed at {startupClock.ElapsedMilliseconds}ms");
 
+        var localDataDirectory = global::System.Environment.GetFolderPath(
+            global::System.Environment.SpecialFolder.LocalApplicationData);
+        var appFilesDirectory = GetExternalFilesDir(null)?.AbsolutePath
+            ?? FilesDir?.AbsolutePath
+            ?? localDataDirectory;
+        var persistentDownloadDirectory = GetExternalFilesDir("temp")?.AbsolutePath
+            ?? Path.Combine(appFilesDirectory, "temp");
+        Directory.CreateDirectory(appFilesDirectory);
+        Directory.CreateDirectory(persistentDownloadDirectory);
+        MainView.PlatformPersistentDownloadDirectory = persistentDownloadDirectory;
+
         // Record any crash so Settings → Diagnostics shows why the app closed.
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             Libation.Mobile.Core.DiagnosticLog.WriteFatal("UnhandledException: " + args.ExceptionObject);
@@ -151,9 +162,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         MainView.PlatformTelegramXAddon = new AndroidTelegramXAddon(this);
         MainView.PlatformOpenAudibleTitleFactory =
             asin => AndroidAudibleBookLauncher.OpenAsync(this, asin, signInViewModel.Marketplace);
-        var audibleDownloadDirectory = Path.Combine(
-            global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.LocalApplicationData),
-            "audible-downloads");
+        var audibleDownloadDirectory = Path.Combine(persistentDownloadDirectory, "audible-http");
         MainView.PlatformAudibleDownloadSourceFactory = async (quality, cancellationToken) =>
         {
             var source = await AudibleAudioDownloadSource.FromSavedIdentityAsync(
@@ -170,8 +179,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             new AaxCleanDecryptor(),
             Path.Combine(global::System.Environment.GetFolderPath(
                 global::System.Environment.SpecialFolder.LocalApplicationData), "librisync-downloads.db"),
-            Path.Combine(global::System.Environment.GetFolderPath(
-                global::System.Environment.SpecialFolder.LocalApplicationData), "librisync-staging"),
+            Path.Combine(persistentDownloadDirectory, "audible"),
             TimeProvider.System,
             accountSource: new SavedIdentityRustAccountSource(snapshots, tokenRefresher, rustBridge));
         var libriSyncFetcher = new LibriSyncDirectFetcher(libriSyncDownloader);
@@ -184,8 +192,8 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         AudiobookBayAccountService.BuiltInPassword = assemblyMetadata.GetValueOrDefault("AbbPassword") ?? string.Empty;
         var telegramKeys = Libation.Mobile.Telegram.TelegramAppKeys.TryCreate(
             assemblyMetadata.GetValueOrDefault("TelegramApiId"), assemblyMetadata.GetValueOrDefault("TelegramApiHash"));
-        var telegramAccount = new Libation.Mobile.Telegram.TelegramAccountService(secrets, telegramKeys,
-            Path.Combine(global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.LocalApplicationData), "telegram"));
+        var telegramAccount = new Libation.Mobile.Telegram.TelegramAccountService(
+            secrets, telegramKeys, Path.Combine(localDataDirectory, "telegram"), filesDirectory: persistentDownloadDirectory);
         MainView.PlatformTelegramAccountServiceFactory = () => telegramAccount;
         var telegramSource = new Libation.Mobile.Telegram.TelegramMessageSource(telegramAccount);
         MainView.PlatformTelegramMessageSourceFactory = () => telegramSource;
@@ -283,8 +291,9 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             }
             catch (System.Exception) { return null; }
         };
-        MainView.PlatformTorrentFactory = (library, dataDirectory, deleteArchives) =>
-            Libation.Mobile.Torrent.TorrentPlatform.Create(library, dataDirectory, deleteArchives);
+        MainView.PlatformTorrentFactory = (library, dataDirectory, downloadTempDirectory, deleteArchives) =>
+            Libation.Mobile.Torrent.TorrentPlatform.Create(
+                library, dataDirectory, deleteArchives, downloadTempDirectory);
         MainView.PlatformUnprotectedAudioConverterFactory =
             () => new AndroidUnprotectedAudioConverter(this);
     }

@@ -6,7 +6,7 @@ namespace Libation.Mobile.UI.Services;
 /// Sends Audible catalogue IDs to the authenticated Audible licence source and
 /// keeps ordinary direct-URL downloads on their existing provider-neutral path.
 /// </summary>
-public sealed class RoutedAudioDownloadSource : IAuthorizedAudioDownloadSource
+public sealed class RoutedAudioDownloadSource : IAuthorizedAudioDownloadSource, IDownloadCacheCleaner
 {
     private readonly IAuthorizedAudioDownloadSource _ordinarySource;
     private readonly Func<CancellationToken, Task<IAuthorizedAudioDownloadSource?>> _audibleSourceFactory;
@@ -38,6 +38,21 @@ public sealed class RoutedAudioDownloadSource : IAuthorizedAudioDownloadSource
             return _ordinarySource.ResolveAsync(item, cancellationToken);
 
         return ResolveAudibleAsync(item.AudiobookId[AudiobookIds.AudiblePrefix.Length..], cancellationToken);
+    }
+
+    public async Task RemovePartialCacheAsync(DownloadQueueItem item, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (AudiobookIds.IsAudible(item.AudiobookId))
+        {
+            var source = await _audibleSourceFactory(cancellationToken).ConfigureAwait(false);
+            if (source is IDownloadCacheCleaner audibleCleaner)
+                await audibleCleaner.RemovePartialCacheAsync(item, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (_ordinarySource is IDownloadCacheCleaner ordinaryCleaner)
+            await ordinaryCleaner.RemovePartialCacheAsync(item, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<AuthorizedAudioDownload> ResolveAudibleAsync(

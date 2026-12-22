@@ -2454,7 +2454,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
         _pendingQueueRemovalId = audiobookId;
         _queueRemovalConfirmationMessage =
-            $"Remove “{displayTitle}” from this list? This only removes the queue entry. It does not delete the audiobook file or any partial download data.";
+            $"Remove “{displayTitle}” from the download list and delete its unfinished cached data? A completed audiobook already saved to your library is not deleted.";
         _isQueueRemovalConfirmationVisible = true;
         OnPropertyChanged(nameof(QueueRemovalConfirmationMessage));
         OnPropertyChanged(nameof(IsQueueRemovalConfirmationVisible));

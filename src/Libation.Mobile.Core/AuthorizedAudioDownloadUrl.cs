@@ -42,7 +42,7 @@ public static class AuthorizedAudioDownloadUrl
 /// Resolves only the direct HTTPS URL explicitly supplied for a queue item.
 /// It never probes Audible catalogue metadata or derives a media URL from an ASIN.
 /// </summary>
-public sealed class QueuedHttpsAudioDownloadSource : IAuthorizedAudioDownloadSource
+public sealed class QueuedHttpsAudioDownloadSource : IAuthorizedAudioDownloadSource, IDownloadCacheCleaner
 {
     private readonly string _stagingDirectory;
 
@@ -76,5 +76,14 @@ public sealed class QueuedHttpsAudioDownloadSource : IAuthorizedAudioDownloadSou
         Directory.CreateDirectory(_stagingDirectory);
         var stagingPath = Path.Combine(_stagingDirectory, idHash + ".download" + extension);
         return Task.FromResult(new AuthorizedAudioDownload(uri, stagingPath));
+    }
+
+    public async Task RemovePartialCacheAsync(DownloadQueueItem item, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (string.IsNullOrWhiteSpace(item.SourceUrl)) return;
+        var resolved = await ResolveAsync(item, cancellationToken).ConfigureAwait(false);
+        if (!AudioFileDownloader.DeleteCachedFiles(resolved.DestinationPath))
+            throw new IOException("Some direct-download cache files could not be removed.");
     }
 }

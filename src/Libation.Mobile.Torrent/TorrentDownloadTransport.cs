@@ -16,13 +16,25 @@ public sealed class TorrentDownloadTransport(
     ArchiveExtractionOptions? extraction = null,
     Func<string, long?>? freeSpace = null,
     Func<string, string, Task>? onNameResolved = null,
-    Func<string, long, Task>? onSizeResolved = null) : IDownloadTransport
+    Func<string, long, Task>? onSizeResolved = null) : IDownloadTransport, IDownloadCacheCleaner
 {
     private const long ReserveBytes = 100L * 1024 * 1024;
     private static readonly Regex HashPattern = new("^[0-9a-f]{40}$", RegexOptions.Compiled);
     private readonly Func<string, long?> _freeSpace = freeSpace ?? extraction?.FreeSpace ?? new ArchiveExtractionOptions().FreeSpace;
 
     public bool CanHandle(DownloadQueueItem item) => item.Source == AudiobookSource.Torrent;
+
+    public Task RemovePartialCacheAsync(DownloadQueueItem item, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!CanHandle(item) || !AudiobookIds.IsTorrent(item.AudiobookId)) return Task.CompletedTask;
+        var hash = item.AudiobookId[AudiobookIds.TorrentPrefix.Length..].ToLowerInvariant();
+        if (hash.Length != 40 || !hash.All(Uri.IsHexDigit)) return Task.CompletedTask;
+        var directory = Path.Combine(stagingRoot, hash);
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        return Task.CompletedTask;
+    }
 
     public async Task<string> FetchAsync(DownloadQueueItem item, IProgress<DownloadQueueProgress> progress, CancellationToken cancellationToken = default)
     {

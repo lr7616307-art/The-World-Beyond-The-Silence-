@@ -114,6 +114,10 @@ public partial class MainView : UserControl
         DiagnosticLog.Write("app view created");
         _stallWatchdog = new UiStallWatchdog();
         var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var downloadTempDirectory = string.IsNullOrWhiteSpace(PlatformPersistentDownloadDirectory)
+            ? Path.Combine(dataDirectory, "download-temp")
+            : Path.GetFullPath(PlatformPersistentDownloadDirectory);
+        Directory.CreateDirectory(downloadTempDirectory);
         PlaybackHistoryStore.UseDirectory(dataDirectory);
         PlaybackLogStore.UseDirectory(dataDirectory);
         ListeningQueueStore.UseDirectory(dataDirectory);
@@ -132,7 +136,8 @@ public partial class MainView : UserControl
         var telegramStore = new JsonTelegramCatalogueStore(Path.Combine(dataDirectory, "telegram-catalogue.json"));
         MainViewModel? constructedViewModel = null;
         var torrentServices = MeasureStartupStep("torrent services factory", () => PlatformTorrentFactory?.Invoke(
-            repository, dataDirectory, () => constructedViewModel?.CurrentDownloadSettings.DeleteArchivesAfterImport ?? false));
+            repository, dataDirectory, downloadTempDirectory,
+            () => constructedViewModel?.CurrentDownloadSettings.DeleteArchivesAfterImport ?? false));
         var telegramMessageSource = MeasureStartupStep("Telegram message source factory", () => PlatformTelegramMessageSourceFactory?.Invoke());
         var audiobookBayAccountService = MeasureStartupStep("Audiobook Bay account factory", () => PlatformAudiobookBayAccountServiceFactory?.Invoke());
         _telegramCatalogue = telegramMessageSource is { } catalogueSource
@@ -155,7 +160,7 @@ public partial class MainView : UserControl
             new AudiobookFileImportService(audioImport, coverDirectory),
             new CoverArtImportService(coverDirectory));
         _downloadCompletionHandler = downloadPublisher;
-        var ordinaryDownloadSource = new QueuedHttpsAudioDownloadSource(Path.Combine(dataDirectory, "download-staging"));
+        var ordinaryDownloadSource = new QueuedHttpsAudioDownloadSource(Path.Combine(downloadTempDirectory, "download-staging"));
         var routedDownloadSource = new RoutedAudioDownloadSource(
             ordinaryDownloadSource,
             cancellationToken => PlatformAudibleDownloadSourceFactory is null
@@ -182,12 +187,12 @@ public partial class MainView : UserControl
             new[]
             {
                 MeasureStartupStep("Telegram transport factory", () => PlatformTelegramTransportFactory?.Invoke(
-                    telegramStore, Path.Combine(dataDirectory, "telegram-staging"),
+                    telegramStore, Path.Combine(downloadTempDirectory, "telegram-staging"),
                     () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport)),
                 torrentServices?.Transport,
                 new LibriVoxDownloadTransport(new LibriVoxCatalogueService(),
-                    Path.Combine(dataDirectory, "librivox-staging")),
-                CreateArchiveOrgDownloadTransport(dataDirectory)
+                    Path.Combine(downloadTempDirectory, "librivox-staging")),
+                CreateArchiveOrgDownloadTransport(downloadTempDirectory)
             }.OfType<IDownloadTransport>().ToArray());
         // The platform player adapter is created after the first Home frame.
         InitializeComponent();
@@ -3384,22 +3389,42 @@ public partial class MainView : UserControl
         if (string.IsNullOrWhiteSpace(id) || _downloadQueue is null) return;
         var queue = _downloadQueue;
         var worker = _downloadWorker;
-        // A running book is stopped first and removed once it has really stopped (the queue refuses to
-        // drop a Downloading entry). All of that waiting happens off the UI thread.
+        Exception? cleanupFailure = null;
+        // Pause active work, remove its persistent partial cache, then remove its queue row.
         var removed = await Task.Run(async () =>
         {
             for (var attempt = 0; attempt < 100; attempt++)
             {
                 var item = (await queue.GetItemsAsync()).FirstOrDefault(x => x.AudiobookId == id);
                 if (item is null) return true;
-                if (item.Status == DownloadStatus.Downloading) worker?.PauseItem(id);
-                else if (await queue.RemoveAsync(id)) return true;
+                if (item.Status == DownloadStatus.Downloading)
+                {
+                    worker?.PauseItem(id);
+                }
+                else
+                {
+                    try
+                    {
+                        if (worker is not null)
+                            await worker.RemovePartialCacheAsync(item).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        cleanupFailure = ex;
+                        return false;
+                    }
+
+                    if (await queue.RemoveAsync(id)) return true;
+                }
                 await Task.Delay(100);
             }
             return false;
         });
         await _viewModel.RefreshDownloadQueueAsync();
-        if (!removed) _viewModel.ReportDownloadSettingsStatus("The download is still stopping. Tap Remove again in a moment.");
+        if (cleanupFailure is not null)
+            _viewModel.ReportDownloadSettingsStatus("The partial download cache could not be fully removed. The queue item was kept so you can retry.");
+        else if (!removed)
+            _viewModel.ReportDownloadSettingsStatus("The download is still stopping. Tap Remove again in a moment.");
     }
 
     private string? _preferredNextDownloadId;

@@ -6,7 +6,7 @@ namespace Libation.Mobile.Rust;
 /// Plugs the LibriSync-style pipeline (licence, download, unlock, validate)
 /// into the existing download queue for Audible titles ("provider:ASIN" ids).
 /// </summary>
-public sealed class LibriSyncDirectFetcher(RustAudiobookDownloader downloader) : IDirectAudiobookFetcher
+public sealed class LibriSyncDirectFetcher(RustAudiobookDownloader downloader) : IDirectAudiobookFetcher, IDownloadCacheCleaner
 {
     public Func<DownloadQueueItem, CancellationToken, Task<DirectBookInfo?>>? BookInfoLookup { get; set; }
 
@@ -14,6 +14,14 @@ public sealed class LibriSyncDirectFetcher(RustAudiobookDownloader downloader) :
 
     public bool CanHandle(DownloadQueueItem item)
         => item.AudiobookId.StartsWith(ProviderPrefix, StringComparison.Ordinal);
+
+    public Task RemovePartialCacheAsync(DownloadQueueItem item, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (!CanHandle(item)) return Task.CompletedTask;
+        var asin = item.AudiobookId[ProviderPrefix.Length..];
+        return downloader.RemovePartialCacheAsync(asin, cancellationToken);
+    }
 
     public async Task<string> FetchAsync(
         DownloadQueueItem item,

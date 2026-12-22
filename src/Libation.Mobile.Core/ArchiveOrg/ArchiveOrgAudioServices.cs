@@ -10,7 +10,7 @@ namespace Libation.Mobile.Core.ArchiveOrg;
 /// Returns a file for single-track items and a naturally ordered directory for books
 /// with multiple tracks, matching DownloadQueueWorker's existing completion contract.
 /// </summary>
-public sealed class ArchiveOrgDownloadTransport : IDownloadTransport
+public sealed class ArchiveOrgDownloadTransport : IDownloadTransport, IDownloadCacheCleaner
 {
     private const long MaximumArchiveExpandedBytes = 2L * 1024 * 1024 * 1024;
     private const int MaximumArchiveEntries = 2000;
@@ -37,6 +37,16 @@ public sealed class ArchiveOrgDownloadTransport : IDownloadTransport
 
     public bool CanHandle(DownloadQueueItem item)
         => item is not null && ArchiveOrgIds.IsArchiveOrg(item.AudiobookId);
+
+    public Task RemovePartialCacheAsync(DownloadQueueItem item, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!CanHandle(item)) return Task.CompletedTask;
+        var directory = Path.Combine(_stagingRoot, StableDirectoryName(item.AudiobookId));
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        return Task.CompletedTask;
+    }
 
     public async Task<string> FetchAsync(
         DownloadQueueItem item,

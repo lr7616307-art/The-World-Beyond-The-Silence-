@@ -20,14 +20,25 @@ public interface IDownloadTransport
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>Removes the unfinished temporary data belonging to one queue entry.</summary>
+public interface IDownloadCacheCleaner
+{
+    Task RemovePartialCacheAsync(DownloadQueueItem item, CancellationToken cancellationToken = default);
+}
+
 /// <summary>The existing Audible pipeline, exposed through the shared transport interface.</summary>
 public sealed class DirectFetcherTransport(
     IDirectAudiobookFetcher fetcher,
-    Func<AudibleDownloadQuality>? quality) : IDownloadTransport
+    Func<AudibleDownloadQuality>? quality) : IDownloadTransport, IDownloadCacheCleaner
 {
     public bool CanHandle(DownloadQueueItem item) => fetcher.CanHandle(item);
 
     public Task<string> FetchAsync(
         DownloadQueueItem item, IProgress<DownloadQueueProgress> progress, CancellationToken cancellationToken = default)
         => fetcher.FetchAsync(item, quality?.Invoke() ?? AudibleDownloadQuality.High, progress, cancellationToken);
+
+    public Task RemovePartialCacheAsync(DownloadQueueItem item, CancellationToken cancellationToken = default)
+        => fetcher is IDownloadCacheCleaner cleaner && fetcher.CanHandle(item)
+            ? cleaner.RemovePartialCacheAsync(item, cancellationToken)
+            : Task.CompletedTask;
 }

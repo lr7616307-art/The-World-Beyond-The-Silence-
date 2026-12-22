@@ -630,6 +630,24 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         await client.SendAsync(Td.Request("deleteFile", ("file_id", fileId)), cancellationToken);
     }
 
+    public async Task RemoveCachedFileAsync(TelegramMediaItem item, CancellationToken cancellationToken = default)
+    {
+        var (client, fileId) = await ResolveFileAsync(item, cancellationToken);
+        try
+        {
+            await client.SendAsync(
+                Td.Request("cancelDownloadFile", ("file_id", fileId), ("only_if_pending", false)),
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("telegram partial-cache cancel ignored: " + ex.GetType().Name);
+        }
+
+        await client.SendAsync(Td.Request("deleteFile", ("file_id", fileId)), cancellationToken);
+    }
+
     private async Task<(TdClient Client, int FileId)> ResolveFileAsync(TelegramMediaItem item, CancellationToken cancellationToken)
     {
         var client = await ClientAsync(cancellationToken);

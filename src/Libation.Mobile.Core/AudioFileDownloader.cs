@@ -199,6 +199,21 @@ public sealed class AudioFileDownloader
         return new AudioDownloadResult(fullPath, received);
     }
 
+    /// <summary>Deletes a staged destination and its resumable HTTP sidecar files.</summary>
+    public static bool DeleteCachedFiles(string destinationPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationPath);
+        var partialPath = destinationPath + ".part";
+        var success = true;
+        foreach (var path in new[] { destinationPath, partialPath, SegmentedHttpDownload.MarkerPath(partialPath) })
+        {
+            try { if (File.Exists(path)) File.Delete(path); }
+            catch (IOException) { success = false; }
+            catch (UnauthorizedAccessException) { success = false; }
+        }
+        return success;
+    }
+
     private static void TryDelete(string path)
     {
         try

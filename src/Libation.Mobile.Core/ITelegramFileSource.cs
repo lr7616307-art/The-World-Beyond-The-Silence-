@@ -28,6 +28,10 @@ public interface ITelegramFileSource
     Task ReleaseCachedFileAsync(TelegramMediaItem item, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
 
+    /// <summary>Cancels and removes a cached partial file when its queue entry is removed.</summary>
+    Task RemoveCachedFileAsync(TelegramMediaItem item, CancellationToken cancellationToken = default)
+        => ReleaseCachedFileAsync(item, cancellationToken);
+
     /// <summary>Small thumbnail (cover) of the file, or null when it has none.</summary>
     Task<byte[]?> DownloadThumbnailAsync(TelegramMediaItem item, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
 }

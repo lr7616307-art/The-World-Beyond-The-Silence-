@@ -121,6 +121,28 @@ public sealed partial class RustAudiobookDownloader(
         }
     }
 
+    /// <summary>Removes a title's paused Rust task and encrypted/intermediate files.</summary>
+    public async Task RemovePartialCacheAsync(string asin, CancellationToken cancellationToken = default)
+    {
+        if (!AsinPattern().IsMatch(asin ?? string.Empty))
+            throw new ArgumentException("The Audible product id is not valid.", nameof(asin));
+
+        await ClearStaleTasksAsync(asin, cancellationToken).ConfigureAwait(false);
+        if (!Directory.Exists(workDirectory)) return;
+
+        foreach (var path in Directory.EnumerateFiles(workDirectory))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Path.GetFileName(path).StartsWith(asin + ".", StringComparison.OrdinalIgnoreCase))
+                continue;
+            TryDelete(path);
+            TryDelete(path + ".part");
+            TryDelete(SegmentedHttpDownload.MarkerPath(path + ".part"));
+            if (File.Exists(path))
+                throw new IOException("An Audible partial file could not be removed.");
+        }
+    }
+
     private async Task TryPauseTaskAsync(string taskId)
     {
         try

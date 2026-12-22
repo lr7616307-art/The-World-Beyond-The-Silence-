@@ -27,6 +27,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     private readonly ISecretStore _secrets;
     private readonly TelegramAppKeys? _keys;
     private readonly string _dataDirectory;
+    private readonly string _filesDirectory;
     private readonly object _gate = new();
     private readonly SemaphoreSlim _call = new(1, 1);
     private readonly List<(Func<string, bool> Test, TaskCompletionSource<string> Done)> _waiters = [];
@@ -40,11 +41,15 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     private int _generation;
     private long _myId;
 
-    public TelegramAccountService(ISecretStore secrets, TelegramAppKeys? keys, string? dataDirectory = null)
+    public TelegramAccountService(
+        ISecretStore secrets, TelegramAppKeys? keys, string? dataDirectory = null, string? filesDirectory = null)
     {
         _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
         _keys = keys;
         _dataDirectory = dataDirectory ?? Path.Combine(Path.GetTempPath(), "telegram");
+        _filesDirectory = string.IsNullOrWhiteSpace(filesDirectory)
+            ? Path.Combine(_dataDirectory, "tdlib-files")
+            : Path.GetFullPath(filesDirectory);
     }
 
     public bool IsConfigured => _keys is not null;
@@ -56,7 +61,7 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     internal long MyUserId => Interlocked.Read(ref _myId);
 
     private string DatabaseDirectory => Path.Combine(_dataDirectory, "tdlib");
-    private string FilesDirectory => Path.Combine(_dataDirectory, "tdlib-files");
+    private string FilesDirectory => _filesDirectory;
     private string? PhotoPath => Path.Combine(_dataDirectory, "telegram-profile.jpg");
 
     // ---- engine ----------------------------------------------------------------------------------------------
@@ -136,7 +141,8 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                 ("device_model", "Android"),
                 ("system_version", string.Empty),
                 ("application_version", "1.0"),
-                ("enable_storage_optimizer", true)));
+                // Partial files are resumable user downloads; do not age them out automatically.
+                ("enable_storage_optimizer", false)));
         }
         catch (Exception ex) { DiagnosticLog.Write("telegram parameters failed: " + ex.Message); }
     }

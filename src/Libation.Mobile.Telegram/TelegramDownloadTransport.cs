@@ -16,12 +16,35 @@ public sealed class TelegramDownloadTransport(
     string stagingRoot,
     Func<bool> deleteArchivesAfterImport,
     ArchiveExtractionOptions? extraction = null,
-    Func<string, long?>? freeSpace = null) : IDownloadTransport
+    Func<string, long?>? freeSpace = null) : IDownloadTransport, IDownloadCacheCleaner
 {
     private const long ReserveBytes = 100L * 1024 * 1024;
     private readonly Func<string, long?> _freeSpace = freeSpace ?? extraction?.FreeSpace ?? new ArchiveExtractionOptions().FreeSpace;
 
     public bool CanHandle(DownloadQueueItem item) => item.Source == AudiobookSource.Telegram;
+
+    public async Task RemovePartialCacheAsync(DownloadQueueItem item, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (!CanHandle(item)) return;
+
+        try
+        {
+            var book = await FindBookAsync(item.AudiobookId, cancellationToken).ConfigureAwait(false);
+            foreach (var file in book.Files)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try { await files.RemoveCachedFileAsync(file, cancellationToken).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                catch (Exception ex) { DiagnosticLog.Write("telegram cached file removal failed: " + ex.GetType().Name); }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex) { DiagnosticLog.Write("telegram cache lookup skipped during removal: " + ex.GetType().Name); }
+
+        var directory = Path.Combine(stagingRoot, Hash(item.AudiobookId));
+        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+    }
 
     public async Task<string> FetchAsync(DownloadQueueItem item, IProgress<DownloadQueueProgress> progress, CancellationToken cancellationToken = default)
     {
