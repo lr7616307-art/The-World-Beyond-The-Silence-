@@ -2700,7 +2700,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (_searchText == nextValue) return;
             _searchText = nextValue;
             OnPropertyChanged();
-            _ = ApplyDebouncedSearchAsync(nextValue);
+            // Keep small catalogues synchronous (including immediate UI/test semantics);
+            // debounce only large catalogues where repeated filtering is measurable.
+            if (_allBooks.Count < 256)
+                ApplyFilter(_allBooks, refreshLocal: false);
+            else
+                _ = ApplyDebouncedSearchAsync(nextValue);
         }
     }
 
