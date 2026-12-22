@@ -2696,10 +2696,43 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         get => _searchText;
         set
         {
-            if (_searchText == value) return;
-            _searchText = value;
+            var nextValue = value ?? string.Empty;
+            if (_searchText == nextValue) return;
+            _searchText = nextValue;
             OnPropertyChanged();
-            ApplyFilter(_allBooks, refreshLocal: false);
+            _ = ApplyDebouncedSearchAsync(nextValue);
+        }
+    }
+
+    private async Task ApplyDebouncedSearchAsync(string query)
+    {
+        var owner = new CancellationTokenSource();
+        var token = owner.Token;
+        var previous = Interlocked.Exchange(ref _searchDebounceCancellation, owner);
+        previous?.Cancel();
+        previous?.Dispose();
+
+        try
+        {
+            // Avoid a full catalogue pass for every keystroke while keeping search responsive.
+            await Task.Delay(TimeSpan.FromMilliseconds(180), token).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (token.IsCancellationRequested
+                    || !string.Equals(query, _searchText, StringComparison.Ordinal)) return;
+                Interlocked.CompareExchange(ref _searchDebounceCancellation, null, owner);
+                ApplyFilter(_allBooks, refreshLocal: false);
+            });
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("debounced catalogue search failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _searchDebounceCancellation, null, owner);
+            owner.Dispose();
         }
     }
 
@@ -2746,6 +2779,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private IReadOnlyList<Audiobook> _allBooks = [];
     private int _filterGeneration;
     private CancellationTokenSource? _filterCancellation;
+    private CancellationTokenSource? _searchDebounceCancellation;
     public bool IsLoading { get => _isLoading; private set { if (_isLoading == value) return; _isLoading = value; OnPropertyChanged(); } }
     public string ErrorMessage
     {
@@ -4235,18 +4269,19 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         int generation,
         CancellationTokenSource owner)
     {
+        var token = owner.Token;
         try
         {
             var projection = await Task.Run(
-                () => BuildLocalAudioProjection(snapshot, selectedIds, filter, owner.Token),
-                owner.Token).ConfigureAwait(false);
+                () => BuildLocalAudioProjection(snapshot, selectedIds, filter, token),
+                token).ConfigureAwait(false);
             Dispatcher.UIThread.Post(() =>
             {
-                if (owner.IsCancellationRequested || generation != Volatile.Read(ref _localProjectionGeneration)) return;
+                if (token.IsCancellationRequested || generation != Volatile.Read(ref _localProjectionGeneration)) return;
                 ApplyLocalAudioProjection(projection);
             });
         }
-        catch (OperationCanceledException) when (owner.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
             DiagnosticLog.Write("background local-library projection failed: " + ex.GetType().Name);
@@ -4318,6 +4353,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         int generation,
         CancellationTokenSource owner)
     {
+        var token = owner.Token;
         try
         {
             var filtered = await Task.Run(() =>
@@ -4325,16 +4361,16 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 var result = new List<Audiobook>(snapshot.Count);
                 for (var i = 0; i < snapshot.Count; i++)
                 {
-                    if ((i & 63) == 0) owner.Token.ThrowIfCancellationRequested();
+                    if ((i & 63) == 0) token.ThrowIfCancellationRequested();
                     var book = snapshot[i];
                     if (filter == "All" || book.ListeningStatus == filter) result.Add(book);
                 }
                 return result.ToArray();
-            }, owner.Token).ConfigureAwait(false);
+            }, token).ConfigureAwait(false);
 
             Dispatcher.UIThread.Post(() =>
             {
-                if (owner.IsCancellationRequested
+                if (token.IsCancellationRequested
                     || generation != Volatile.Read(ref _localFilterGeneration)
                     || !string.Equals(filter, _listeningStatusFilter, StringComparison.Ordinal)) return;
                 ReplaceCollection(FilteredLocalAudioBooks, filtered);
@@ -4342,7 +4378,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(CatalogueSummaryLabel));
             });
         }
-        catch (OperationCanceledException) when (owner.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
             DiagnosticLog.Write("background local-library filter failed: " + ex.GetType().Name);
@@ -4356,17 +4392,67 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     private static void ReplaceCollection<T>(ObservableCollection<T> target, IEnumerable<T> items)
     {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(items);
+        var next = items as IReadOnlyList<T> ?? items.ToArray();
+
+        // Playback checkpoints and metadata refreshes often produce the same visible rows.
+        if (target.Count == next.Count)
+        {
+            var identical = true;
+            for (var i = 0; i < next.Count; i++)
+            {
+                if (EqualityComparer<T>.Default.Equals(target[i], next[i])) continue;
+                identical = false;
+                break;
+            }
+            if (identical) return;
+
+            // Audiobook is immutable. If order and IDs are stable, replace only changed
+            // rows so unrelated realized cards keep their containers and bindings.
+            if (typeof(T) == typeof(Audiobook))
+            {
+                var sameOrder = true;
+                for (var i = 0; i < next.Count; i++)
+                {
+                    if (target[i] is Audiobook current && next[i] is Audiobook updated
+                        && string.Equals(current.Id, updated.Id, StringComparison.Ordinal)) continue;
+                    sameOrder = false;
+                    break;
+                }
+
+                if (sameOrder)
+                {
+                    for (var i = 0; i < next.Count; i++)
+                    {
+                        if (EqualityComparer<T>.Default.Equals(target[i], next[i])) continue;
+                        target[i] = next[i];
+                    }
+                    return;
+                }
+            }
+        }
+
         if (target is RangeObservableCollection<T> ranged)
         {
-            ranged.ReplaceAll(items);
+            ranged.ReplaceAll(next);
             return;
         }
+
         target.Clear();
-        foreach (var item in items) target.Add(item);
+        foreach (var item in next) target.Add(item);
     }
 
     private void ApplyFilter(IReadOnlyList<Audiobook> source, bool refreshLocal = true)
     {
+        // Explicit sort/filter/data refreshes supersede a pending keystroke debounce.
+        var pendingSearch = Interlocked.Exchange(ref _searchDebounceCancellation, null);
+        if (pendingSearch is not null)
+        {
+            pendingSearch.Cancel();
+            pendingSearch.Dispose();
+        }
+
         if (refreshLocal) RefreshLocalAudioBooks(source);
         var snapshot = source.ToArray();
         var query = SearchText.Trim();
@@ -4404,18 +4490,19 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         int generation,
         CancellationTokenSource owner)
     {
+        var token = owner.Token;
         try
         {
             var result = await Task.Run(
-                () => FilterBooks(snapshot, query, filterIndex, ascending, owner.Token),
-                owner.Token).ConfigureAwait(false);
+                () => FilterBooks(snapshot, query, filterIndex, ascending, token),
+                token).ConfigureAwait(false);
             Dispatcher.UIThread.Post(() =>
             {
-                if (owner.IsCancellationRequested || generation != Volatile.Read(ref _filterGeneration)) return;
+                if (token.IsCancellationRequested || generation != Volatile.Read(ref _filterGeneration)) return;
                 ApplyFilterResults(result);
             });
         }
-        catch (OperationCanceledException) when (owner.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
             DiagnosticLog.Write("background catalogue filter failed: " + ex.GetType().Name);
@@ -4473,12 +4560,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void RefreshVisibleSearchBooks()
     {
         var visible = Books.Take(SearchResultsPageSize).ToArray();
-        if (VisibleSearchBooks is RangeObservableCollection<Audiobook> batched) batched.ReplaceAll(visible);
-        else
-        {
-            VisibleSearchBooks.Clear();
-            foreach (var book in visible) VisibleSearchBooks.Add(book);
-        }
+        ReplaceCollection(VisibleSearchBooks, visible);
         OnPropertyChanged(nameof(HasMoreSearchBooks));
         OnPropertyChanged(nameof(ShowMoreSearchLabel));
     }
