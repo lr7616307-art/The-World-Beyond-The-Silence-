@@ -9,7 +9,7 @@ namespace Libation.Mobile.Android;
 /// </summary>
 internal static class TelegramProgressivePlaybackBridge
 {
-    public static void SetMediaSource(IExoPlayer player, MediaItem mediaItem, Android.Media.MediaDataSource dataSource)
+    public static void SetMediaSource(IExoPlayer player, MediaItem mediaItem, global::Android.Media.MediaDataSource dataSource)
     {
         ArgumentNullException.ThrowIfNull(player);
         ArgumentNullException.ThrowIfNull(mediaItem);

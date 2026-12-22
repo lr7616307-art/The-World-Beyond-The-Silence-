@@ -9,11 +9,11 @@ namespace Libation.Mobile.Android;
 /// </summary>
 internal sealed class TelegramProgressiveMediaDataSource : MediaDataSource
 {
-    private readonly Stream _stream;
+    private readonly System.IO.Stream _stream;
     private readonly object _gate = new();
     private int _closed;
 
-    public TelegramProgressiveMediaDataSource(Stream stream)
+    public TelegramProgressiveMediaDataSource(System.IO.Stream stream)
         => _stream = stream ?? throw new ArgumentNullException(nameof(stream));
 
     public override long Size
@@ -46,8 +46,9 @@ internal sealed class TelegramProgressiveMediaDataSource : MediaDataSource
     {
         if (Interlocked.Exchange(ref _closed, 1) != 0)
             return;
-        lock (_gate)
-            _stream.Dispose();
+        // Do not wait for the ReadAt lock: the active read may be waiting for TDLib's
+        // next contiguous prefix. Disposing the stream cancels that wait and lets it exit.
+        _stream.Dispose();
     }
 
     private void ThrowIfClosed()

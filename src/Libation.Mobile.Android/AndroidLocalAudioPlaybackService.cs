@@ -749,7 +749,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         }
     }
 
-    public void OnAudioAttributesChanged(AudioAttributes? value) { }
+    public void OnAudioAttributesChanged(AndroidX.Media3.Common.AudioAttributes? value) { }
     public void OnAudioSessionIdChanged(int value) { }
     public void OnAvailableCommandsChanged(PlayerCommands? value) { }
     public void OnCues(AndroidX.Media3.Common.Text.CueGroup? value) { }
@@ -767,7 +767,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         UpdateNotification();
         PublishPlaybackState();
     }
-    public void OnMediaMetadataChanged(MediaMetadata? metadata) { }
+    public void OnMediaMetadataChanged(AndroidX.Media3.Common.MediaMetadata? metadata) { }
     public void OnMetadata(Metadata? metadata) { }
     public void OnPlayWhenReadyChanged(bool playWhenReady, int reason)
     {
@@ -790,7 +790,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     }
     public void OnPlaybackSuppressionReasonChanged(int reason) { }
     public void OnPlayerErrorChanged(PlaybackException? error) { }
-    public void OnPlaylistMetadataChanged(MediaMetadata? metadata) { }
+    public void OnPlaylistMetadataChanged(AndroidX.Media3.Common.MediaMetadata? metadata) { }
     public void OnRenderedFirstFrame() { }
     public void OnRepeatModeChanged(int repeatMode) { }
     public void OnSeekBackIncrementChanged(long value) { }
