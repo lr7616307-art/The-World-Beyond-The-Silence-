@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Libation.Mobile.UI.Controls;
 
@@ -66,6 +67,20 @@ public sealed class AsyncCoverImage : Image
         base.OnPropertyChanged(change);
         if (change.Property == CoverPathProperty || change.Property == DecodeWidthProperty)
             BeginLoad();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        var pending = Interlocked.Exchange(ref _loadCancellation, null);
+        pending?.Cancel();
+        Source = null;
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        BeginLoad();
     }
 
     private void BeginLoad()

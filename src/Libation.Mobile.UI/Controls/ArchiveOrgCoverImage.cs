@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Libation.Mobile.UI.Controls;
 
@@ -35,6 +36,17 @@ public sealed class ArchiveOrgCoverImage : Image
     private CancellationTokenSource? cancellation;
     private long generation;
 
+    /// <summary>Drops cached Archive.org decodes when the app leaves the foreground.</summary>
+    public static void ReleaseCache()
+    {
+        lock (CacheGate)
+        {
+            BitmapCache.Clear();
+            CacheOrder.Clear();
+            _cacheBytes = 0;
+        }
+    }
+
     public string? Identifier
     {
         get => GetValue(IdentifierProperty);
@@ -45,6 +57,21 @@ public sealed class ArchiveOrgCoverImage : Image
     {
         base.OnPropertyChanged(change);
         if (change.Property == IdentifierProperty) _ = LoadAsync(Identifier);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        var pending = Interlocked.Exchange(ref cancellation, null);
+        pending?.Cancel();
+        pending?.Dispose();
+        Source = null;
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _ = LoadAsync(Identifier);
     }
 
     private async Task LoadAsync(string? identifier)

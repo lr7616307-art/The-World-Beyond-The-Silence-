@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Libation.Mobile.Core;
 using Libation.Mobile.UI.ViewModels;
 using Libation.Mobile.UI.Services;
+using Libation.Mobile.UI.Controls;
 
 namespace Libation.Mobile.UI.Views;
 
@@ -1000,6 +1001,10 @@ public partial class MainView : UserControl
         _playbackProgressTimer.Stop();
         _playbackCheckpointTimer.Stop();
         _sleepTimer.Stop();
+        // Detached cover controls clear their Source; release the shared decoded-image
+        // caches as well so backgrounding does not retain tens of megabytes of bitmaps.
+        AsyncCoverImage.ReleaseCache();
+        ArchiveOrgCoverImage.ReleaseCache();
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
             ?.RemoveHandler(Avalonia.Input.InputElement.PointerPressedEvent, PlaybackSeekSliderPointerPressed);
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
