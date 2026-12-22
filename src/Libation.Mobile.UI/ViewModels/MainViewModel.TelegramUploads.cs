@@ -141,6 +141,11 @@ public sealed partial class MainViewModel
         return row;
     }
 
+    // Kept for compatibility with older notification/click handlers. Upload UI no longer exposes pause/resume.
+    public void PauseTelegramUpload(TelegramUploadRow row) => RemoveTelegramUpload(row);
+
+    public void ResumeTelegramUpload(TelegramUploadRow row) => StartTelegramUpload(row);
+
     public void RemoveTelegramUpload(TelegramUploadRow row)
     {
         try { row.Cts?.Cancel(); } catch (Exception) { }
