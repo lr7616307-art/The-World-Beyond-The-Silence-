@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Security.Cryptography;
 using Libation.Mobile.Core;
 using Libation.Mobile.Telegram.Tdlib;
 
@@ -761,7 +762,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         try { chat = await EntryAsync(chatId, cancellationToken); }
         catch (InvalidOperationException) { throw new TelegramDownloadException("You no longer have access to this Telegram channel or group."); }
 
-        var temp = Path.Combine(Path.GetTempPath(), "vorath-upload-" + Guid.NewGuid().ToString("N"));
+        var temp = account.UploadDirectory;
         Directory.CreateDirectory(temp);
         try
         {
@@ -776,8 +777,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             var formatted = Td.Obj("formattedText", ("text", caption.Text), ("entities", entities));
             if (!string.IsNullOrWhiteSpace(request.CoverPath) && AudioPath.Exists(request.CoverPath))
             {
-                var coverPath = Path.Combine(temp, "cover.jpg");
-                await CopyOutAsync(request.CoverPath, coverPath, cancellationToken);
+                var coverPath = await StageUploadFileAsync(request.CoverPath, "cover.jpg", cancellationToken);
                 await SendFileAsync(client, chat, "photo", coverPath, formatted, false, null, cancellationToken);
             }
             else
@@ -795,10 +795,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
                 var source = request.AudioPaths[index];
                 var fallback = total == 1 ? SafeName(request.Title) + ".m4b" : $"{SafeName(request.Title)} {index + 1:000}.mp3";
                 var name = AudioPath.FileName(source, fallback);
-                var partDirectory = Path.Combine(temp, $"{index + 1:000}");
-                Directory.CreateDirectory(partDirectory); // numbered folder, so the file keeps its own real name
-                var target = Path.Combine(partDirectory, SafeFile(name));
-                return Task.Run(async () => { await CopyOutAsync(source, target, cancellationToken); return target; }, cancellationToken);
+                return StageUploadFileAsync(source, name, cancellationToken);
             }
             var first = Math.Max(0, request.StartPart);
             Task<string>? pending = first < total ? Prepare(first) : null;
@@ -811,12 +808,17 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
                 pending = i + 1 < total ? Prepare(i + 1) : null;
                 await SendFileAsync(client, chat, "document", local, null, request.PlainFile,
                     new ImmediateProgress(sent => status.Report(sent > 0 ? $"{label}: {sent / (1024 * 1024)} MB sent" : label)), cancellationToken);
-                try { File.Delete(local); } catch (IOException) { }
+                // Keep the content-addressed staged file. Reusing this exact path lets TDLib
+                // find its persisted file node and any still-valid partial remote upload.
                 request.OnPartSent?.Invoke(i + 1);
             }
             status.Report("Sent to Telegram.");
         }
-        finally { try { Directory.Delete(temp, true); } catch (Exception) { } }
+        finally
+        {
+            // Deliberately retain staged files. Deleting or renaming an inputFileLocal path
+            // would give TDLib a new file identity and lose the chance to reuse uploaded parts.
+        }
     }
 
 
@@ -860,6 +862,62 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             }
         }
         throw last ?? new TelegramDownloadException("Telegram did not accept the file.");
+    }
+
+    /// <summary>
+    /// Stages an upload under a content-addressed, stable path. A retry of unchanged content
+    /// therefore supplies TDLib the same inputFileLocal path and can reuse its persisted upload node.
+    /// </summary>
+    private async Task<string> StageUploadFileAsync(string source, string fallbackName, CancellationToken token)
+    {
+        Directory.CreateDirectory(account.UploadDirectory);
+        var sourceName = AudioPath.FileName(source, fallbackName);
+        var extension = Path.GetExtension(sourceName).ToLowerInvariant();
+        if (extension.Length > 12 || extension.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '.'))
+            extension = string.Empty;
+
+        var temporary = Path.Combine(account.UploadDirectory, ".stage-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string hash;
+            long length = 0;
+            using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            await using (var input = AudioPath.OpenRead(source))
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1024 * 1024, useAsync: true))
+            {
+                var buffer = new byte[1024 * 1024];
+                int read;
+                while ((read = await input.ReadAsync(buffer, token)) > 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    await output.WriteAsync(buffer.AsMemory(0, read), token);
+                    digest.AppendData(buffer, 0, read);
+                    length += read;
+                }
+                await output.FlushAsync(token);
+            }
+
+            hash = Convert.ToHexString(digest.GetHashAndReset()).ToLowerInvariant();
+            var destination = Path.Combine(account.UploadDirectory, hash + extension);
+            if (File.Exists(destination))
+            {
+                var existing = new FileInfo(destination);
+                if (existing.Length == length)
+                {
+                    await using var existingStream = new FileStream(destination, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, useAsync: true);
+                    var existingHash = Convert.ToHexString(await SHA256.HashDataAsync(existingStream, token)).ToLowerInvariant();
+                    if (string.Equals(existingHash, hash, StringComparison.Ordinal))
+                        return destination;
+                }
+            }
+
+            File.Move(temporary, destination, overwrite: true);
+            return destination;
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); } catch (IOException) { }
+        }
     }
 
     private static async Task CopyOutAsync(string source, string target, CancellationToken token)

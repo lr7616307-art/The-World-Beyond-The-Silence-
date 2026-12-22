@@ -22,6 +22,8 @@ public sealed class TelegramUploadRecord
     public bool DetailsSent { get; set; }
     public int PartsSent { get; set; }
     public bool PlainFile { get; set; }
+    public string UploadKey { get; set; } = string.Empty;
+    public bool RetainedForRetry { get; set; }
     public string State { get; set; } = nameof(TelegramUploadState.Paused);
 }
 

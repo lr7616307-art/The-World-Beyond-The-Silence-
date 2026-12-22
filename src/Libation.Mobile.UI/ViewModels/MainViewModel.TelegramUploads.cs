@@ -125,9 +125,7 @@ public sealed partial class MainViewModel
             }
             var upload = TelegramUploads.FirstOrDefault(u => u.Record.Id == id);
             if (upload is null) return;
-            if (op == "pause") PauseTelegramUpload(upload);
-            else if (op == "resume") ResumeTelegramUpload(upload);
-            else if (op == "remove") RemoveTelegramUpload(upload);
+            if (op == "remove") RemoveTelegramUpload(upload);
         });
     }
 
@@ -141,21 +139,6 @@ public sealed partial class MainViewModel
         SaveUploads();
         StartTelegramUpload(row);
         return row;
-    }
-
-    public void PauseTelegramUpload(TelegramUploadRow row)
-    {
-        if (!row.CanPause) return;
-        row.State = TelegramUploadState.Paused; // set first, so a late progress report cannot undo it
-        try { row.Cts?.Cancel(); } catch (Exception) { }
-        Views.MainView.PlatformDownloadNotificationAction?.Invoke(row.Record.Id, row.Title, "Paused", false, null, null);
-        SaveUploads();
-    }
-
-    public void ResumeTelegramUpload(TelegramUploadRow row)
-    {
-        if (!row.CanResume) return;
-        StartTelegramUpload(row);
     }
 
     public void RemoveTelegramUpload(TelegramUploadRow row)
