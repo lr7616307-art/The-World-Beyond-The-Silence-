@@ -2428,7 +2428,7 @@
                 </StackPanel>
               </Grid>
             </Border>
-            <ListBox x:Name="TgChatsList" ItemsSource="{Binding TgChats}" IsVisible="{Binding IsTgChatsScreen}"
+            <ListBox Grid.Row="2" x:Name="TgChatsList" ItemsSource="{Binding TgChats}" IsVisible="{Binding IsTgChatsScreen}"
                      SelectionMode="Single" SelectionChanged="TgChatListSelectionChanged"
                      Background="Transparent" BorderThickness="0"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden">
@@ -2471,7 +2471,7 @@
                 </Style>
               </ListBox.Styles>
             </ListBox>
-            <ListBox x:Name="TgArchivedList" ItemsSource="{Binding TgArchivedChats}" IsVisible="{Binding IsTgArchiveScreen}"
+            <ListBox Grid.Row="2" x:Name="TgArchivedList" ItemsSource="{Binding TgArchivedChats}" IsVisible="{Binding IsTgArchiveScreen}"
                      SelectionMode="Single" SelectionChanged="TgChatListSelectionChanged"
                      Background="Transparent" BorderThickness="0"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden">
