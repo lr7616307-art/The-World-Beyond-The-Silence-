@@ -569,16 +569,27 @@
 
           <!-- Audible: search the whole catalogue and add a title -->
           <StackPanel IsVisible="{Binding IsAudibleSearchPage}" Spacing="12">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
               <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="LibraryPageBackClicked">
                 <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Button>
-              <TextBlock Grid.Column="1" Text="Find an audiobook" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="Add audiobook" FontSize="22" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Path Width="20" Height="16" Stretch="Uniform" Data="M 2,8 C 2,3 5,1 8,1 C 11,1 14,3 14,8 M 5,8 C 5,5 6,4 8,4 C 10,4 11,5 11,8 M 8,8 L 8,15 M 16,4 C 19,6 20,9 20,12" Stroke="#FF9900" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+                  <TextBlock Text="audible" FontSize="15" FontWeight="Bold" Foreground="#FF9900"/>
+                </StackPanel>
+              </StackPanel>
             </Grid>
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <TextBox Grid.Column="0" x:Name="AudibleSearchBox" PlaceholderText="Title, author or narrator" Text="{Binding CatalogueSearchText}"/>
-              <Button Grid.Column="1" Content="Search" Padding="16,10" IsEnabled="{Binding CanSearchAudible}" Click="AudibleSearchClicked"/>
+              <Button Grid.Column="1" Padding="14,10" IsEnabled="{Binding CanSearchAudible}" Click="AudibleSearchClicked">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <Path Width="18" Height="18" Stretch="Uniform" Data="M 2,8 C 2,3 5,1 8,1 C 11,1 14,3 14,8 M 5,8 C 5,5 6,4 8,4 C 10,4 11,5 11,8 M 8,8 L 8,15 M 16,4 C 19,6 20,9 20,12" Stroke="#FF9900" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+                  <TextBlock Text="Search" FontWeight="SemiBold"/>
+                </StackPanel>
+              </Button>
             </Grid>
             <TextBlock Text="{Binding AudibleSearchStatus}" IsVisible="{Binding HasAudibleSearchStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
             <ItemsControl ItemsSource="{Binding AudibleSearchResults}">
