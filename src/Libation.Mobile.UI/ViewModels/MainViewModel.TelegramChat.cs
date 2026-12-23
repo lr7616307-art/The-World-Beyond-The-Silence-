@@ -223,13 +223,15 @@ public sealed partial class MainViewModel
         return loaded is null ? "Reply" : ReplyTitleFor(loaded);
     }
 
-    private string ReplyTitleFor(TelegramMessageRow row)
+    private string ReplyTitleFor(TelegramChatMessage message)
     {
-        if (row.Outgoing) return "You";
-        return !string.IsNullOrWhiteSpace(row.Message.Sender)
-            ? row.Message.Sender
+        if (message.Outgoing) return "You";
+        return !string.IsNullOrWhiteSpace(message.Sender)
+            ? message.Sender
             : TelegramChannelTitle;
     }
+
+    private string ReplyTitleFor(TelegramMessageRow row) => ReplyTitleFor(row.Message);
 
     private void RefreshReplyPreviews()
     {
