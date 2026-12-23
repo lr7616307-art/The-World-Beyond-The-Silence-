@@ -757,77 +757,6 @@
             </ItemsControl>
           </StackPanel>
 
-          <!-- Audiobook Bay: dedicated search page; it never loads latest releases implicitly -->
-          <StackPanel IsVisible="{Binding IsAudiobookBaySearchPage}" Spacing="12">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
-              <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
-                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="LibraryPageBackClicked">
-                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
-              </Button>
-              <TextBlock Grid.Column="1" Text="Search Audiobook Bay" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox x:Name="AudiobookBaySearchBox" Grid.Column="0" PlaceholderText="Search Audiobook" Text="{Binding AudiobookBaySearchText, UpdateSourceTrigger=PropertyChanged}"
-                       IsEnabled="{Binding IsAudiobookBayConnected}"/>
-              <Button Grid.Column="1" Content="Search" Padding="16,10" IsEnabled="{Binding CanSearchAudiobookBay}" Click="AudiobookBaySearchClicked"/>
-            </Grid>
-            <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsAudiobookBayBusy}"/>
-            <TextBlock Text="{Binding AudiobookBaySearchStatus}" IsVisible="{Binding HasAudiobookBaySearchStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
-            <ScrollViewer x:Name="AbbPageScrollA" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding ShowAudiobookBayPagination}">
-              <ItemsControl ItemsSource="{Binding AudiobookBayPageButtons}">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Button Content="{Binding Label}" MinWidth="44" Padding="10,6" Margin="0,0,6,0" HorizontalContentAlignment="Center"
-                            Click="AudiobookBayPageClicked"/>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-            <ItemsControl ItemsSource="{Binding AudiobookBaySearchResults}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <Border CornerRadius="16" Padding="10" Margin="0,0,0,8" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                      <Button Grid.Column="0" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" Padding="0"
-                              HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Click="AudiobookBayResultDetailsClicked">
-                        <Grid ColumnDefinitions="88,*" ColumnSpacing="12">
-                          <Border Grid.Column="0" Width="88" Height="112" CornerRadius="8" ClipToBounds="True" Background="#0F0E18" VerticalAlignment="Center">
-                            <Grid>
-                              <ctl:AsyncCoverImage CoverPath="{Binding CoverPath}" Stretch="UniformToFill" IsVisible="{Binding HasLocalCover}"/>
-                              <TextBlock Text="◉" FontSize="23" Foreground="#A68CFF" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasNoLocalCover}"/>
-                            </Grid>
-                          </Border>
-                          <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.78"
-                                       IsVisible="{Binding HasNarrator}"/>
-                            <TextBlock Text="{Binding Format}" FontSize="11" Opacity="0.7"/>
-                            <TextBlock Text="{Binding Language}" FontSize="11" Opacity="0.7"
-                                       IsVisible="{Binding HasLanguage}"/>
-                            <TextBlock Text="{Binding FileSizeLabel}" FontSize="11" Foreground="#A68CFF"/>
-                            <TextBlock Text="{Binding Uploader}" FontSize="10" Opacity="0.6"/>
-                            <TextBlock Text="{Binding Posted}" FontSize="10" Opacity="0.6"
-                                       IsVisible="{Binding HasPosted}"/>
-                            <TextBlock Text="{Binding DescriptionPreview}" FontSize="11" Opacity="0.72"
-                                       TextWrapping="Wrap" MaxLines="3" IsVisible="{Binding HasDescription}"/>
-                            <TextBlock Text="{Binding StateLabel}" FontSize="10" Foreground="#E4E6F0"
-                                       IsVisible="{Binding HasAdded}"/>
-                          </StackPanel>
-                        </Grid>
-                      </Button>
-                      <Button Grid.Column="1" Content="{Binding ActionLabel}" Padding="14,9" MinWidth="88" VerticalAlignment="Center"
-                              HorizontalAlignment="Center" IsEnabled="{Binding IsActionEnabled}"
-                              Click="AudiobookBayResultAddClicked"/>
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-
-          </StackPanel>
-
           <!-- Podcast: episodes only -->
           <StackPanel IsVisible="{Binding IsPodcastEpisodesPage}" Spacing="12">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
@@ -846,29 +775,57 @@
             <ItemsControl ItemsSource="{Binding PodcastEpisodes}" ItemTemplate="{StaticResource PodcastEpisodeRowTemplate}"/>
           </StackPanel>
 
-          <!-- Audiobook Bay: latest releases are loaded only when this page is opened -->
+          <!-- Audiobook Bay: unified latest/search catalogue, list/grid modes and endless scrolling -->
           <StackPanel IsVisible="{Binding IsAudiobookBayLatestPage}" Spacing="12">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
               <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="LibraryPageBackClicked">
                 <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Button>
-              <TextBlock Grid.Column="1" Text="Latest Audiobooks" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="Audiobook Bay" FontSize="22" FontWeight="Bold"/>
+                <TextBlock Text="Search and browse audiobooks from Audiobook Bay" FontSize="12" Opacity="0.72"/>
+              </StackPanel>
+            </Grid>
+            <Border CornerRadius="14" Padding="10,2" Background="#0F0E18" BorderBrush="#A68CFF" BorderThickness="1.5">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <Path Grid.Column="0" Width="22" Height="22" Stretch="Uniform" VerticalAlignment="Center"
+                      Data="M 10 2 A 8 8 0 1 0 10 18 A 8 8 0 1 0 10 2 M 16 16 L 22 22"
+                      Stroke="#BDA2FF" StrokeThickness="2" StrokeLineCap="Round"/>
+                <TextBox x:Name="AudiobookBaySearchBox" Grid.Column="1" Background="Transparent" BorderThickness="0"
+                         PlaceholderText="Search Audiobook Bay..." Text="{Binding AudiobookBaySearchText, UpdateSourceTrigger=PropertyChanged}"
+                         IsEnabled="{Binding IsAudiobookBayConnected}" KeyDown="AudiobookBaySearchBoxKeyDown"/>
+                <Button Grid.Column="2" Content="×" FontSize="22" Padding="4,0" MinWidth="34" MinHeight="38"
+                        Background="Transparent" BorderThickness="0" Click="AudiobookBaySearchClearClicked"/>
+              </Grid>
+            </Border>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                <Path Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center"
+                      Data="M 10 2 A 8 8 0 1 0 10 18 A 8 8 0 1 0 10 2 M 16 16 L 22 22"
+                      Stroke="#BDA2FF" StrokeThickness="2" StrokeLineCap="Round"/>
+                <StackPanel Spacing="1">
+                  <TextBlock Text="{Binding AudiobookBayResultsHeading}" FontSize="17" FontWeight="Bold"/>
+                  <TextBlock Text="{Binding AudiobookBayResultsSubtitle}" FontSize="11" Opacity="0.72"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <Button Width="42" Height="38" MinWidth="42" MinHeight="38" Padding="0" Click="AudiobookBayListViewClicked"
+                        Background="{Binding AudiobookBayListButtonBackground}" ToolTip.Tip="List view">
+                  <Path Width="19" Height="19" Stretch="Uniform" Data="M 3 5 L 21 5 M 3 12 L 21 12 M 3 19 L 21 19"
+                        Stroke="#E8E3F4" StrokeThickness="2" StrokeLineCap="Round"/>
+                </Button>
+                <Button Width="42" Height="38" MinWidth="42" MinHeight="38" Padding="0" Click="AudiobookBayGridViewClicked"
+                        Background="{Binding AudiobookBayGridButtonBackground}" ToolTip.Tip="Grid view">
+                  <Path Width="19" Height="19" Stretch="Uniform" Data="M 3 3 H 9 V 9 H 3 Z M 15 3 H 21 V 9 H 15 Z M 3 15 H 9 V 21 H 3 Z M 15 15 H 21 V 21 H 15 Z"
+                        Stroke="#E8E3F4" StrokeThickness="1.8"/>
+                </Button>
+              </StackPanel>
             </Grid>
             <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsAudiobookBayBusy}"/>
-            <TextBlock Text="{Binding AudiobookBaySearchStatus}" IsVisible="{Binding HasAudiobookBaySearchStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
-            <ScrollViewer x:Name="AbbPageScrollB" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" IsVisible="{Binding ShowAudiobookBayPagination}">
-              <ItemsControl ItemsSource="{Binding AudiobookBayPageButtons}">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Button Content="{Binding Label}" MinWidth="44" Padding="10,6" Margin="0,0,6,0" HorizontalContentAlignment="Center"
-                            Click="AudiobookBayPageClicked"/>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-            <ItemsControl ItemsSource="{Binding AudiobookBaySearchResults}">
+            <TextBlock Text="{Binding AudiobookBaySearchStatus}" IsVisible="{Binding HasAudiobookBaySearchStatus}"
+                       FontSize="12" Opacity="0.82" TextWrapping="Wrap"/>
+            <ItemsControl ItemsSource="{Binding AudiobookBaySearchResults}" IsVisible="{Binding IsAudiobookBayListView}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Border CornerRadius="16" Padding="10" Margin="0,0,0,8" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
@@ -885,31 +842,49 @@
                           <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                             <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.78"
-                                       IsVisible="{Binding HasNarrator}"/>
                             <TextBlock Text="{Binding Format}" FontSize="11" Opacity="0.7"/>
-                            <TextBlock Text="{Binding Language}" FontSize="11" Opacity="0.7"
-                                       IsVisible="{Binding HasLanguage}"/>
+                            <TextBlock Text="{Binding Language}" FontSize="11" Opacity="0.7" IsVisible="{Binding HasLanguage}"/>
                             <TextBlock Text="{Binding FileSizeLabel}" FontSize="11" Foreground="#A68CFF"/>
-                            <TextBlock Text="{Binding Uploader}" FontSize="10" Opacity="0.6"/>
-                            <TextBlock Text="{Binding Posted}" FontSize="10" Opacity="0.6"
-                                       IsVisible="{Binding HasPosted}"/>
-                            <TextBlock Text="{Binding DescriptionPreview}" FontSize="11" Opacity="0.72"
-                                       TextWrapping="Wrap" MaxLines="3" IsVisible="{Binding HasDescription}"/>
-                            <TextBlock Text="{Binding StateLabel}" FontSize="10" Foreground="#E4E6F0"
-                                       IsVisible="{Binding HasAdded}"/>
+                            <TextBlock Text="{Binding Posted}" FontSize="10" Opacity="0.6" IsVisible="{Binding HasPosted}"/>
+                            <TextBlock Text="{Binding StateLabel}" FontSize="10" Foreground="#E4E6F0" IsVisible="{Binding HasAdded}"/>
                           </StackPanel>
                         </Grid>
                       </Button>
-                      <Button Grid.Column="1" Content="{Binding ActionLabel}" Padding="14,9" MinWidth="88" VerticalAlignment="Center"
-                              HorizontalAlignment="Center" IsEnabled="{Binding IsActionEnabled}"
-                              Click="AudiobookBayResultAddClicked"/>
+                      <Button Grid.Column="1" Content="{Binding ActionLabel}" Padding="14,9" MinWidth="72" VerticalAlignment="Center"
+                              HorizontalAlignment="Center" IsEnabled="{Binding IsActionEnabled}" Click="AudiobookBayResultAddClicked"/>
                     </Grid>
                   </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-
+            <ItemsControl ItemsSource="{Binding AudiobookBaySearchResults}" IsVisible="{Binding IsAudiobookBayGridView}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border CornerRadius="13" Padding="6" Margin="3" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
+                    <Button Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Stretch"
+                            VerticalContentAlignment="Stretch" Click="AudiobookBayResultDetailsClicked">
+                      <StackPanel Spacing="4">
+                        <Border Height="116" CornerRadius="8" ClipToBounds="True" Background="#151321">
+                          <Grid>
+                            <ctl:AsyncCoverImage CoverPath="{Binding CoverPath}" Stretch="UniformToFill" IsVisible="{Binding HasLocalCover}"/>
+                            <TextBlock Text="◉" FontSize="22" Foreground="#A68CFF" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasNoLocalCover}"/>
+                          </Grid>
+                        </Border>
+                        <TextBlock Text="{Binding Title}" FontSize="11" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Author}" FontSize="10" Opacity="0.75" TextWrapping="Wrap" MaxLines="1" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Format}" FontSize="9" Opacity="0.7"/>
+                        <TextBlock Text="{Binding FileSizeLabel}" FontSize="9" Foreground="#A68CFF"/>
+                      </StackPanel>
+                    </Button>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="9" IsVisible="{Binding IsAudiobookBayBusy}">
+              <ProgressBar Width="24" Height="3" IsIndeterminate="True"/>
+              <TextBlock Text="Loading more audiobooks..." FontSize="12" Opacity="0.72" VerticalAlignment="Center"/>
+            </StackPanel>
           </StackPanel>
 
           <!-- Audiobook Bay: full listing information, fetched only when a card is opened -->
@@ -968,20 +943,6 @@
               </StackPanel>
             </Border>
             <TextBlock Text="Only add or download material you have the legal right to access." FontSize="11" Opacity="0.65" TextWrapping="Wrap"/>
-          </StackPanel>
-
-          <!-- Audiobook Bay: its own source landing page -->
-          <StackPanel IsVisible="{Binding IsAudiobookBayHomePage}" Spacing="12">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
-              <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="LibraryPageBackClicked">
-                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
-              </Button>
-              <TextBlock Grid.Column="1" Text="Audiobook Bay" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
-            </Grid>
-            <TextBlock Text="Discover audiobooks and choose a search or latest-release listing." FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
-            <TextBlock Text="{Binding AudiobookBayAccountStatus}" IsVisible="{Binding IsAudiobookBayNotConnected}" FontSize="12" Opacity="0.8" TextWrapping="Wrap"/>
-            <Button Content="Search Audiobook" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16,14" IsEnabled="{Binding IsAudiobookBayConnected}" Click="AudiobookBayOpenSearchClicked"/>
-            <Button Content="Show Latest Audiobook" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="16,14" IsEnabled="{Binding IsAudiobookBayConnected}" Click="AudiobookBayOpenLatestClicked"/>
           </StackPanel>
 
           <!-- LibriVox: its own public-domain audiobook catalogue page -->

@@ -92,8 +92,7 @@ public sealed partial class MainViewModel
 
     public void OpenFreeLibraryAudiobookBay()
     {
-        _libraryPage = LibraryPage.AudiobookBayHome;
-        RaiseNavigationState();
+        _ = OpenAudiobookBayLatestPageAsync();
     }
 
     public void OpenFreeLibraryLibriVox()
@@ -130,11 +129,12 @@ public sealed partial class MainViewModel
             return;
         }
 
-        _audiobookBayBrowseReturnPage = returnToLibraryRoot ? LibraryPage.None : LibraryPage.AudiobookBayHome;
+        _audiobookBayBrowseReturnPage = returnToLibraryRoot ? LibraryPage.None : LibraryPage.FreeLibraryPicker;
         ResetAudiobookBayBrowse();
         AudiobookBaySearchText = string.Empty;
-        _libraryPage = LibraryPage.AudiobookBaySearch;
+        _libraryPage = LibraryPage.AudiobookBayLatest;
         RaiseNavigationState();
+        _ = LoadAudiobookBayResultsAsync(string.Empty, CancellationToken.None);
     }
 
     public async Task OpenAudiobookBayLatestPageAsync()
@@ -146,8 +146,9 @@ public sealed partial class MainViewModel
             SelectTab(2);
             return;
         }
-        _audiobookBayBrowseReturnPage = LibraryPage.AudiobookBayHome;
+        _audiobookBayBrowseReturnPage = LibraryPage.FreeLibraryPicker;
         ResetAudiobookBayBrowse();
+        AudiobookBaySearchText = string.Empty;
         _libraryPage = LibraryPage.AudiobookBayLatest;
         RaiseNavigationState();
         await LoadAudiobookBayResultsAsync(string.Empty, CancellationToken.None);

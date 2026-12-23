@@ -1609,7 +1609,6 @@ public partial class MainView : UserControl
             : vm.IsFreeLibraryPickerPage ? "free-library-sources"
             : vm.IsAudibleSearchPage ? "audible-search"
             : vm.IsAudiobookBayHomePage ? "audiobookbay-home"
-            : vm.IsAudiobookBaySearchPage ? "audiobookbay-search"
             : vm.IsAudiobookBayLatestPage ? "audiobookbay-latest"
             : vm.IsLibriVoxPage ? "librivox"
             : vm.IsTelegramManagePage ? "tg-manage"
@@ -1660,15 +1659,6 @@ public partial class MainView : UserControl
                 TryLoadMoreAudiobookBayFromScroll(scroller);
             }, DispatcherPriority.Render);
         };
-        _viewModel.AudiobookBayPageLoaded += () =>
-            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                scroller.Offset = new Avalonia.Vector(0, 0);
-                // Keep the current page button in view in the scrollable page row.
-                var x = Math.Max(0, (_viewModel.AudiobookBayCurrentPage - 3) * 50d);
-                foreach (var name in new[] { "AbbPageScrollA", "AbbPageScrollB" })
-                    if (this.FindControl<Avalonia.Controls.ScrollViewer>(name) is { } row) row.Offset = new Avalonia.Vector(x, 0);
-            });
         _viewModel.PropertyChanged += (_, args) =>
         {
             var key = ScrollPageKey();
@@ -1702,12 +1692,7 @@ public partial class MainView : UserControl
 
     private void TryLoadMoreAudiobookBayFromScroll(ScrollViewer scroller)
     {
-        return; // numbered pages replaced endless scrolling for Audiobook Bay
-#pragma warning disable CS0162
-
-        if (_audiobookBayAutoLoadInFlight
-            || (!_viewModel.IsAudiobookBaySearchPage && !_viewModel.IsAudiobookBayLatestPage)
-            || !_viewModel.CanLoadMoreAudiobookBay)
+        if (_audiobookBayAutoLoadInFlight || !_viewModel.IsAudiobookBayLatestPage || !_viewModel.CanLoadMoreAudiobookBay)
             return;
 
         var remaining = scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height);
@@ -1715,7 +1700,6 @@ public partial class MainView : UserControl
 
         _audiobookBayAutoLoadInFlight = true;
         _ = LoadNextAudiobookBayPageFromScrollAsync(scroller);
-#pragma warning restore CS0162
     }
     private async void AudiobookBayPageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
@@ -2266,6 +2250,23 @@ public partial class MainView : UserControl
         await _viewModel.SearchAudiobookBayAsync();
         ResetVisibleScrollToTop();
     }
+    private async void AudiobookBaySearchBoxKeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
+    {
+        if (e.Key != Avalonia.Input.Key.Enter) return;
+        e.Handled = true;
+        await _viewModel.SearchAudiobookBayAsync();
+        ResetVisibleScrollToTop();
+    }
+    private async void AudiobookBaySearchClearClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _viewModel.AudiobookBaySearchText = string.Empty;
+        await _viewModel.OpenAudiobookBayLatestPageAsync();
+        ResetVisibleScrollToTop();
+    }
+    private void AudiobookBayListViewClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.SetAudiobookBayGridView(false);
+    private void AudiobookBayGridViewClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.SetAudiobookBayGridView(true);
     private async void AudiobookBayLoadMoreClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => await _viewModel.LoadMoreAudiobookBayAsync();
     private void AudiobookBayOpenSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

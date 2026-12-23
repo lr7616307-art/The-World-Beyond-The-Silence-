@@ -442,6 +442,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private static readonly HttpClient AudiobookBayCoverHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
     private string _torrentSearchText = string.Empty;
     private string _audiobookBaySearchText = string.Empty;
+    private bool _audiobookBayGridView;
+    private readonly Queue<AudiobookBayBook> _audiobookBayPendingListings = new();
     private string _audiobookBayUsername = string.Empty;
     private string _audiobookBayPassword = string.Empty;
     private bool _audiobookBayConnected;
@@ -515,7 +517,22 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string AudiobookBaySearchStatus => _audiobookBaySearchStatus;
     public bool HasAudiobookBaySearchStatus => !string.IsNullOrWhiteSpace(_audiobookBaySearchStatus);
     /// <summary>Audiobook Bay is browsed in numbered pages; results no longer load as an endless list.</summary>
-    public bool CanLoadMoreAudiobookBay => false;
+    public bool CanLoadMoreAudiobookBay => !_audiobookBayBusy && (_audiobookBayNextPageNumber is not null || _audiobookBayPendingListings.Count > 0);
+    public bool IsAudiobookBayGridView => _audiobookBayGridView;
+    public bool IsAudiobookBayListView => !_audiobookBayGridView;
+    public Avalonia.Media.IBrush AudiobookBayListButtonBackground => _audiobookBayGridView ? Avalonia.Media.Brushes.Transparent : new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#7045B8"));
+    public Avalonia.Media.IBrush AudiobookBayGridButtonBackground => _audiobookBayGridView ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#7045B8")) : Avalonia.Media.Brushes.Transparent;
+    public string AudiobookBayResultsHeading => string.IsNullOrWhiteSpace(_audiobookBayActiveQuery) ? "Latest Audiobooks" : "Search Results";
+    public string AudiobookBayResultsSubtitle => $"{AudiobookBaySearchResults.Count} audiobook(s) loaded";
+    public void SetAudiobookBayGridView(bool grid)
+    {
+        if (_audiobookBayGridView == grid) return;
+        _audiobookBayGridView = grid;
+        OnPropertyChanged(nameof(IsAudiobookBayGridView));
+        OnPropertyChanged(nameof(IsAudiobookBayListView));
+        OnPropertyChanged(nameof(AudiobookBayListButtonBackground));
+        OnPropertyChanged(nameof(AudiobookBayGridButtonBackground));
+    }
     private int _audiobookBayCurrentPage = 1;
     private int _audiobookBayEnrichFailures;
     private int _audiobookBayLastPage = 1;
@@ -711,6 +728,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _audiobookBayBusy = false;
         _audiobookBayActiveQuery = string.Empty;
         _audiobookBayNextPageNumber = null;
+        _audiobookBayPendingListings.Clear();
         _audiobookBayCurrentPage = 1;
         _audiobookBayLastPage = 1;
         AudiobookBaySearchResults.Clear();
@@ -722,6 +740,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
         OnPropertyChanged(nameof(IsAudiobookBayBusy));
         OnPropertyChanged(nameof(CanSearchAudiobookBay));
+        OnPropertyChanged(nameof(CanLoadMoreAudiobookBay));
+        OnPropertyChanged(nameof(AudiobookBayResultsHeading));
+        OnPropertyChanged(nameof(AudiobookBayResultsSubtitle));
     }
 
     private async Task LoadAudiobookBayResultsAsync(string query, CancellationToken cancellationToken)
@@ -768,9 +789,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         var generation = Volatile.Read(ref _audiobookBayResultsGeneration);
         _audiobookBayBusy = true;
         _audiobookBaySearchStatus = pageNumber == 1
-            ? (_audiobookBayActiveQuery.Length == 0
-                ? "Loading latest Audiobook Bay releases…"
-                : "Searching Audiobook Bay…")
+            ? (_audiobookBayActiveQuery.Length == 0 ? "Loading latest Audiobook Bay releases…" : "Searching Audiobook Bay…")
             : "Loading more audiobooks…";
         OnPropertyChanged(nameof(AudiobookBayControlsEnabled));
         OnPropertyChanged(nameof(IsAudiobookBayBusy));
@@ -784,65 +803,80 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (_audiobookBayCatalogue is null)
                 throw new InvalidOperationException("Audiobook Bay search is unavailable on this platform.");
 
-            AudiobookBaySearchPage page;
-            try { page = await _audiobookBayCatalogue.SearchPageAsync(_audiobookBayActiveQuery, pageNumber, cancellationToken); }
-            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException && _audiobookBayAccountService is not null)
+            if (!append)
             {
-                // The saved session may have expired: sign in again silently and retry once.
-                await EnsureAudiobookBayConnectedAsync(force: true);
-                page = await _audiobookBayCatalogue.SearchPageAsync(_audiobookBayActiveQuery, pageNumber, cancellationToken);
+                AudiobookBaySearchResults.Clear();
+                _audiobookBayPendingListings.Clear();
             }
-            if (cancellationToken.IsCancellationRequested || generation != Volatile.Read(ref _audiobookBayResultsGeneration)) return;
 
             _allBooks = await _repository.GetBooksAsync(cancellationToken);
             RefreshTorrentBooks(_allBooks);
-            // Each page replaces the one before it (nine cards per page), never appends to it.
-            AudiobookBaySearchResults.Clear();
-            var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            const int CardsPerBatch = 20;
+            const int MaximumSourcePagesPerBatch = 5;
+            var seen = new HashSet<string>(AudiobookBaySearchResults.Select(x => x.DetailsUrl), StringComparer.OrdinalIgnoreCase);
             var added = 0;
-            const int CardsPerPage = 9;
-            // One card at a time, and a card only appears once its cover is ready. Slow networks just take longer.
-            foreach (var result in page.Books)
+            var nextSourcePage = pageNumber;
+            var sourcePagesLoaded = 0;
+
+            while (added < CardsPerBatch)
             {
-                if (added >= CardsPerPage) break;
-                if (cancellationToken.IsCancellationRequested || generation != Volatile.Read(ref _audiobookBayResultsGeneration)) return;
-                if (!existing.Add(result.DetailsUrl)) continue;
-                _audiobookBaySearchStatus = $"Loading audiobook {added + 1} of {CardsPerPage}…";
+                cancellationToken.ThrowIfCancellationRequested();
+                if (generation != Volatile.Read(ref _audiobookBayResultsGeneration)) return;
+
+                if (_audiobookBayPendingListings.Count == 0)
+                {
+                    if (nextSourcePage < 1 || sourcePagesLoaded >= MaximumSourcePagesPerBatch) break;
+                    AudiobookBaySearchPage page;
+                    try
+                    {
+                        page = await _audiobookBayCatalogue.SearchPageAsync(_audiobookBayActiveQuery, nextSourcePage, cancellationToken);
+                    }
+                    catch (Exception ex) when ((ex is HttpRequestException or InvalidOperationException) && _audiobookBayAccountService is not null)
+                    {
+                        await EnsureAudiobookBayConnectedAsync(force: true);
+                        page = await _audiobookBayCatalogue.SearchPageAsync(_audiobookBayActiveQuery, nextSourcePage, cancellationToken);
+                    }
+                    if (cancellationToken.IsCancellationRequested || generation != Volatile.Read(ref _audiobookBayResultsGeneration)) return;
+                    sourcePagesLoaded++;
+                    foreach (var listing in page.Books)
+                        if (!string.IsNullOrWhiteSpace(listing.DetailsUrl) && seen.Add(listing.DetailsUrl))
+                            _audiobookBayPendingListings.Enqueue(listing);
+                    nextSourcePage = page.NextPageNumber is int next && next > nextSourcePage ? next : 0;
+                    if (_audiobookBayPendingListings.Count == 0 && nextSourcePage == 0) break;
+                    continue;
+                }
+
+                var item = _audiobookBayPendingListings.Dequeue();
+                _audiobookBaySearchStatus = $"Loading audiobook {added + 1} of {CardsPerBatch}…";
                 OnPropertyChanged(nameof(AudiobookBaySearchStatus));
-                var ready = await LoadAudiobookBayCardAsync(result, cancellationToken);
+                var ready = await LoadAudiobookBayCardAsync(item, cancellationToken);
                 if (ready is null) continue;
                 if (cancellationToken.IsCancellationRequested || generation != Volatile.Read(ref _audiobookBayResultsGeneration)) return;
                 AudiobookBaySearchResults.Add(ready with { IsAdded = FindAudiobookBayEntry(_allBooks, ready) is not null });
                 added++;
             }
 
-            // If a page produces no new cards, stop. This prevents infinite scrolling
-            // through empty/duplicate pages when ABB changes its pagination markup.
-            _audiobookBayNextPageNumber = added > 0 && page.NextPageNumber is int next && next > pageNumber
-                ? next
-                : null;
+            _audiobookBayNextPageNumber = nextSourcePage > 0 ? nextSourcePage : null;
             _audiobookBayCurrentPage = pageNumber;
-            _audiobookBayLastPage = Math.Max(pageNumber, Math.Max(page.LastPageNumber ?? 1, _audiobookBayNextPageNumber ?? 1));
-            RebuildAudiobookBayPageButtons(_audiobookBayCurrentPage, added > 0 ? _audiobookBayLastPage : 1);
+            _audiobookBayLastPage = Math.Max(pageNumber, _audiobookBayNextPageNumber ?? pageNumber);
             _audiobookBaySearchStatus = AudiobookBaySearchResults.Count == 0
-                ? (_audiobookBayActiveQuery.Length == 0
-                    ? "No recent releases were found."
-                    : "No matching audiobooks found. Try another title or author.")
-                : _audiobookBayLastPage > 1
-                    ? $"Page {_audiobookBayCurrentPage} of {_audiobookBayLastPage} · {AudiobookBaySearchResults.Count} per page"
-                    : $"Showing {AudiobookBaySearchResults.Count} audiobook(s).";
+                ? (_audiobookBayActiveQuery.Length == 0 ? "No recent releases were found." : "No matching audiobooks found. Try another title or author.")
+                : CanLoadMoreAudiobookBay || _audiobookBayPendingListings.Count > 0
+                    ? $"{AudiobookBaySearchResults.Count} audiobooks loaded · scroll for more"
+                    : $"Showing all {AudiobookBaySearchResults.Count} available audiobook(s).";
+            OnPropertyChanged(nameof(AudiobookBayResultsHeading));
+            OnPropertyChanged(nameof(AudiobookBayResultsSubtitle));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             _audiobookBaySearchStatus = "Could not load Audiobook Bay results: " + ex.Message;
-            // Stop automatic paging after an error. Otherwise a short viewport would
-            // immediately retry the same failing page in an endless request loop.
             _audiobookBayNextPageNumber = null;
+            _audiobookBayPendingListings.Clear();
         }
         finally
         {
-            // An older, cancelled load must not switch off the busy state of the page that replaced it.
             if (generation == Volatile.Read(ref _audiobookBayResultsGeneration))
             {
                 _audiobookBayBusy = false;
@@ -852,7 +886,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(CanSearchAudiobookBay));
                 OnPropertyChanged(nameof(CanLoadMoreAudiobookBay));
                 OnPropertyChanged(nameof(AudiobookBaySearchStatus));
-                OnPropertyChanged(nameof(ShowAudiobookBayPagination));
+                OnPropertyChanged(nameof(HasAudiobookBaySearchStatus));
+                OnPropertyChanged(nameof(AudiobookBayResultsHeading));
+                OnPropertyChanged(nameof(AudiobookBayResultsSubtitle));
                 AudiobookBayPageLoaded?.Invoke();
             }
         }
