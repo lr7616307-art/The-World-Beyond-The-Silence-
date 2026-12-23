@@ -764,7 +764,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     public async Task LoadMoreAudiobookBayAsync(CancellationToken cancellationToken = default)
     {
-        if (!CanLoadMoreAudiobookBay || _audiobookBayNextPageNumber is not int nextPage) return;
+        if (!CanLoadMoreAudiobookBay) return;
+        // A batch can end with unconsumed listings from the final source page.
+        // Use page zero as a sentinel in that case: the loader drains its pending
+        // queue first and will not issue a request for source page zero.
+        var nextPage = _audiobookBayNextPageNumber ?? 0;
         var token = _audiobookBayBrowseCts?.Token ?? cancellationToken;
         await LoadAudiobookBayPageAsync(nextPage, append: true, token);
     }
