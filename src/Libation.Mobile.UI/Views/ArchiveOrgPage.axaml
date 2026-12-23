@@ -10,24 +10,24 @@
   <Grid RowDefinitions="Auto,*" Margin="16,12">
     <Grid Grid.Row="0" Margin="0,0,0,14">
       <Grid ColumnDefinitions="Auto,*,Auto" IsVisible="{Binding IsDiscoverVisible}">
-        <Button Width="42" Height="42" Padding="0" Click="CloseClicked" ToolTip.Tip="Close Archive.org"><TextBlock Text="←" FontSize="23" Foreground="#A68CFF"/></Button>
+        <Button Width="42" Height="42" Padding="0" Click="CloseClicked" ToolTip.Tip="Close Archive.org"><Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/></Button>
         <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center" Spacing="2"><TextBlock Text="Archive.org" FontSize="21" FontWeight="Bold"/><TextBlock Text="Discover open audio collections" FontSize="11" Foreground="#9295A8"/></StackPanel>
         <Button Grid.Column="2" Content="↻" Click="RefreshClicked"/>
       </Grid>
       <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsSearchSectionVisible}">
-        <Button Width="42" Height="42" Padding="0" Click="DiscoverClicked"><TextBlock Text="←" FontSize="23" Foreground="#A68CFF"/></Button>
+        <Button Width="42" Height="42" Padding="0" Click="DiscoverClicked"><Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/></Button>
         <TextBlock Grid.Column="1" Text="Search Archive.org" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Margin="12,0"/>
       </Grid>
       <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsCatalogueSectionVisible}">
-        <Button Width="42" Height="42" Padding="0" Click="DiscoverClicked"><TextBlock Text="←" FontSize="23" Foreground="#A68CFF"/></Button>
+        <Button Width="42" Height="42" Padding="0" Click="DiscoverClicked"><Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/></Button>
         <TextBlock Grid.Column="1" Text="Browse catalogue" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Margin="12,0"/>
       </Grid>
       <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsDetailsVisible}">
-        <Button Width="42" Height="42" Padding="0" Click="BackClicked"><TextBlock Text="←" FontSize="23" Foreground="#A68CFF"/></Button>
+        <Button Width="42" Height="42" Padding="0" Click="BackClicked"><Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/></Button>
         <TextBlock Grid.Column="1" Text="Audiobook details" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Margin="12,0"/>
       </Grid>
       <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsDownloadSelectionVisible}">
-        <Button Width="42" Height="42" Padding="0" Click="BackToDetailsClicked"><TextBlock Text="←" FontSize="23" Foreground="#A68CFF"/></Button>
+        <Button Width="42" Height="42" Padding="0" Click="BackToDetailsClicked"><Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/></Button>
         <TextBlock Grid.Column="1" Text="Download selection" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Margin="12,0"/>
       </Grid>
     </Grid>
