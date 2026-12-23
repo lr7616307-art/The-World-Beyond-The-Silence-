@@ -195,11 +195,11 @@ public sealed class LibriVoxCatalogueService
     {
         JsonElement books;
         if (root.ValueKind == JsonValueKind.Array) books = root;
-        else if (root.TryGetProperty("books", out var found) && found.ValueKind == JsonValueKind.Array) books = found;
+        else if (root.TryGetProperty("books", out var found)) books = found;
         else return [];
 
         var results = new List<LibriVoxBook>();
-        foreach (var item in books.EnumerateArray())
+        foreach (var item in EnumerateCollection(books))
         {
             var id = ReadString(item, "id");
             var title = ReadString(item, "title");
@@ -251,12 +251,11 @@ public sealed class LibriVoxCatalogueService
 
     private static IReadOnlyList<LibriVoxSection> ReadSections(JsonElement item)
     {
-        if (!item.TryGetProperty("sections", out var sectionsElement)
-            || sectionsElement.ValueKind != JsonValueKind.Array)
+        if (!item.TryGetProperty("sections", out var sectionsElement))
             return [];
 
         var results = new List<LibriVoxSection>();
-        foreach (var section in sectionsElement.EnumerateArray())
+        foreach (var section in EnumerateCollection(sectionsElement))
         {
             var readers = ReadNames(section, "readers", null, "display_name");
             var playTime = ReadInt(section, "playtime");
@@ -279,11 +278,11 @@ public sealed class LibriVoxCatalogueService
         string? firstField,
         string? lastField)
     {
-        if (!parent.TryGetProperty(propertyName, out var array) || array.ValueKind != JsonValueKind.Array)
+        if (!parent.TryGetProperty(propertyName, out var array))
             return [];
 
         var names = new List<string>();
-        foreach (var entry in array.EnumerateArray())
+        foreach (var entry in EnumerateCollection(array))
         {
             var name = entry.ValueKind == JsonValueKind.String
                 ? entry.GetString()
@@ -293,6 +292,16 @@ public sealed class LibriVoxCatalogueService
             if (!string.IsNullOrWhiteSpace(name)) names.Add(name.Trim());
         }
         return names.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    private static IReadOnlyList<JsonElement> EnumerateCollection(JsonElement value)
+    {
+        return value.ValueKind switch
+        {
+            JsonValueKind.Array => value.EnumerateArray().ToArray(),
+            JsonValueKind.Object => value.EnumerateObject().Select(property => property.Value).ToArray(),
+            _ => []
+        };
     }
 
     private static string ExtractArchiveIdentifier(string archiveUrl)

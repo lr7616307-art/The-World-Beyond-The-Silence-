@@ -45,6 +45,31 @@ public sealed class LibriVoxCatalogueServiceTests
     }
 
     [Fact]
+    public async Task GetBookAsync_MapsAssociativeObjectCollectionsAsWellAsArrays()
+    {
+        var handler = new StubHandler(_ => Json(HttpStatusCode.OK, """
+            {"books":[{
+              "id":"84","title":"Object-backed collections","language":"English",
+              "authors":{"0":{"first_name":"Reader","last_name":"Author"}},
+              "genres":{"0":{"name":"Mystery"}},
+              "sections":{"0":{
+                "id":"s1","section_number":"1","title":"Object section",
+                "listen_url":"https://archive.org/download/example/01.mp3",
+                "playtime":"75","readers":{"0":{"display_name":"reader-one"}}
+              }}
+            }]}
+            """));
+        var book = await new LibriVoxCatalogueService(new HttpClient(handler)).GetBookAsync("84");
+
+        Assert.Equal("Reader Author", book.AuthorsLabel);
+        Assert.Equal("Mystery", Assert.Single(book.Genres));
+        var section = Assert.Single(book.Sections);
+        Assert.Equal("Object section", section.Title);
+        Assert.Equal("reader-one", section.ReaderLabel);
+        Assert.Equal("00:01:15", section.DurationLabel);
+    }
+
+    [Fact]
     public async Task GetLatestAsync_RequestsTwentyItemsAtRequestedOffset()
     {
         var handler = new StubHandler(_ => Json(HttpStatusCode.OK, """{"books":[]}"""));
