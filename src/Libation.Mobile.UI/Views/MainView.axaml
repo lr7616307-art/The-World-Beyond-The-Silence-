@@ -1113,12 +1113,21 @@
                            TextWrapping="Wrap" MaxLines="3"/>
                 <TextBlock Text="{Binding SelectedLibriVoxBook.AuthorsLabel}" FontSize="14"
                            Foreground="#B38BFF" TextWrapping="Wrap" MaxLines="2"/>
-                <TextBlock Text="{Binding SelectedLibriVoxBook.ReadByLabel}" FontSize="11" Opacity="0.86"
-                           TextWrapping="Wrap" IsVisible="{Binding SelectedLibriVoxBook.HasReadBy}"/>
-                <TextBlock Text="{Binding SelectedLibriVoxBook.GenreLabel}" FontSize="11"
-                           TextWrapping="Wrap" MaxLines="2"/>
-                <TextBlock Text="{Binding SelectedLibriVoxBook.Language, StringFormat='Language: {0}'}"
-                           FontSize="11" Opacity="0.86" TextWrapping="Wrap"/>
+                <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding SelectedLibriVoxBook.HasReadBy}">
+                  <TextBlock Text="Read by:" FontSize="11" Opacity="0.78" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding SelectedLibriVoxBook.ReadByLabel}" FontSize="11"
+                             Foreground="#BDA2FF" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Text="Genre:" FontSize="11" Opacity="0.78" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding SelectedLibriVoxBook.GenreLabel}" FontSize="11"
+                             VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Text="Language:" FontSize="11" Opacity="0.78" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding SelectedLibriVoxBook.Language}" FontSize="11"
+                             VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </StackPanel>
               </StackPanel>
             </Grid>
 
@@ -1136,8 +1145,8 @@
                 <StackPanel Spacing="2" HorizontalAlignment="Center">
                   <TextBlock Text="☷" FontSize="15" Foreground="#BDA2FF" HorizontalAlignment="Center"/>
                   <TextBlock Text="Chapters" FontSize="9" Opacity="0.72" HorizontalAlignment="Center"/>
-                  <TextBlock Text="{Binding SelectedLibriVoxBook.Sections.Count}" FontSize="10" FontWeight="Bold"
-                             HorizontalAlignment="Center"/>
+                  <TextBlock Text="{Binding SelectedLibriVoxBook.ChapterCountLabel}" FontSize="10" FontWeight="Bold"
+                             HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
               </Border>
               <Border Grid.Column="2" CornerRadius="10" Padding="5,7" Background="#171323" BorderBrush="#302641" BorderThickness="1">
