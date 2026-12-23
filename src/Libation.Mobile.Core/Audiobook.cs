@@ -199,7 +199,7 @@ public sealed record Audiobook(
         get
         {
             if (string.IsNullOrWhiteSpace(AudioFilePath)) return false;
-            try { return AudioPath.IsReference(AudioFilePath) || File.Exists(AudioFilePath); }
+            try { return AudioPath.CanRead(AudioFilePath); }
             catch (Exception) { return false; }
         }
     }
