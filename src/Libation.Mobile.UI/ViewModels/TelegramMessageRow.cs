@@ -34,7 +34,10 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
     public string VideoSize => message.File is { IsVideo: true, SizeBytes: > 0 } sz ? $"{sz.SizeBytes / (1024d * 1024):0.0} MB" : string.Empty;
     public bool IsImportable { get; } = message.File is { } f && (f.IsAudio || f.IsArchive) && !f.IsProtected;
     public string Text { get; } = message.Text;
+    public IReadOnlyList<TelegramTextEntity> TextEntities { get; } = message.Entities ?? Array.Empty<TelegramTextEntity>();
     public bool HasText { get; } = !string.IsNullOrWhiteSpace(message.Text);
+    public string ForwardedFromLabel { get; } = string.IsNullOrWhiteSpace(message.ForwardedFrom) ? string.Empty : "Forwarded from " + message.ForwardedFrom;
+    public bool HasForwardedFrom => ForwardedFromLabel.Length > 0;
     public string Sender { get; } = showSender && !message.Outgoing ? message.Sender : string.Empty;
     public bool HasSender => Sender.Length > 0;
     public IBrush SenderBrush { get; } = new SolidColorBrush(Color.Parse(

@@ -25,9 +25,16 @@ public sealed record TelegramSearchHit(
     string Caption,
     bool IsProtected = false);
 
+/// <summary>A Telegram formatting entity. Offsets and lengths use UTF-16 code units.</summary>
+public sealed record TelegramTextEntity(int Offset, int Length, string Type, string Argument = "");
+
+/// <summary>Formatted message or caption text plus its Telegram entities.</summary>
+public sealed record TelegramFormattedText(string Text, IReadOnlyList<TelegramTextEntity> Entities);
+
 /// <summary>One message as Telegram shows it: plain text and/or one audio or archive file.</summary>
 public sealed record TelegramChatMessage(long Id, DateTimeOffset Date, bool Outgoing, string Sender, string Text, TelegramMediaItem? File,
-    long ReplyToId = 0, bool IsPhoto = false, int PhotoWidth = 0, int PhotoHeight = 0);
+    long ReplyToId = 0, bool IsPhoto = false, int PhotoWidth = 0, int PhotoHeight = 0,
+    IReadOnlyList<TelegramTextEntity>? Entities = null, string ForwardedFrom = "");
 
 public sealed record TelegramMessagePage(IReadOnlyList<TelegramChatMessage> Messages, long NewestId, int Read);
 

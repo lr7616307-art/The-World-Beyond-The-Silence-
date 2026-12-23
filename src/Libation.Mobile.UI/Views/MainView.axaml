@@ -2520,6 +2520,7 @@
                             <Border Grid.Column="1" HorizontalAlignment="{Binding Align}" MaxWidth="316" CornerRadius="{Binding BubbleCorners}" Background="{Binding Fill}" Padding="12,8,12,7" Margin="3,2" BorderBrush="#304252" BorderThickness="1" BoxShadow="0 1 1 0 #22000000">
                               <StackPanel Spacing="5">
                                 <TextBlock Text="{Binding Sender}" IsVisible="{Binding HasSender}" FontSize="12.5" FontWeight="Bold" Foreground="{Binding SenderBrush}"/>
+                                <TextBlock Text="{Binding ForwardedFromLabel}" IsVisible="{Binding HasForwardedFrom}" FontSize="11.5" FontWeight="SemiBold" Foreground="#8FC5F7"/>
                                 <Grid ColumnDefinitions="3,*" IsVisible="{Binding HasReply}" Margin="0,1,0,2">
                                   <Border Background="#6AADEB" CornerRadius="2"/>
                                   <TextBlock Grid.Column="1" Text="{Binding ReplyText}" FontSize="12.5" FontWeight="SemiBold" Foreground="#9CCBFF" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="6,0,0,0"/>
@@ -2560,7 +2561,7 @@
                                     <TextBlock Text="{Binding Details}" FontSize="12.5" Foreground="#B0BFCC"/>
                                   </StackPanel>
                                 </Grid>
-                                <TextBlock Text="{Binding Text}" IsVisible="{Binding HasText}" FontSize="15.5" Foreground="#F0F4F8" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                <ctl:TelegramFormattedTextBlock MessageText="{Binding Text}" Entities="{Binding TextEntities}" IsVisible="{Binding HasText}" FontSize="15.5" Foreground="#F0F4F8" TextWrapping="Wrap" Margin="0,1,0,0"/>
                                 <TextBlock Text="{Binding Time}" FontSize="10.5" Foreground="#B8C6D2" HorizontalAlignment="Right"/>
                               </StackPanel>
                             </Border>

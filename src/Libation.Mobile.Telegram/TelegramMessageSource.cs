@@ -18,13 +18,14 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
 
     private readonly Dictionary<long, ChatEntry> _chats = [];
     private readonly Dictionary<long, string> _userNames = [];
+    private readonly Dictionary<long, string> _chatTitles = [];
     private int _generation = -1;
 
     private void SyncGeneration()
     {
         if (_generation == account.Generation) return;
         _generation = account.Generation;
-        lock (_chats) { _chats.Clear(); _userNames.Clear(); }
+        lock (_chats) { _chats.Clear(); _userNames.Clear(); _chatTitles.Clear(); }
     }
 
     private async Task<TdClient> ClientAsync(CancellationToken token)
@@ -289,49 +290,139 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
     {
         var result = new List<TelegramChatMessage>();
         long newest = 0;
-        foreach (var m in messages)
+        foreach (var message in messages)
         {
-            var server = Td.ToServerMessageId(Id(m));
+            var server = Td.ToServerMessageId(Id(message));
             if (server > newest) newest = server;
-            var file = ToMediaItem(chatId, m, chat.Protected, includeMedia: true);
-            var isPhoto = Td.Type(Td.Get(m, "content")) == "messagePhoto";
-            var text = MessageText(m, file is not null || isPhoto);
-            if (file is null && !isPhoto && text.Length == 0) continue;
-            int pw = 0, ph = 0;
-            if (isPhoto && PickPhotoSize(Td.Get(Td.Get(m, "content"), "photo")) is { } size) { pw = Td.Int(size, "width"); ph = Td.Int(size, "height"); }
-            var replyTo = Td.Get(m, "reply_to");
+            var file = ToMediaItem(chatId, message, chat.Protected, includeMedia: true);
+            var isPhoto = Td.Type(Td.Get(message, "content")) == "messagePhoto";
+            var formatted = MessageText(message, file is not null || isPhoto);
+            if (file is null && !isPhoto && formatted.Text.Length == 0) continue;
+
+            int photoWidth = 0, photoHeight = 0;
+            if (isPhoto && PickPhotoSize(Td.Get(Td.Get(message, "content"), "photo")) is { } size)
+            {
+                photoWidth = Td.Int(size, "width");
+                photoHeight = Td.Int(size, "height");
+            }
+
+            var replyTo = Td.Get(message, "reply_to");
             var replyId = Td.Has(replyTo, "message_id") ? Td.ToServerMessageId(Td.Long(replyTo, "message_id")) : 0;
-            var sender = chat.Kind is "Chat" or "Saved Messages" ? string.Empty : await SenderNameAsync(client, Td.Get(m, "sender_id"), token);
-            result.Add(new TelegramChatMessage(server, DateTimeOffset.FromUnixTimeSeconds(Td.Long(m, "date")),
-                Td.Bool(m, "is_outgoing"), sender, text, file, replyId, isPhoto, pw, ph));
+            var sender = chat.Kind is "Chat" or "Saved Messages"
+                ? string.Empty
+                : await SenderNameAsync(client, Td.Get(message, "sender_id"), token);
+            var forwardedFrom = await ForwardedFromAsync(client, message, token);
+
+            result.Add(new TelegramChatMessage(
+                server,
+                DateTimeOffset.FromUnixTimeSeconds(Td.Long(message, "date")),
+                Td.Bool(message, "is_outgoing"),
+                sender,
+                formatted.Text,
+                file,
+                replyId,
+                isPhoto,
+                photoWidth,
+                photoHeight,
+                formatted.Entities,
+                forwardedFrom));
         }
         return new TelegramMessagePage(result, newest, messages.Count);
     }
 
     private async Task<string> SenderNameAsync(TdClient client, JsonElement sender, CancellationToken token)
     {
-        if (Td.Type(sender) == "messageSenderChat") return string.Empty; // a channel post: the chat title is already the header
-        var userId = Td.Long(sender, "user_id");
-        if (userId == 0) return string.Empty;
+        if (Td.Type(sender) == "messageSenderChat") return string.Empty;
+        return await UserNameAsync(client, Td.Long(sender, "user_id"), token);
+    }
+
+    private async Task<string> UserNameAsync(TdClient client, long userId, CancellationToken token)
+    {
+        if (userId <= 0) return string.Empty;
         lock (_chats) { if (_userNames.TryGetValue(userId, out var cached)) return cached; }
+
         try
         {
             var user = await client.SendAsync(Td.Request("getUser", ("user_id", userId)), token);
-            var name = string.Join(' ', new[] { Td.Str(user, "first_name"), Td.Str(user, "last_name") }.Where(x => x.Length > 0));
+            var name = string.Join(' ', new[] { Td.Str(user, "first_name"), Td.Str(user, "last_name") }.Where(value => value.Length > 0));
+            if (name.Length == 0)
+                name = Td.Items(Td.Get(user, "usernames"), "active_usernames")
+                    .Select(value => value.GetString())
+                    .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
             lock (_chats) _userNames[userId] = name;
             return name;
         }
         catch (TdException) { return string.Empty; }
     }
 
-    private static string MessageText(JsonElement message, bool hasFile)
+    private async Task<string> ChatTitleAsync(TdClient client, long tdChatId, CancellationToken token)
+    {
+        if (tdChatId == 0) return string.Empty;
+        var catalogueId = Td.ToCatalogueChatId(tdChatId);
+        lock (_chats)
+        {
+            if (_chats.TryGetValue(catalogueId, out var known)) return known.Title;
+            if (_chatTitles.TryGetValue(tdChatId, out var cached)) return cached;
+        }
+
+        try
+        {
+            var chat = await client.SendAsync(Td.Request("getChat", ("chat_id", tdChatId)), token);
+            var title = Td.Str(chat, "title");
+            if (title.Length > 0)
+            {
+                lock (_chats) _chatTitles[tdChatId] = title;
+            }
+            return title;
+        }
+        catch (TdException) { return string.Empty; }
+    }
+
+    private async Task<string> ForwardedFromAsync(TdClient client, JsonElement message, CancellationToken token)
+    {
+        var forwardInfo = Td.Get(message, "forward_info");
+        var origin = Td.Get(forwardInfo, "origin");
+        if (!Td.Has(forwardInfo, "origin")) return string.Empty;
+
+        string name;
+        switch (Td.Type(origin))
+        {
+            case "messageOriginUser":
+                name = await UserNameAsync(client, Td.Long(origin, "sender_user_id"), token);
+                break;
+            case "messageOriginHiddenUser":
+                name = Td.Str(origin, "sender_name");
+                break;
+            case "messageOriginChat":
+            {
+                name = await ChatTitleAsync(client, Td.Long(origin, "sender_chat_id"), token);
+                var signature = Td.Str(origin, "author_signature");
+                if (signature.Length > 0) name = name.Length == 0 ? signature : $"{name} · {signature}";
+                break;
+            }
+            case "messageOriginChannel":
+            {
+                name = await ChatTitleAsync(client, Td.Long(origin, "chat_id"), token);
+                var signature = Td.Str(origin, "author_signature");
+                if (signature.Length > 0) name = name.Length == 0 ? signature : $"{name} · {signature}";
+                break;
+            }
+            default:
+                name = string.Empty;
+                break;
+        }
+
+        return string.IsNullOrWhiteSpace(name) ? "Telegram message" : name.Trim();
+    }
+
+    private static TelegramFormattedText MessageText(JsonElement message, bool hasFile)
     {
         var content = Td.Get(message, "content");
         var type = Td.Type(content);
-        if (type == "messageText") return Td.Str(Td.Get(content, "text"), "text");
-        var caption = Td.Str(Td.Get(content, "caption"), "text");
-        if (caption.Length > 0 || hasFile) return caption;
-        return type switch
+        var formatted = TelegramFormattedTextParser.Parse(Td.Get(content, type == "messageText" ? "text" : "caption"));
+        if (formatted.Text.Length > 0 || hasFile) return formatted;
+
+        var fallback = type switch
         {
             "messagePhoto" => "Photo",
             "messageVoiceNote" => "Voice message",
@@ -346,9 +437,9 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             "messageDocument" or "messageAudio" => string.Empty,
             _ => string.Empty
         };
+        return new TelegramFormattedText(fallback, Array.Empty<TelegramTextEntity>());
     }
 
-    /// <summary>An audio or archive file in a message, as the catalogue stores it. Null for anything else (voice notes included).</summary>
     private static TelegramMediaItem? ToMediaItem(long chatId, JsonElement message, bool chatProtected, bool includeMedia = false)
     {
         var content = Td.Get(message, "content");
