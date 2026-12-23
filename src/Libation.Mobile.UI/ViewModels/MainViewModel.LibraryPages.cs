@@ -45,21 +45,17 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsPodcastEpisodesPage));
     }
 
-    /// <summary>The three-dot button: opens the page that belongs to the selected source.</summary>
-    public void OpenLibraryMenu()
-    {
-        // Keep Audible's existing catalogue search; the source picker belongs to Free Library.
-        _libraryPage = IsAudibleSourceSelected ? LibraryPage.AudibleSearch : LibraryPage.FreeLibraryPicker;
-        RaiseNavigationState();
-    }
+    /// <summary>Both Library sections open the same unified source picker.</summary>
+    public void OpenLibraryMenu() => OpenFreeLibraryAddPage();
 
-    /// <summary>Switches between the two Add audiobook destinations without leaving the shared header.</summary>
+    /// <summary>Opens Audible catalogue search after the Audible source card is selected.</summary>
     public void OpenAudibleAddPage()
     {
         _libraryPage = LibraryPage.AudibleSearch;
         RaiseNavigationState();
     }
 
+    /// <summary>Shared Add audiobook destination used by both Library sections.</summary>
     public void OpenFreeLibraryAddPage()
     {
         _libraryPage = LibraryPage.FreeLibraryPicker;
