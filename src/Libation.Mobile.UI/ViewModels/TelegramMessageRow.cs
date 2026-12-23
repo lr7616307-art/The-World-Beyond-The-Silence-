@@ -15,6 +15,11 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
     private static readonly IBrush Clear = Brushes.Transparent;
     private static readonly string[] SenderColors = ["#FF8A80", "#A5D6A7", "#FFD180", "#80D8FF", "#CFB3FF", "#F48FB1", "#80CBC4", "#FFAB91"];
     private bool _isSelected, _selectMode, _showDate;
+    private readonly bool _showGroupSender = showSender;
+    private bool _senderVisible = showSender && !message.Outgoing;
+    private Avalonia.CornerRadius _bubbleCorners = message.Outgoing
+        ? new Avalonia.CornerRadius(16, 16, 4, 16)
+        : new Avalonia.CornerRadius(16, 16, 16, 4);
     private string? _previewPath;
 
     public TelegramChatMessage Message { get; } = message;
@@ -38,8 +43,9 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
     public bool HasText { get; } = !string.IsNullOrWhiteSpace(message.Text);
     public string ForwardedFromLabel { get; } = string.IsNullOrWhiteSpace(message.ForwardedFrom) ? string.Empty : "Forwarded from " + message.ForwardedFrom;
     public bool HasForwardedFrom => ForwardedFromLabel.Length > 0;
-    public string Sender { get; } = showSender && !message.Outgoing ? message.Sender : string.Empty;
+    public string Sender => _senderVisible ? Message.Sender : string.Empty;
     public bool HasSender => Sender.Length > 0;
+    public bool ShowsSenderInThisChat => _showGroupSender;
     public IBrush SenderBrush { get; } = new SolidColorBrush(Color.Parse(
         SenderColors[(int)((uint)(message.Sender ?? string.Empty).GetHashCode() % SenderColors.Length)]));
     public string Time { get; } = message.Date.LocalDateTime.ToString("h:mm tt").ToLowerInvariant();
@@ -57,7 +63,11 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
     }.Where(x => x.Length > 0));
     public string FileGlyph { get; } = message.File is null ? "" : "↓";
     public bool CanDownloadFile { get; } = message.File is { IsProtected: false };
-    public Avalonia.CornerRadius BubbleCorners { get; } = message.Outgoing ? new Avalonia.CornerRadius(16, 16, 4, 16) : new Avalonia.CornerRadius(16, 16, 16, 4);
+    public Avalonia.CornerRadius BubbleCorners
+    {
+        get => _bubbleCorners;
+        private set { if (_bubbleCorners.Equals(value)) return; _bubbleCorners = value; Raise(); }
+    }
     public double PhotoWidth { get; } = ScaleW(message.PhotoWidth, message.PhotoHeight);
     public double PhotoHeight { get; } = ScaleH(message.PhotoWidth, message.PhotoHeight);
     public IBrush Fill => Outgoing ? Mine : Theirs;
@@ -67,6 +77,22 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
     public bool HasPreview => !string.IsNullOrEmpty(_previewPath);
     public bool NoPreview => !HasPreview;
     public bool NeedsPreview => IsPhoto || Message.File is { HasThumbnail: true };
+
+    /// <summary>Updates sender labels and corner shapes when adjacent messages belong to one short group.</summary>
+    public void SetGrouping(bool groupedWithPrevious, bool groupedWithNext)
+    {
+        var showSender = _showGroupSender && !Outgoing && !groupedWithPrevious;
+        if (_senderVisible != showSender)
+        {
+            _senderVisible = showSender;
+            Raise(nameof(Sender));
+            Raise(nameof(HasSender));
+        }
+
+        BubbleCorners = Outgoing
+            ? new Avalonia.CornerRadius(16, groupedWithPrevious ? 4 : 16, groupedWithNext ? 16 : 4, 16)
+            : new Avalonia.CornerRadius(groupedWithPrevious ? 4 : 16, 16, 16, groupedWithNext ? 16 : 4);
+    }
 
     /// <summary>The order this message was picked in; imports keep it.</summary>
     public int SelectionOrder { get; set; }

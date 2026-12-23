@@ -212,11 +212,40 @@ public sealed partial class MainViewModel
     private void RecomputeDateHeaders()
     {
         string? last = null;
-        foreach (var row in TelegramChannelFiles)
+        for (var index = 0; index < TelegramChannelFiles.Count; index++)
         {
+            var row = TelegramChannelFiles[index];
             row.ShowDate = row.SortKeyDay != last;
             last = row.SortKeyDay;
+
+            var groupedWithPrevious = index > 0 && CanGroupTelegramMessages(TelegramChannelFiles[index - 1], row);
+            var groupedWithNext = index + 1 < TelegramChannelFiles.Count
+                && CanGroupTelegramMessages(row, TelegramChannelFiles[index + 1]);
+            row.SetGrouping(groupedWithPrevious, groupedWithNext);
         }
+    }
+
+    private static bool CanGroupTelegramMessages(TelegramMessageRow previous, TelegramMessageRow next)
+    {
+        if (previous.Outgoing != next.Outgoing || previous.SortKeyDay != next.SortKeyDay)
+            return false;
+
+        var gap = (next.Message.Date - previous.Message.Date).Duration();
+        if (gap > TimeSpan.FromMinutes(5))
+            return false;
+
+        // In a group/channel the sender is distinct; if TDLib could not resolve it,
+        // leave the messages visually separate rather than merging different authors.
+        if (!previous.Outgoing && previous.ShowsSenderInThisChat)
+        {
+            if (string.IsNullOrWhiteSpace(previous.Message.Sender) || string.IsNullOrWhiteSpace(next.Message.Sender))
+                return false;
+            return string.Equals(previous.Message.Sender, next.Message.Sender, StringComparison.Ordinal);
+        }
+
+        // In a private chat, both incoming messages are from the same conversation partner;
+        // outgoing messages are always from the signed-in user.
+        return true;
     }
 
     /// <summary>Photos and file covers only: small previews, never the files themselves.</summary>
