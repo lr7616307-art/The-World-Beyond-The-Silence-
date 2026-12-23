@@ -3,7 +3,7 @@ using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
 
-public enum LibraryPage { None, FreeLibraryPicker, UniversalSearch, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayHome, LibriVox, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest, ArchiveOrg, PodcastEpisodes }
+public enum LibraryPage { None, FreeLibraryPicker, UniversalSearch, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayHome, LibriVox, LibriVoxDetails, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest, ArchiveOrg, PodcastEpisodes }
 
 /// <summary>The three-dot pages of the Library tab, and uploading a book to Telegram.</summary>
 public sealed partial class MainViewModel
@@ -21,6 +21,9 @@ public sealed partial class MainViewModel
     public bool IsTorrentAddPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TorrentAdd;
     public bool IsAudiobookBayHomePage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayHome;
     public bool IsLibriVoxPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.LibriVox;
+    public bool IsLibriVoxDetailsPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.LibriVoxDetails;
+    public bool IsLibriVoxCataloguePage => _selectedTabIndex == 1 && OverlayFree && (_libraryPage is LibraryPage.LibriVox or LibraryPage.LibriVoxDetails);
+    public bool IsMainNavigationVisible => !IsFullPlayerVisible && !IsLibriVoxCataloguePage;
     public bool IsAudiobookBayDetailsPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayDetails;
     public bool IsAudiobookBaySearchPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBaySearch;
     public bool IsAudiobookBayLatestPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudiobookBayLatest;
@@ -39,6 +42,10 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsTorrentAddPage));
         OnPropertyChanged(nameof(IsAudiobookBayHomePage));
         OnPropertyChanged(nameof(IsLibriVoxPage));
+        OnPropertyChanged(nameof(IsLibriVoxDetailsPage));
+        OnPropertyChanged(nameof(IsLibriVoxCataloguePage));
+        OnPropertyChanged(nameof(IsMainNavigationVisible));
+        OnPropertyChanged(nameof(HasMiniPlayer));
         OnPropertyChanged(nameof(IsAudiobookBayDetailsPage));
         OnPropertyChanged(nameof(IsAudiobookBaySearchPage));
         OnPropertyChanged(nameof(IsAudiobookBayLatestPage));
@@ -163,6 +170,7 @@ public sealed partial class MainViewModel
         {
             LibraryPage.TelegramChannel => LibraryPage.TelegramManage,
             LibraryPage.UniversalSearch => LibraryPage.FreeLibraryPicker,
+            LibraryPage.LibriVoxDetails => LibraryPage.LibriVox,
             LibraryPage.AudiobookBayDetails => _audiobookBayReturnPage,
             LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest => _audiobookBayBrowseReturnPage,
             LibraryPage.ArchiveOrg or LibraryPage.AudiobookBayHome or LibraryPage.LibriVox or LibraryPage.TorrentAdd => LibraryPage.FreeLibraryPicker,

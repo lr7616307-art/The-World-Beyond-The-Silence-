@@ -945,41 +945,316 @@
             <TextBlock Text="Only add or download material you have the legal right to access." FontSize="11" Opacity="0.65" TextWrapping="Wrap"/>
           </StackPanel>
 
-          <!-- LibriVox: its own public-domain audiobook catalogue page -->
+          <!-- LibriVox catalogue: one latest/search surface with list and three-column grid modes -->
           <StackPanel IsVisible="{Binding IsLibriVoxPage}" Spacing="12">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
-              <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="LibraryPageBackClicked">
-                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40"
+                      MinWidth="40" MinHeight="40" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                      ToolTip.Tip="Back" Click="LibraryPageBackClicked">
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20"
+                      Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeLineJoin="Round"/>
               </Button>
-              <TextBlock Grid.Column="1" Text="LibriVox" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="LibriVox" FontSize="22" FontWeight="Bold"/>
+                <TextBlock Text="Free public-domain audiobooks from LibriVox" FontSize="12" Opacity="0.78"/>
+              </StackPanel>
             </Grid>
-            <Border CornerRadius="16" Padding="14" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
-              <StackPanel Spacing="10">
-                <TextBlock Text="LIBRIVOX · FREE PUBLIC-DOMAIN AUDIOBOOKS" FontSize="11" LetterSpacing="1.5" Foreground="#A68CFF"/>
-                <TextBox Text="{Binding LibriVoxSearchText, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Search LibriVox by title or author name"/>
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                  <Button Grid.Column="0" Content="Search LibriVox" Click="LibriVoxSearchClicked"/>
-                  <Button Grid.Column="1" Content="Latest releases" Click="LibriVoxLatestClicked"/>
+
+            <Border CornerRadius="14" Padding="10,2" Background="#0F0E18" BorderBrush="#A68CFF" BorderThickness="1.5">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <Path Grid.Column="0" Width="22" Height="22" Stretch="Uniform" VerticalAlignment="Center"
+                      Data="M 10 2 A 8 8 0 1 0 10 18 A 8 8 0 1 0 10 2 M 16 16 L 22 22"
+                      Stroke="#BDA2FF" StrokeThickness="2" StrokeLineCap="Round"/>
+                <TextBox x:Name="LibriVoxSearchBox" Grid.Column="1" Background="Transparent" BorderThickness="0"
+                         PlaceholderText="Search LibriVox by title or author..." Text="{Binding LibriVoxSearchText, UpdateSourceTrigger=PropertyChanged}"
+                         KeyDown="LibriVoxSearchBoxKeyDown"/>
+                <Button Grid.Column="2" Content="×" FontSize="22" Padding="4,0" MinWidth="34" MinHeight="38"
+                        Background="Transparent" BorderThickness="0" ToolTip.Tip="Show latest audiobooks"
+                        Click="LibriVoxSearchClearClicked"/>
+              </Grid>
+            </Border>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                <Path Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center"
+                      Data="M 3 14 L 3 11 A 9 9 0 0 1 21 11 L 21 14 M 3 14 L 7 14 L 7 21 L 5 21 A 2 2 0 0 1 3 19 Z M 21 14 L 17 14 L 17 21 L 19 21 A 2 2 0 0 0 21 19 Z"
+                      Stroke="#BDA2FF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+                <StackPanel Spacing="1">
+                  <TextBlock Text="{Binding LibriVoxResultsHeading}" FontSize="17" FontWeight="Bold"/>
+                  <TextBlock Text="{Binding LibriVoxResultsSubtitle}" FontSize="11" Opacity="0.72"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <Button Width="42" Height="38" MinWidth="42" MinHeight="38" Padding="0" Click="LibriVoxListViewClicked"
+                        Background="{Binding LibriVoxListButtonBackground}" ToolTip.Tip="List view">
+                  <Path Width="19" Height="19" Stretch="Uniform" Data="M 3 5 L 21 5 M 3 12 L 21 12 M 3 19 L 21 19"
+                        Stroke="#E8E3F4" StrokeThickness="2" StrokeLineCap="Round"/>
+                </Button>
+                <Button Width="42" Height="38" MinWidth="42" MinHeight="38" Padding="0" Click="LibriVoxGridViewClicked"
+                        Background="{Binding LibriVoxGridButtonBackground}" ToolTip.Tip="Grid view">
+                  <Path Width="19" Height="19" Stretch="Uniform" Data="M 3 3 H 9 V 9 H 3 Z M 15 3 H 21 V 9 H 15 Z M 3 15 H 9 V 21 H 3 Z M 15 15 H 21 V 21 H 15 Z"
+                        Stroke="#E8E3F4" StrokeThickness="1.8"/>
+                </Button>
+              </StackPanel>
+            </Grid>
+
+            <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsLibriVoxBusy}"/>
+            <TextBlock Text="{Binding LibriVoxStatus}" IsVisible="{Binding HasLibriVoxStatus}"
+                       FontSize="12" Opacity="0.82" TextWrapping="Wrap"/>
+
+            <ItemsControl ItemsSource="{Binding LibriVoxResults}" IsVisible="{Binding IsLibriVoxListView}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border CornerRadius="16" Padding="9" Margin="0,0,0,8" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <Button Grid.Column="0" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" Padding="0"
+                              HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Click="LibriVoxResultOpenClicked">
+                        <Grid ColumnDefinitions="88,*" ColumnSpacing="12">
+                          <Border Grid.Column="0" Width="88" Height="112" CornerRadius="8" ClipToBounds="True"
+                                  Background="#171323" BorderBrush="#262338" BorderThickness="1" VerticalAlignment="Center">
+                            <Grid>
+                              <Border Background="#171323">
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4">
+                                  <TextBlock Text="♬" FontSize="28" Foreground="#A68CFF" HorizontalAlignment="Center"/>
+                                  <TextBlock Text="LIBRIVOX" FontSize="8" FontWeight="Bold" Foreground="#BDA2FF"/>
+                                </StackPanel>
+                              </Border>
+                              <ctl:LibriVoxCoverImage ImageUrl="{Binding CoverImageUrl}" DecodeWidth="220" Stretch="UniformToFill"/>
+                            </Grid>
+                          </Border>
+                          <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2"/>
+                            <TextBlock Text="{Binding AuthorsLabel}" FontSize="12" Opacity="0.78" TextWrapping="Wrap" MaxLines="2"/>
+                            <TextBlock Text="{Binding LengthLabel}" FontSize="11" Opacity="0.72"/>
+                            <TextBlock Text="{Binding Language}" FontSize="11" Opacity="0.72"/>
+                          </StackPanel>
+                        </Grid>
+                      </Button>
+                      <Button Grid.Column="1" Content="{Binding AddActionLabel}" Padding="12,9" MinWidth="62" VerticalAlignment="Center"
+                              IsEnabled="{Binding CanAddToLibrary}" Click="LibriVoxResultAddClicked"/>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <ItemsControl ItemsSource="{Binding LibriVoxResults}" IsVisible="{Binding IsLibriVoxGridView}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border CornerRadius="13" Padding="6" Margin="3" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
+                    <Button Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Stretch"
+                            VerticalContentAlignment="Stretch" Click="LibriVoxResultOpenClicked">
+                      <StackPanel Spacing="4">
+                        <Border Height="116" CornerRadius="8" ClipToBounds="True" Background="#171323" BorderBrush="#262338" BorderThickness="1">
+                          <Grid>
+                            <Border Background="#171323">
+                              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4">
+                                <TextBlock Text="♬" FontSize="28" Foreground="#A68CFF" HorizontalAlignment="Center"/>
+                                <TextBlock Text="LIBRIVOX" FontSize="8" FontWeight="Bold" Foreground="#BDA2FF"/>
+                              </StackPanel>
+                            </Border>
+                            <ctl:LibriVoxCoverImage ImageUrl="{Binding CoverImageUrl}" DecodeWidth="240" Stretch="UniformToFill"/>
+                          </Grid>
+                        </Border>
+                        <TextBlock Text="{Binding Title}" FontSize="11" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding AuthorsLabel}" FontSize="10" Opacity="0.78" TextWrapping="Wrap" MaxLines="1" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding LengthLabel}" FontSize="9" Opacity="0.72"/>
+                      </StackPanel>
+                    </Button>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="9" IsVisible="{Binding IsLibriVoxLoadingMore}">
+              <ProgressBar Width="24" Height="3" IsIndeterminate="True"/>
+              <TextBlock Text="Loading more audiobooks..." FontSize="12" Opacity="0.72" VerticalAlignment="Center"/>
+            </StackPanel>
+          </StackPanel>
+
+          <!-- LibriVox audiobook details: catalogue metadata and real chapter records -->
+          <StackPanel IsVisible="{Binding IsLibriVoxDetailsPage}" Spacing="12">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+              <Button Grid.Column="0" Width="42" Height="42" MinWidth="42" MinHeight="42" Padding="0" CornerRadius="12"
+                      Background="#151027" BorderBrush="#51436F" BorderThickness="1" Click="LibraryPageBackClicked">
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20"
+                      Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+              </Button>
+              <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                <TextBlock Text="LibriVox" FontSize="21" FontWeight="Bold"/>
+                <TextBlock Text="Audiobook Details" FontSize="12" Opacity="0.76"/>
+              </StackPanel>
+              <Button Grid.Column="2" Width="38" Height="42" MinWidth="38" MinHeight="42" Padding="0"
+                      Background="Transparent" BorderThickness="0" ToolTip.Tip="Copy LibriVox link" Click="LibriVoxShareClicked">
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M 18 8 A 3 3 0 1 0 18 2 A 3 3 0 1 0 18 8 M 6 15 A 3 3 0 1 0 6 9 A 3 3 0 1 0 6 15 M 18 22 A 3 3 0 1 0 18 16 A 3 3 0 1 0 18 22 M 8.5 10.5 L 15.5 6.5 M 8.5 13.5 L 15.5 18.5"
+                      Stroke="#BDA2FF" StrokeThickness="1.8" StrokeLineCap="Round"/>
+              </Button>
+              <Button Grid.Column="3" Width="38" Height="42" MinWidth="38" MinHeight="42" Padding="0"
+                      Background="Transparent" BorderThickness="0" Content="⋮" FontSize="24" Foreground="#BDA2FF"
+                      ToolTip.Tip="Open original LibriVox page" Click="LibriVoxOpenSourceClicked"/>
+            </Grid>
+
+            <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsLibriVoxDetailsBusy}"/>
+            <TextBlock Text="{Binding LibriVoxDetailsStatus}" IsVisible="{Binding HasLibriVoxDetailsStatus}"
+                       FontSize="12" Opacity="0.82" TextWrapping="Wrap"/>
+
+            <Border CornerRadius="16" Padding="12" Background="#0F0E18" BorderBrush="#3A2D56" BorderThickness="1">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="124,*" ColumnSpacing="12">
+                  <Border Grid.Column="0" Width="124" Height="152" CornerRadius="10" ClipToBounds="True"
+                          Background="#171323" BorderBrush="#262338" BorderThickness="1">
+                    <Grid>
+                      <Border Background="#171323">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4">
+                          <TextBlock Text="♬" FontSize="34" Foreground="#A68CFF" HorizontalAlignment="Center"/>
+                          <TextBlock Text="LIBRIVOX" FontSize="9" FontWeight="Bold" Foreground="#BDA2FF"/>
+                        </StackPanel>
+                      </Border>
+                      <ctl:LibriVoxCoverImage ImageUrl="{Binding SelectedLibriVoxBook.CoverImageUrl}" DecodeWidth="360" Stretch="UniformToFill"/>
+                    </Grid>
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.Title}" FontSize="19" FontWeight="Bold" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.AuthorsLabel}" FontSize="15" Foreground="#B38BFF" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.ReadersLabel}" FontSize="12" Opacity="0.84"
+                               IsVisible="{Binding SelectedLibriVoxBook.HasReaders}"/>
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                      <Border Grid.Column="0" CornerRadius="10" Padding="7" Background="#171323" BorderBrush="#262338" BorderThickness="1">
+                        <StackPanel Spacing="2">
+                          <TextBlock Text="GENRE" FontSize="9" LetterSpacing="1" Opacity="0.65"/>
+                          <TextBlock Text="{Binding SelectedLibriVoxBook.GenreLabel}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        </StackPanel>
+                      </Border>
+                      <Border Grid.Column="1" CornerRadius="10" Padding="7" Background="#171323" BorderBrush="#262338" BorderThickness="1">
+                        <StackPanel Spacing="2">
+                          <TextBlock Text="LANGUAGE" FontSize="9" LetterSpacing="1" Opacity="0.65"/>
+                          <TextBlock Text="{Binding SelectedLibriVoxBook.Language}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        </StackPanel>
+                      </Border>
+                    </Grid>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.CopyrightYear, StringFormat='Copyright {0}'}"
+                               FontSize="10" Opacity="0.68" IsVisible="{Binding SelectedLibriVoxBook.HasCopyrightYear}"/>
+                  </StackPanel>
                 </Grid>
-                <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsLibriVoxBusy}"/>
-                <TextBlock Text="{Binding LibriVoxStatus}" IsVisible="{Binding HasLibriVoxStatus}" FontSize="12" Opacity="0.85" TextWrapping="Wrap"/>
-                <ItemsControl ItemsSource="{Binding LibriVoxResults}">
+
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                  <Border Grid.Column="0" CornerRadius="10" Padding="8" Background="#171323" BorderBrush="#262338" BorderThickness="1">
+                    <StackPanel Spacing="3">
+                      <TextBlock Text="DURATION" FontSize="9" LetterSpacing="1" Opacity="0.65"/>
+                      <TextBlock Text="{Binding SelectedLibriVoxBook.RuntimeLabel}" FontSize="12" FontWeight="Bold"/>
+                    </StackPanel>
+                  </Border>
+                  <Border Grid.Column="1" CornerRadius="10" Padding="8" Background="#171323" BorderBrush="#262338" BorderThickness="1">
+                    <StackPanel Spacing="3">
+                      <TextBlock Text="CHAPTERS" FontSize="9" LetterSpacing="1" Opacity="0.65"/>
+                      <TextBlock Text="{Binding SelectedLibriVoxBook.ChapterCountLabel}" FontSize="12" FontWeight="Bold"/>
+                    </StackPanel>
+                  </Border>
+                  <Border Grid.Column="2" CornerRadius="10" Padding="8" Background="#171323" BorderBrush="#262338" BorderThickness="1">
+                    <StackPanel Spacing="3">
+                      <TextBlock Text="FORMAT" FontSize="9" LetterSpacing="1" Opacity="0.65"/>
+                      <TextBlock Text="MP3 chapters" FontSize="12" FontWeight="Bold"/>
+                    </StackPanel>
+                  </Border>
+                </Grid>
+
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                  <Button Grid.Column="0" Content="▶  Listen" Padding="4,12" Background="#7045B8" BorderBrush="#A68CFF"
+                          HorizontalContentAlignment="Center" FontSize="12" FontWeight="SemiBold" Click="LibriVoxListenClicked"/>
+                  <Button Grid.Column="1" Content="↓  Download" Padding="4,12" HorizontalContentAlignment="Center"
+                          FontSize="12" Click="LibriVoxDownloadClicked"/>
+                  <Button Grid.Column="2" Content="{Binding SelectedLibriVoxBook.AddToLibraryLabel}" Padding="4,12"
+                          HorizontalContentAlignment="Center" FontSize="12" IsEnabled="{Binding SelectedLibriVoxBook.CanAddToLibrary}"
+                          Click="LibriVoxSaveClicked"/>
+                </Grid>
+              </StackPanel>
+            </Border>
+
+            <Border CornerRadius="16" Padding="12" Background="#0F0E18" BorderBrush="#3A2D56" BorderThickness="1">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="Description" FontSize="17" FontWeight="Bold"/>
+                  <TextBlock Grid.Column="1" Text="⌄" FontSize="19" Foreground="#BDA2FF"/>
+                </Grid>
+                <TextBlock Text="{Binding SelectedLibriVoxBook.Description}" FontSize="13" LineHeight="19"
+                           TextWrapping="Wrap" IsVisible="{Binding SelectedLibriVoxBook.HasDescription}"/>
+                <TextBlock Text="No description was supplied for this audiobook." FontSize="12" Opacity="0.65"
+                           IsVisible="{Binding SelectedLibriVoxBook.HasNoDescription}"/>
+              </StackPanel>
+            </Border>
+
+            <Border CornerRadius="16" Padding="12" Background="#0F0E18" BorderBrush="#3A2D56" BorderThickness="1">
+              <StackPanel Spacing="8">
+                <TextBlock Text="Publication Details" FontSize="17" FontWeight="Bold"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto,Auto">
+                  <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2">
+                    <TextBlock Text="Running Time" FontSize="10" Opacity="0.65"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.RuntimeLabel}" FontSize="12" FontWeight="SemiBold"/>
+                  </StackPanel>
+                  <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2">
+                    <TextBlock Text="Chapters" FontSize="10" Opacity="0.65"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.ChapterCountLabel}" FontSize="12" FontWeight="SemiBold"/>
+                  </StackPanel>
+                  <StackPanel Grid.Row="1" Grid.Column="0" Spacing="2">
+                    <TextBlock Text="Copyright year" FontSize="10" Opacity="0.65"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.PublicationYearLabel}" FontSize="12" FontWeight="SemiBold"/>
+                  </StackPanel>
+                  <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
+                    <TextBlock Text="Language" FontSize="10" Opacity="0.65"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.Language}" FontSize="12" FontWeight="SemiBold"/>
+                  </StackPanel>
+                  <StackPanel Grid.Row="2" Grid.Column="0" Spacing="2">
+                    <TextBlock Text="Read by" FontSize="10" Opacity="0.65"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.ReadersLabel}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  </StackPanel>
+                  <StackPanel Grid.Row="2" Grid.Column="1" Spacing="2">
+                    <TextBlock Text="Genre" FontSize="10" Opacity="0.65"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.GenreLabel}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Grid>
+                <TextBlock Text="{Binding SelectedLibriVoxBook.ArchiveUrl}" FontSize="10" Opacity="0.6" TextWrapping="Wrap"
+                           IsVisible="{Binding SelectedLibriVoxBook.HasArchiveUrl}"/>
+              </StackPanel>
+            </Border>
+
+            <Border CornerRadius="16" Padding="12" Background="#0F0E18" BorderBrush="#3A2D56" BorderThickness="1"
+                    IsVisible="{Binding SelectedLibriVoxBook.HasSections}">
+              <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding SelectedLibriVoxBook.ChaptersHeading}" FontSize="17" FontWeight="Bold"/>
+                  <TextBlock Grid.Column="1" Text="{Binding SelectedLibriVoxBook.RuntimeLabel}" FontSize="12" Opacity="0.75"
+                             VerticalAlignment="Center"/>
+                </Grid>
+                <ItemsControl ItemsSource="{Binding SelectedLibriVoxBook.Sections}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                      <Border CornerRadius="10" Padding="10" Margin="0,0,0,7" Background="#171522">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                          <StackPanel Grid.Column="0" Spacing="3">
-                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding AuthorsLabel}" FontSize="11" Opacity="0.75" TextWrapping="Wrap"/>
-                            <TextBlock Text="{Binding LengthLabel}" FontSize="11" Opacity="0.65"/>
+                      <Border CornerRadius="12" Padding="8" Margin="0,0,0,6" Background="#171323" BorderBrush="#302641" BorderThickness="1">
+                        <Grid ColumnDefinitions="34,34,*,Auto,24" ColumnSpacing="6">
+                          <Border Grid.Column="0" CornerRadius="8" Padding="4" Background="#282039" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding NumberLabel}" FontSize="11" FontWeight="Bold" HorizontalAlignment="Center"/>
+                          </Border>
+                          <Button Grid.Column="1" Width="30" Height="34" MinWidth="30" MinHeight="34" Padding="0"
+                                  Background="#282039" BorderBrush="#A68CFF" BorderThickness="1" CornerRadius="9"
+                                  Click="LibriVoxChapterListenClicked">
+                            <Path Data="{StaticResource PlayIconGeometry}" Fill="#CBAAFF" Width="12" Height="14" Stretch="Uniform"/>
+                          </Button>
+                          <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2"/>
+                            <TextBlock Text="{Binding ReaderLabel}" FontSize="10" Opacity="0.65" TextWrapping="Wrap" MaxLines="1"/>
                           </StackPanel>
-                          <Button Grid.Column="1" Content="Add &amp; download" VerticalAlignment="Center" Click="LibriVoxAddClicked"/>
+                          <TextBlock Grid.Column="3" Text="{Binding DurationLabel}" FontSize="10" Opacity="0.78"
+                                     VerticalAlignment="Center"/>
+                          <Button Grid.Column="4" Content="⋮" FontSize="17" Padding="0" MinWidth="22"
+                                  Background="Transparent" BorderThickness="0" Foreground="#BDA2FF"
+                                  Click="LibriVoxChapterMoreClicked"/>
                         </Grid>
                       </Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock Text="LibriVox recordings are public domain in the United States. Check the copyright rules that apply in your country before downloading or sharing." FontSize="10" Opacity="0.6" TextWrapping="Wrap"/>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -2292,7 +2567,7 @@
 
     <Border Grid.Row="2" HorizontalAlignment="Stretch" Background="#05050A"
             BorderBrush="#262338" BorderThickness="0,1,0,0" Padding="6,5"
-            IsVisible="{Binding !IsFullPlayerVisible}">
+            IsVisible="{Binding IsMainNavigationVisible}">
       <Grid HorizontalAlignment="Stretch" ColumnDefinitions="*,*,*,*" ColumnSpacing="0">
         <Button Grid.Column="0" Classes="quiet-nav" MinWidth="0" HorizontalAlignment="Stretch"
                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Padding="0,5"

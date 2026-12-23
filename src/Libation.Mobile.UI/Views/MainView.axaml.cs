@@ -1610,6 +1610,7 @@ public partial class MainView : UserControl
             : vm.IsAudibleSearchPage ? "audible-search"
             : vm.IsAudiobookBayHomePage ? "audiobookbay-home"
             : vm.IsAudiobookBayLatestPage ? "audiobookbay-latest"
+            : vm.IsLibriVoxDetailsPage ? "librivox-details"
             : vm.IsLibriVoxPage ? "librivox"
             : vm.IsTelegramManagePage ? "tg-manage"
             : vm.IsTelegramChannelPage ? "tg-channel" : vm.IsTorrentAddPage ? "torrent-add"
@@ -1657,6 +1658,7 @@ public partial class MainView : UserControl
                     _viewModel.LoadMoreHomeLocalAudiobooks();
 
                 TryLoadMoreAudiobookBayFromScroll(scroller);
+                TryLoadMoreLibriVoxFromScroll(scroller);
             }, DispatcherPriority.Render);
         };
         _viewModel.PropertyChanged += (_, args) =>
@@ -1679,6 +1681,7 @@ public partial class MainView : UserControl
                     _currentScrollOffset = scroller.Offset.Y;
                     _scrollSettling = false;
                     TryLoadMoreAudiobookBayFromScroll(scroller);
+                    TryLoadMoreLibriVoxFromScroll(scroller);
                 }, TimeSpan.FromMilliseconds(160));
             }
 
@@ -1687,6 +1690,9 @@ public partial class MainView : UserControl
             if (args.PropertyName == nameof(MainViewModel.IsAudiobookBayBusy) && !_viewModel.IsAudiobookBayBusy)
                 Avalonia.Threading.DispatcherTimer.RunOnce(
                     () => TryLoadMoreAudiobookBayFromScroll(scroller), TimeSpan.FromMilliseconds(100));
+            if (args.PropertyName == nameof(MainViewModel.IsLibriVoxBusy) && !_viewModel.IsLibriVoxBusy)
+                Avalonia.Threading.DispatcherTimer.RunOnce(
+                    () => TryLoadMoreLibriVoxFromScroll(scroller), TimeSpan.FromMilliseconds(100));
         };
     }
 
@@ -1720,6 +1726,38 @@ public partial class MainView : UserControl
         {
             _audiobookBayAutoLoadInFlight = false;
             Avalonia.Threading.Dispatcher.UIThread.Post(() => TryLoadMoreAudiobookBayFromScroll(scroller));
+        }
+    }
+
+
+    private bool _libriVoxAutoLoadInFlight;
+
+    private void TryLoadMoreLibriVoxFromScroll(ScrollViewer scroller)
+    {
+        if (_libriVoxAutoLoadInFlight || !_viewModel.IsLibriVoxPage || !_viewModel.CanLoadMoreLibriVox)
+            return;
+
+        var remaining = scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height);
+        if (remaining > 480) return;
+
+        _libriVoxAutoLoadInFlight = true;
+        _ = LoadNextLibriVoxBatchFromScrollAsync(scroller);
+    }
+
+    private async Task LoadNextLibriVoxBatchFromScrollAsync(ScrollViewer scroller)
+    {
+        try
+        {
+            await _viewModel.LoadMoreLibriVoxAsync();
+        }
+        catch (Exception exception)
+        {
+            DiagnosticLog.Write("LibriVox automatic loading failed: " + exception.GetType().Name);
+        }
+        finally
+        {
+            _libriVoxAutoLoadInFlight = false;
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => TryLoadMoreLibriVoxFromScroll(scroller));
         }
     }
 
@@ -2401,17 +2439,114 @@ public partial class MainView : UserControl
     private void FreeLibraryAudiobookBayClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryAudiobookBay();
     private void FreeLibraryLibriVoxClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryLibriVox();
     private void FreeLibraryTorrentClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryTorrent();
-    private async void LibriVoxSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => await _viewModel.SearchLibriVoxAsync();
-
-    private async void LibriVoxLatestClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => await _viewModel.LoadLatestLibriVoxAsync();
-
-    private async void LibriVoxAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async void LibriVoxSearchBoxKeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
     {
-        if (sender is Button { DataContext: LibriVoxBook book })
+        if (e.Key != Avalonia.Input.Key.Enter) return;
+        e.Handled = true;
+        await _viewModel.SearchLibriVoxAsync();
+        ResetVisibleScrollToTop();
+    }
+
+    private async void LibriVoxSearchClearClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        await _viewModel.LoadLatestLibriVoxAsync();
+        ResetVisibleScrollToTop();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => this.FindControl<TextBox>("LibriVoxSearchBox")?.Focus());
+    }
+
+    private void LibriVoxListViewClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.SetLibriVoxGridView(false);
+
+    private void LibriVoxGridViewClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.SetLibriVoxGridView(true);
+
+    private async void LibriVoxResultOpenClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: LibriVoxBook book }) return;
+        await _viewModel.OpenLibriVoxDetailsAsync(book);
+    }
+
+    private async void LibriVoxResultAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: LibriVoxBook book }) return;
+        await _viewModel.SaveLibriVoxBookToLibraryAsync(book);
+    }
+
+    private async void LibriVoxListenClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var book = _viewModel.SelectedLibriVoxBook;
+        if (book is null) return;
+        var listenUrl = book.Sections.FirstOrDefault(section => IsSafeExternalUrl(section.ListenUrl))?.ListenUrl;
+        await OpenLibriVoxExternalUrlAsync(listenUrl ?? book.CatalogueUrl);
+    }
+
+    private async void LibriVoxDownloadClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedLibriVoxBook is { } book)
             await _viewModel.AddLibriVoxBookAsync(book);
     }
+
+    private async void LibriVoxSaveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.SelectedLibriVoxBook is { } book)
+            await _viewModel.SaveLibriVoxBookToLibraryAsync(book);
+    }
+
+    private async void LibriVoxChapterListenClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: LibriVoxSection section })
+            await OpenLibriVoxExternalUrlAsync(section.ListenUrl);
+    }
+
+    private async void LibriVoxChapterMoreClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: LibriVoxSection section })
+            await OpenLibriVoxExternalUrlAsync(section.ListenUrl);
+    }
+
+    private async void LibriVoxShareClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        var url = _viewModel.SelectedLibriVoxBook?.CatalogueUrl;
+        if (!IsSafeExternalUrl(url)) return;
+        try
+        {
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel?.Clipboard is not null)
+            {
+                await topLevel.Clipboard.SetTextAsync(url!);
+                _viewModel.ReportAudioStatus("LibriVox link copied.");
+            }
+        }
+        catch (Exception exception)
+        {
+            DiagnosticLog.Write("LibriVox share failed: " + exception.GetType().Name);
+        }
+    }
+
+    private async void LibriVoxOpenSourceClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        await OpenLibriVoxExternalUrlAsync(_viewModel.SelectedLibriVoxBook?.CatalogueUrl);
+    }
+
+    private static bool IsSafeExternalUrl(string? value)
+        => Uri.TryCreate(value, UriKind.Absolute, out var uri)
+           && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
+
+    private async Task OpenLibriVoxExternalUrlAsync(string? value)
+    {
+        if (!IsSafeExternalUrl(value)) return;
+        try
+        {
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel is not null && Uri.TryCreate(value, UriKind.Absolute, out var uri))
+                await topLevel.Launcher.LaunchUriAsync(uri);
+        }
+        catch (Exception exception)
+        {
+            _viewModel.ReportAudioStatus("Could not open the LibriVox chapter link: " + exception.Message);
+        }
+    }
+
 
     private void PodcastEpisodesClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
