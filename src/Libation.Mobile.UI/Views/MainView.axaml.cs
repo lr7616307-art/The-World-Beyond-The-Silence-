@@ -2523,6 +2523,15 @@ public partial class MainView : UserControl
         }
     }
 
+    private async void LibriVoxOpenArchiveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await OpenLibriVoxExternalUrlAsync(_viewModel.SelectedLibriVoxBook?.ArchiveUrl);
+
+    private async void LibriVoxOpenTextClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await OpenLibriVoxExternalUrlAsync(_viewModel.SelectedLibriVoxBook?.TextSourceUrl);
+
+    private async void LibriVoxOpenWikipediaClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await OpenLibriVoxExternalUrlAsync(_viewModel.SelectedLibriVoxBook?.WikipediaUrl);
+
     private async void LibriVoxOpenSourceClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         await OpenLibriVoxExternalUrlAsync(_viewModel.SelectedLibriVoxBook?.CatalogueUrl);

@@ -10,24 +10,48 @@ public sealed class LibriVoxCatalogueServiceTests
     [Fact]
     public async Task GetBookAsync_LoadsCoverGenresAndRealChapterReaders()
     {
-        var handler = new StubHandler(_ => Json(HttpStatusCode.OK, """
-            {"books":[{
-              "id":"42","title":"Gods of the Jungle","description":"A public-domain science fiction story.",
-              "language":"English","copyright_year":"1940","num_sections":"2",
-              "totaltime":"00:40:00","totaltimesecs":"2400",
-              "url_zip_file":"https://archive.org/download/gods/gods_64kb_mp3.zip",
-              "url_librivox":"https://librivox.org/gods-of-the-jungle/",
-              "url_iarchive":"https://archive.org/details/gods",
-              "url_text_source":"https://example.org/source",
-              "coverart_jpg":"https://librivox.org/covers/gods.jpg",
-              "authors":[{"first_name":"Nelson S.","last_name":"Bond"}],
-              "genres":[{"id":"3","name":"Science Fiction"}],
-              "sections":[
-                {"id":"101","section_number":"1","title":"Chapter I","listen_url":"https://archive.org/download/gods/01.mp3","language":"English","playtime":"1200","file_name":"01.mp3","readers":[{"display_name":"cyndajm"}]},
-                {"id":"102","section_number":"2","title":"Chapter II","listen_url":"https://archive.org/download/gods/02.mp3","language":"English","playtime":"1200","file_name":"02.mp3","readers":[{"display_name":"cyndajm"}]}
-              ]
-            }]}
-            """));
+        var handler = new StubHandler(request =>
+        {
+            if (request.RequestUri?.AbsolutePath.Contains("/api/feed/audiobooks", StringComparison.OrdinalIgnoreCase) == true)
+                return Json(HttpStatusCode.OK, """
+                    {"books":[{
+                      "id":"42","title":"Gods of the Jungle","description":"A public-domain science fiction story.",
+                      "language":"English","copyright_year":"1940","num_sections":"2",
+                      "totaltime":"00:40:00","totaltimesecs":"2400",
+                      "url_zip_file":"https://archive.org/download/gods/gods_64kb_mp3.zip",
+                      "url_librivox":"https://librivox.org/gods-of-the-jungle-by-nelson-s-bond/",
+                      "url_iarchive":"https://archive.org/details/gods",
+                      "url_text_source":"https://example.org/source",
+                      "coverart_jpg":"https://librivox.org/covers/gods.jpg",
+                      "authors":[{"first_name":"Nelson S.","last_name":"Bond"}],
+                      "genres":[{"id":"3","name":"Science Fiction"}],
+                      "sections":[
+                        {"id":"101","section_number":"1","title":"Chapter I","listen_url":"https://archive.org/download/gods/01.mp3","language":"English","playtime":"1200","file_name":"01.mp3","readers":[{"display_name":"cyndajm"}]},
+                        {"id":"102","section_number":"2","title":"Chapter II","listen_url":"https://archive.org/download/gods/02.mp3","language":"English","playtime":"1200","file_name":"02.mp3","readers":[{"display_name":"cyndajm"}]}
+                      ]
+                    }]}
+                    """);
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    <html><body>
+                    <h3>Production details</h3>
+                    <table>
+                      <tr><th>Running Time:</th><td>06:22:39</td></tr>
+                      <tr><th>Zip file size:</th><td>180MB</td></tr>
+                      <tr><th>Catalog date:</th><td>2026-04-19</td></tr>
+                      <tr><th>Read by:</th><td><a href="/reader/cyndajm/">cyndajm</a></td></tr>
+                      <tr><th>Book Coordinator:</th><td>cyndajm</td></tr>
+                      <tr><th>Meta Coordinator:</th><td>Christine Rottger</td></tr>
+                      <tr><th>Proof Listener:</th><td>Christine Rottger</td></tr>
+                    </table>
+                    <p>Keyword(s): <a>adventure</a> (1109), <a>time travel</a> (51), <a>classic science fiction</a> (40)</p>
+                    <p><a href="https://en.wikipedia.org/wiki/Nelson_S._Bond">Wikipedia - Nelson S. Bond</a></p>
+                    </body></html>
+                    """, Encoding.UTF8, "text/html")
+            };
+        });
         var book = await new LibriVoxCatalogueService(new HttpClient(handler)).GetBookAsync("42");
 
         Assert.Equal("Gods of the Jungle", book.Title);
@@ -40,8 +64,16 @@ public sealed class LibriVoxCatalogueServiceTests
         Assert.Equal("Chapter II", book.Sections[1].Title);
         Assert.Equal("cyndajm", book.Sections[0].ReaderLabel);
         Assert.Equal("00:20:00", book.Sections[0].DurationLabel);
-        Assert.Contains("extended=1", handler.LastUri!.Query);
-        Assert.Contains("coverart=1", handler.LastUri.Query);
+        Assert.Contains("extended=1", handler.RequestUris[0].Query);
+        Assert.Contains("coverart=1", handler.RequestUris[0].Query);
+        Assert.Equal("2026-04-19", book.CatalogDate);
+        Assert.Equal("180MB", book.ZipFileSize);
+        Assert.Equal("cyndajm", book.ReadBy);
+        Assert.Equal("cyndajm", book.BookCoordinator);
+        Assert.Equal("Christine Rottger", book.MetaCoordinator);
+        Assert.Equal("Christine Rottger", book.ProofListener);
+        Assert.Equal(["adventure", "time travel", "classic science fiction"], book.Keywords);
+        Assert.Equal("https://en.wikipedia.org/wiki/Nelson_S._Bond", book.WikipediaUrl);
     }
 
     [Fact]

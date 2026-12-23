@@ -1135,8 +1135,19 @@
                         </StackPanel>
                       </Border>
                     </Grid>
-                    <TextBlock Text="{Binding SelectedLibriVoxBook.CopyrightYear, StringFormat='Copyright {0}'}"
-                               FontSize="10" Opacity="0.68" IsVisible="{Binding SelectedLibriVoxBook.HasCopyrightYear}"/>
+                    <ItemsControl ItemsSource="{Binding SelectedLibriVoxBook.Keywords}" IsVisible="{Binding SelectedLibriVoxBook.HasKeywords}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Border CornerRadius="12" Padding="7,4" Margin="0,0,6,5"
+                                  Background="#171323" BorderBrush="#A68CFF" BorderThickness="1">
+                            <TextBlock Text="{Binding}" FontSize="10" Foreground="#D6BFFF"/>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                   </StackPanel>
                 </Grid>
 
@@ -1187,36 +1198,53 @@
             </Border>
 
             <Border CornerRadius="16" Padding="12" Background="#0F0E18" BorderBrush="#3A2D56" BorderThickness="1">
-              <StackPanel Spacing="8">
+              <StackPanel Spacing="9">
                 <TextBlock Text="Publication Details" FontSize="17" FontWeight="Bold"/>
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto,Auto">
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12" RowDefinitions="Auto,Auto,Auto,Auto">
                   <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2">
                     <TextBlock Text="Running Time" FontSize="10" Opacity="0.65"/>
                     <TextBlock Text="{Binding SelectedLibriVoxBook.RuntimeLabel}" FontSize="12" FontWeight="SemiBold"/>
                   </StackPanel>
                   <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2">
-                    <TextBlock Text="Chapters" FontSize="10" Opacity="0.65"/>
-                    <TextBlock Text="{Binding SelectedLibriVoxBook.ChapterCountLabel}" FontSize="12" FontWeight="SemiBold"/>
+                    <TextBlock Text="ZIP file size" FontSize="10" Opacity="0.65"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.ZipFileSizeLabel}" FontSize="12" FontWeight="SemiBold"/>
                   </StackPanel>
                   <StackPanel Grid.Row="1" Grid.Column="0" Spacing="2">
-                    <TextBlock Text="Copyright year" FontSize="10" Opacity="0.65"/>
-                    <TextBlock Text="{Binding SelectedLibriVoxBook.PublicationYearLabel}" FontSize="12" FontWeight="SemiBold"/>
+                    <TextBlock Text="Catalog date" FontSize="10" Opacity="0.65"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.CatalogDateLabel}" FontSize="12" FontWeight="SemiBold"/>
                   </StackPanel>
                   <StackPanel Grid.Row="1" Grid.Column="1" Spacing="2">
-                    <TextBlock Text="Language" FontSize="10" Opacity="0.65"/>
-                    <TextBlock Text="{Binding SelectedLibriVoxBook.Language}" FontSize="12" FontWeight="SemiBold"/>
+                    <TextBlock Text="Read by" FontSize="10" Opacity="0.65"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.ReadByLabel}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
                   </StackPanel>
                   <StackPanel Grid.Row="2" Grid.Column="0" Spacing="2">
-                    <TextBlock Text="Read by" FontSize="10" Opacity="0.65"/>
-                    <TextBlock Text="{Binding SelectedLibriVoxBook.ReadersLabel}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock Text="Book Coordinator" FontSize="10" Opacity="0.65"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.BookCoordinatorLabel}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
                   </StackPanel>
                   <StackPanel Grid.Row="2" Grid.Column="1" Spacing="2">
-                    <TextBlock Text="Genre" FontSize="10" Opacity="0.65"/>
-                    <TextBlock Text="{Binding SelectedLibriVoxBook.GenreLabel}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock Text="Meta Coordinator" FontSize="10" Opacity="0.65"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.MetaCoordinatorLabel}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  </StackPanel>
+                  <StackPanel Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2" Spacing="2">
+                    <TextBlock Text="Proof Listener" FontSize="10" Opacity="0.65"/>
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.ProofListenerLabel}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Grid>
-                <TextBlock Text="{Binding SelectedLibriVoxBook.ArchiveUrl}" FontSize="10" Opacity="0.6" TextWrapping="Wrap"
-                           IsVisible="{Binding SelectedLibriVoxBook.HasArchiveUrl}"/>
+              </StackPanel>
+            </Border>
+
+            <Border CornerRadius="16" Padding="12" Background="#0F0E18" BorderBrush="#3A2D56" BorderThickness="1"
+                    IsVisible="{Binding SelectedLibriVoxBook.HasExternalLinks}">
+              <StackPanel Spacing="8">
+                <TextBlock Text="Links" FontSize="17" FontWeight="Bold"/>
+                <WrapPanel>
+                  <Button Content="Internet Archive" Margin="0,0,6,6" Padding="10,7"
+                          IsVisible="{Binding SelectedLibriVoxBook.HasArchiveUrl}" Click="LibriVoxOpenArchiveClicked"/>
+                  <Button Content="Online text" Margin="0,0,6,6" Padding="10,7"
+                          IsVisible="{Binding SelectedLibriVoxBook.HasTextSourceUrl}" Click="LibriVoxOpenTextClicked"/>
+                  <Button Content="Wikipedia" Margin="0,0,6,6" Padding="10,7"
+                          IsVisible="{Binding SelectedLibriVoxBook.HasWikipediaUrl}" Click="LibriVoxOpenWikipediaClicked"/>
+                </WrapPanel>
               </StackPanel>
             </Border>
 

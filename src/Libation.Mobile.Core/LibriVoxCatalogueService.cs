@@ -1,7 +1,10 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Libation.Mobile.Core;
 
@@ -47,6 +50,14 @@ public sealed record LibriVoxBook(
     public string ArchiveUrl { get; init; } = string.Empty;
     public string TextSourceUrl { get; init; } = string.Empty;
     public string ArchiveIdentifier { get; init; } = string.Empty;
+    public string CatalogDate { get; init; } = string.Empty;
+    public string ZipFileSize { get; init; } = string.Empty;
+    public string ReadBy { get; init; } = string.Empty;
+    public string BookCoordinator { get; init; } = string.Empty;
+    public string MetaCoordinator { get; init; } = string.Empty;
+    public string ProofListener { get; init; } = string.Empty;
+    public string WikipediaUrl { get; init; } = string.Empty;
+    public IReadOnlyList<string> Keywords { get; init; } = [];
     public IReadOnlyList<string> Genres { get; init; } = [];
     public IReadOnlyList<string> Translators { get; init; } = [];
     public IReadOnlyList<LibriVoxSection> Sections { get; init; } = [];
@@ -60,9 +71,19 @@ public sealed record LibriVoxBook(
     public bool HasNoDescription => !HasDescription;
     public bool HasGenres => Genres.Count > 0;
     public bool HasArchiveUrl => !string.IsNullOrWhiteSpace(ArchiveUrl);
+    public bool HasTextSourceUrl => !string.IsNullOrWhiteSpace(TextSourceUrl);
+    public bool HasWikipediaUrl => !string.IsNullOrWhiteSpace(WikipediaUrl);
+    public bool HasExternalLinks => HasArchiveUrl || HasTextSourceUrl || HasWikipediaUrl;
     public bool HasCopyrightYear => !string.IsNullOrWhiteSpace(CopyrightYear);
+    public bool HasKeywords => Keywords.Count > 0;
     public bool HasSections => Sections.Count > 0;
     public bool HasReaders => Sections.Any(section => section.Readers.Count > 0);
+    public string CatalogDateLabel => string.IsNullOrWhiteSpace(CatalogDate) ? "Not listed" : CatalogDate;
+    public string ZipFileSizeLabel => string.IsNullOrWhiteSpace(ZipFileSize) ? "Not listed" : ZipFileSize;
+    public string ReadByLabel => string.IsNullOrWhiteSpace(ReadBy) ? ReadersLabel : ReadBy;
+    public string BookCoordinatorLabel => string.IsNullOrWhiteSpace(BookCoordinator) ? "Not listed" : BookCoordinator;
+    public string MetaCoordinatorLabel => string.IsNullOrWhiteSpace(MetaCoordinator) ? "Not listed" : MetaCoordinator;
+    public string ProofListenerLabel => string.IsNullOrWhiteSpace(ProofListener) ? "Not listed" : ProofListener;
     public string ReadersLabel => string.Join(", ", Sections.SelectMany(section => section.Readers)
         .Where(reader => !string.IsNullOrWhiteSpace(reader))
         .Distinct(StringComparer.OrdinalIgnoreCase));
@@ -142,8 +163,23 @@ public sealed class LibriVoxCatalogueService
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-        return ReadBooks(document.RootElement).FirstOrDefault()
+        var book = ReadBooks(document.RootElement).FirstOrDefault()
             ?? throw new InvalidDataException("LibriVox did not return that audiobook.");
+
+        // Production metadata is displayed on the official catalogue page rather than
+        // in the public JSON API. Fetch it only on the detail screen and keep it optional.
+        var page = await GetCatalogPageMetadataAsync(book.CatalogueUrl, cancellationToken).ConfigureAwait(false);
+        return book with
+        {
+            CatalogDate = FirstNonEmpty(book.CatalogDate, page.CatalogDate),
+            ZipFileSize = FirstNonEmpty(book.ZipFileSize, page.ZipFileSize),
+            ReadBy = FirstNonEmpty(book.ReadBy, page.ReadBy),
+            BookCoordinator = FirstNonEmpty(book.BookCoordinator, page.BookCoordinator),
+            MetaCoordinator = FirstNonEmpty(book.MetaCoordinator, page.MetaCoordinator),
+            ProofListener = FirstNonEmpty(book.ProofListener, page.ProofListener),
+            Keywords = book.Keywords.Count > 0 ? book.Keywords : page.Keywords,
+            WikipediaUrl = FirstNonEmpty(book.WikipediaUrl, page.WikipediaUrl)
+        };
     }
 
     private async Task<IReadOnlyList<LibriVoxBook>> GetBooksAsync(
@@ -241,6 +277,14 @@ public sealed class LibriVoxCatalogueService
                 ArchiveUrl = archiveUrl,
                 TextSourceUrl = ReadString(item, "url_text_source"),
                 ArchiveIdentifier = ExtractArchiveIdentifier(archiveUrl),
+                CatalogDate = ReadFirstString(item, "catalog_date", "date_cataloged", "cataloguedate"),
+                ZipFileSize = ReadFirstString(item, "zip_file_size", "zipfilesize"),
+                ReadBy = ReadFirstString(item, "read_by", "readby"),
+                BookCoordinator = ReadFirstString(item, "book_coordinator", "bookcoordinator"),
+                MetaCoordinator = ReadFirstString(item, "meta_coordinator", "metacoordinator"),
+                ProofListener = ReadFirstString(item, "proof_listener", "prooflistener"),
+                WikipediaUrl = ReadString(item, "wikipedia_url"),
+                Keywords = ReadNames(item, "keywords", null, "name"),
                 Genres = genres,
                 Translators = translators,
                 Sections = sections
@@ -303,6 +347,166 @@ public sealed class LibriVoxCatalogueService
             _ => []
         };
     }
+
+    private sealed record CatalogPageMetadata(
+        string CatalogDate,
+        string ZipFileSize,
+        string ReadBy,
+        string BookCoordinator,
+        string MetaCoordinator,
+        string ProofListener,
+        IReadOnlyList<string> Keywords,
+        string WikipediaUrl)
+    {
+        public static CatalogPageMetadata Empty { get; } = new(
+            string.Empty, string.Empty, string.Empty, string.Empty, string.Empty,
+            string.Empty, [], string.Empty);
+    }
+
+    private async Task<CatalogPageMetadata> GetCatalogPageMetadataAsync(string pageUrl, CancellationToken cancellationToken)
+    {
+        if (!Uri.TryCreate(pageUrl, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || !(uri.Host.Equals("librivox.org", StringComparison.OrdinalIgnoreCase)
+                 || uri.Host.EndsWith(".librivox.org", StringComparison.OrdinalIgnoreCase)))
+            return CatalogPageMetadata.Empty;
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(7));
+        try
+        {
+            using var response = await _http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                .ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode
+                || response.Content.Headers.ContentLength is > 1_500_000)
+                return CatalogPageMetadata.Empty;
+
+            await using var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            using var memory = new MemoryStream();
+            var buffer = new byte[8192];
+            while (true)
+            {
+                var read = await input.ReadAsync(buffer.AsMemory(0, buffer.Length), timeout.Token).ConfigureAwait(false);
+                if (read == 0) break;
+                if (memory.Length + read > 1_500_000) return CatalogPageMetadata.Empty;
+                await memory.WriteAsync(buffer.AsMemory(0, read), timeout.Token).ConfigureAwait(false);
+            }
+
+            var html = Encoding.UTF8.GetString(memory.ToArray());
+            return ParseCatalogPageMetadata(html);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return CatalogPageMetadata.Empty;
+        }
+        catch (HttpRequestException)
+        {
+            return CatalogPageMetadata.Empty;
+        }
+        catch (IOException)
+        {
+            return CatalogPageMetadata.Empty;
+        }
+    }
+
+    private static CatalogPageMetadata ParseCatalogPageMetadata(string html)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return CatalogPageMetadata.Empty;
+
+        var withoutScripts = Regex.Replace(html,
+            @"<\s*(script|style|noscript)\b[^>]*>.*?<\s*/\s*\1\s*>",
+            " ", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        var withLineBreaks = Regex.Replace(withoutScripts,
+            @"<\s*(br|/p|/div|/li|/tr|/td|/th|/dd|/dt|/h[1-6]|/section|/article)\b[^>]*>",
+            "\n", RegexOptions.IgnoreCase);
+        var text = Regex.Replace(withLineBreaks, @"<[^>]+>", " ");
+        text = WebUtility.HtmlDecode(text).Replace('\u00A0', ' ');
+        text = Regex.Replace(text, @"[ \t\f\v]+", " ");
+        text = Regex.Replace(text, @"[ ]*\r?\n[ ]*", "\n").Trim();
+
+        var labels = new[]
+        {
+            "Running Time", "Zip file size", "Catalog date", "Read by",
+            "Book Coordinator", "Meta Coordinator", "Proof Listener",
+            "Genre(s)", "Language", "Keyword(s)", "Section"
+        };
+        var catalogDate = ExtractLabeledValue(text, "Catalog date", labels);
+        var zipFileSize = ExtractLabeledValue(text, "Zip file size", labels);
+        var readBy = ExtractLabeledValue(text, "Read by", labels);
+        var bookCoordinator = ExtractLabeledValue(text, "Book Coordinator", labels);
+        var metaCoordinator = ExtractLabeledValue(text, "Meta Coordinator", labels);
+        var proofListener = ExtractLabeledValue(text, "Proof Listener", labels);
+        var keywordText = ExtractLabeledValue(text, "Keyword(s)", labels);
+        var keywords = keywordText
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(value => Regex.Replace(value, @"\s*\(\d+\)\s*$", string.Empty).Trim())
+            .Where(value => value.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        return new CatalogPageMetadata(
+            catalogDate, zipFileSize, readBy, bookCoordinator, metaCoordinator,
+            proofListener, keywords, ExtractAnchorUrl(html, "Wikipedia"));
+    }
+
+    private static string ExtractLabeledValue(string text, string label, IReadOnlyList<string> allLabels)
+    {
+        var nextLabels = string.Join("|", allLabels
+            .Where(candidate => !candidate.Equals(label, StringComparison.OrdinalIgnoreCase))
+            .Select(Regex.Escape));
+        var pattern = Regex.Escape(label)
+            + @"\s*:?\s*(?<value>.*?)(?=\s*(?:" + nextLabels + @")\s*:|\s*Section\s*\|\s*Chapter|$)";
+        var match = Regex.Match(text, pattern, RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (!match.Success) return string.Empty;
+
+        var value = Regex.Replace(match.Groups["value"].Value, @"\s+", " ").Trim(' ', '|', ':', ';');
+        // A line-based fallback handles definitions whose label and value are separated by tags.
+        if (value.Length == 0)
+        {
+            var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                if (!lines[i].StartsWith(label, StringComparison.OrdinalIgnoreCase)) continue;
+                var sameLine = lines[i][label.Length..].Trim(' ', ':', '|');
+                if (sameLine.Length > 0) return sameLine;
+                if (i + 1 < lines.Length
+                    && !allLabels.Any(next => lines[i + 1].StartsWith(next, StringComparison.OrdinalIgnoreCase)))
+                    return lines[i + 1].Trim();
+            }
+        }
+        return value;
+    }
+
+    private static string ExtractAnchorUrl(string html, string visibleText)
+    {
+        foreach (Match match in Regex.Matches(html, @"<a\b(?<attributes>[^>]*)>(?<body>.*?)</a>",
+                     RegexOptions.IgnoreCase | RegexOptions.Singleline))
+        {
+            var linkText = WebUtility.HtmlDecode(Regex.Replace(match.Groups["body"].Value, @"<[^>]+>", " "));
+            if (!linkText.Contains(visibleText, StringComparison.OrdinalIgnoreCase)) continue;
+            var href = Regex.Match(match.Groups["attributes"].Value,
+                @"\bhref\s*=\s*(['""])(?<url>.*?)\1", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            if (!href.Success) continue;
+            var candidate = WebUtility.HtmlDecode(href.Groups["url"].Value.Trim());
+            if (Uri.TryCreate(candidate, UriKind.Absolute, out var uri)
+                && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+                return uri.AbsoluteUri;
+        }
+        return string.Empty;
+    }
+
+    private static string ReadFirstString(JsonElement element, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            var value = ReadString(element, name);
+            if (!string.IsNullOrWhiteSpace(value)) return value;
+        }
+        return string.Empty;
+    }
+
+    private static string FirstNonEmpty(string first, string second)
+        => !string.IsNullOrWhiteSpace(first) ? first : second;
 
     private static string ExtractArchiveIdentifier(string archiveUrl)
     {
