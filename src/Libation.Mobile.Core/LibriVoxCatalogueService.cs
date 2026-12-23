@@ -78,6 +78,7 @@ public sealed record LibriVoxBook(
     public bool HasKeywords => Keywords.Count > 0;
     public bool HasSections => Sections.Count > 0;
     public bool HasReaders => Sections.Any(section => section.Readers.Count > 0);
+    public bool HasReadBy => !string.IsNullOrWhiteSpace(ReadByLabel);
     public string CatalogDateLabel => string.IsNullOrWhiteSpace(CatalogDate) ? "Not listed" : CatalogDate;
     public string ZipFileSizeLabel => string.IsNullOrWhiteSpace(ZipFileSize) ? "Not listed" : ZipFileSize;
     public string ReadByLabel => string.IsNullOrWhiteSpace(ReadBy) ? ReadersLabel : ReadBy;
@@ -455,8 +456,9 @@ public sealed class LibriVoxCatalogueService
         var nextLabels = string.Join("|", allLabels
             .Where(candidate => !candidate.Equals(label, StringComparison.OrdinalIgnoreCase))
             .Select(Regex.Escape));
+        const string headingBoundaries = @"Links|Internet Archive Page|Online text|Wikipedia|M4B Audiobook";
         var pattern = Regex.Escape(label)
-            + @"\s*:?\s*(?<value>.*?)(?=\s*(?:" + nextLabels + @")\s*:|\s*Section\s*\|\s*Chapter|$)";
+            + @"\s*:?\s*(?<value>.*?)(?=\s*(?:" + nextLabels + @")\s*:|\s*(?:" + headingBoundaries + @")\b|\s*Section\s*\|\s*Chapter|$)";
         var match = Regex.Match(text, pattern, RegexOptions.IgnoreCase | RegexOptions.Singleline);
         if (!match.Success) return string.Empty;
 

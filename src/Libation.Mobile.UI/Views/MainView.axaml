@@ -1120,7 +1120,7 @@
                     <TextBlock Text="{Binding SelectedLibriVoxBook.Title}" FontSize="19" FontWeight="Bold" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding SelectedLibriVoxBook.AuthorsLabel}" FontSize="15" Foreground="#B38BFF" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding SelectedLibriVoxBook.ReadByLabel}" FontSize="12" Opacity="0.84"
-                               IsVisible="{Binding SelectedLibriVoxBook.HasReaders}"/>
+                               IsVisible="{Binding SelectedLibriVoxBook.HasReadBy}"/>
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                       <Border Grid.Column="0" CornerRadius="10" Padding="7" Background="#171323" BorderBrush="#262338" BorderThickness="1">
                         <StackPanel Spacing="2">
