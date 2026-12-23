@@ -45,6 +45,13 @@ public sealed record TelegramHistoryPage(IReadOnlyList<TelegramMediaItem> Items,
 /// <summary>Reads chats and history from Telegram. The real one lives in Libation.Mobile.Telegram.</summary>
 public interface ITelegramMessageSource
 {
+    /// <summary>Fires for a new incoming message while a consumer is listening. Chat ids use catalogue ids.</summary>
+    event Action<long, TelegramChatMessage>? NewMessageReceived
+    {
+        add { }
+        remove { }
+    }
+
     Task<IReadOnlyList<TelegramChatInfo>> ListChatsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -191,6 +198,12 @@ public sealed class TelegramCatalogueService(
     public static TimeSpan MaxInlineFloodWait { get; set; } = TimeSpan.FromMinutes(2);
     /// <summary>Test hook; production waits for real.</summary>
     public Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = (t, c) => Task.Delay(t, c);
+
+    public event Action<long, TelegramChatMessage>? NewMessageReceived
+    {
+        add => source.NewMessageReceived += value;
+        remove => source.NewMessageReceived -= value;
+    }
 
     public async Task<IReadOnlyList<TelegramChatState>> GetChatsAsync(CancellationToken cancellationToken = default)
     {

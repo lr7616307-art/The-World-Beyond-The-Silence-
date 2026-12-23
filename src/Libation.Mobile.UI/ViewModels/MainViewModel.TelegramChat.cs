@@ -21,6 +21,54 @@ public sealed partial class MainViewModel
     private int _tgSelectionCounter;
 
     public event Action? TgScrollToBottomRequested;
+    public event Action? TgIncomingMessageAppended;
+    private bool _telegramLiveUpdatesAttached;
+
+    private void AttachTelegramLiveUpdates()
+    {
+        if (_telegramCatalogue is null || _telegramLiveUpdatesAttached) return;
+        _telegramCatalogue.NewMessageReceived += OnTelegramNewMessageReceived;
+        _telegramLiveUpdatesAttached = true;
+    }
+
+    private void DetachTelegramLiveUpdates()
+    {
+        if (_telegramCatalogue is null || !_telegramLiveUpdatesAttached) return;
+        _telegramCatalogue.NewMessageReceived -= OnTelegramNewMessageReceived;
+        _telegramLiveUpdatesAttached = false;
+    }
+
+    private void OnTelegramNewMessageReceived(long chatId, TelegramChatMessage message)
+    {
+        var generation = Volatile.Read(ref _channelGeneration);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => AppendIncomingTelegramMessage(chatId, message, generation));
+    }
+
+    private void AppendIncomingTelegramMessage(long chatId, TelegramChatMessage message, int generation)
+    {
+        if (generation != _channelGeneration || _channelChat?.Id != chatId
+            || _tgScreen is not (TgScreen.Chat or TgScreen.Forward)
+            || message.Outgoing || message.Id <= 0
+            || TelegramChannelFiles.Any(row => row.MessageId == message.Id))
+            return;
+
+        var group = _channelChat.Kind is not ("Chat" or "Saved Messages" or "Bot");
+        var rows = TelegramChannelFiles.Select(row => row.Message).Append(message).ToArray();
+        var row = new TelegramMessageRow(message, group, ReplyTextFor(message, rows), ReplyTitleFor(message, rows))
+        {
+            SelectMode = IsTgSelecting
+        };
+
+        TelegramChannelFiles.Add(row);
+        RecomputeDateHeaders();
+        TelegramChannelStatus = string.Empty;
+        _ = LoadTgPreviewsAsync([row], generation);
+        OnPropertyChanged(nameof(CanAddTelegramFiles));
+
+        // Keep the reader's scroll position: the view auto-scrolls only when it was already
+        // close to the bottom when this new message arrived.
+        if (_tgScreen == TgScreen.Chat) TgIncomingMessageAppended?.Invoke();
+    }
 
     public string TelegramChannelTitle => _channelChat?.Title ?? string.Empty;
     public string? TgChatAvatarPath => _channelChat?.AvatarPath;
@@ -138,6 +186,7 @@ public sealed partial class MainViewModel
         _tgChatReturn = _tgScreen is TgScreen.Archive ? TgScreen.Archive : TgScreen.Chats;
         _tgScreen = TgScreen.Chat;
         _channelGeneration++;
+        AttachTelegramLiveUpdates();
         _replyTo = null;
         FocusedTelegramSearchHit = focusedHit;
         TelegramChannelFiles.Clear();

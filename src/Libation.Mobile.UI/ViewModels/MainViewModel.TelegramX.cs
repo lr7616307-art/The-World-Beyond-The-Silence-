@@ -194,6 +194,7 @@ public sealed partial class MainViewModel
                 ClearTgSelection();
                 break;
             case TgScreen.Chat:
+                DetachTelegramLiveUpdates();
                 ClearTgReply();
                 FocusedTelegramSearchHit = null;
                 _channelGeneration++;

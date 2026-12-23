@@ -2418,6 +2418,7 @@ public partial class MainView : UserControl
 
             var toBottom = this.FindControl<Button>("TgToBottomButton");
             var lastChatOffset = 0d;
+            var wasNearBottom = true;
             chatScroll.ScrollChanged += async (_, _) =>
             {
                 // Scrolling is never a tap or a long press: drop the pending press so a swipe cannot select or toggle messages.
@@ -2428,6 +2429,7 @@ public partial class MainView : UserControl
                 }
                 lastChatOffset = chatScroll.Offset.Y;
                 var fromBottom = chatScroll.Extent.Height - (chatScroll.Offset.Y + chatScroll.Viewport.Height);
+                wasNearBottom = fromBottom <= 140;
                 if (toBottom is not null) toBottom.IsVisible = fromBottom > 500;
                 if (chatScroll.Offset.Y < 500 && DateTime.UtcNow > _tgIgnoreOlderUntil && _viewModel.HasMoreOlderMessages)
                 {
@@ -2446,6 +2448,13 @@ public partial class MainView : UserControl
                 Dispatcher.UIThread.Post(() => chatScroll.ScrollToEnd(), DispatcherPriority.Background);
                 DispatcherTimer.RunOnce(() => chatScroll.ScrollToEnd(), TimeSpan.FromMilliseconds(150));
                 DispatcherTimer.RunOnce(() => chatScroll.ScrollToEnd(), TimeSpan.FromMilliseconds(500));
+            };
+            _viewModel.TgIncomingMessageAppended += () =>
+            {
+                if (!wasNearBottom) return;
+                _tgIgnoreOlderUntil = DateTime.UtcNow.AddMilliseconds(500);
+                Dispatcher.UIThread.Post(() => chatScroll.ScrollToEnd(), DispatcherPriority.Background);
+                DispatcherTimer.RunOnce(() => chatScroll.ScrollToEnd(), TimeSpan.FromMilliseconds(150));
             };
         }
     }

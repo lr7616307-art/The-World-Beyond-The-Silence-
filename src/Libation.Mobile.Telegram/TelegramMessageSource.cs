@@ -20,6 +20,72 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
     private readonly Dictionary<long, string> _userNames = [];
     private readonly Dictionary<long, string> _chatTitles = [];
     private int _generation = -1;
+    private readonly object _incomingMessageGate = new();
+    private Action<long, TelegramChatMessage>? _newMessageReceived;
+
+    public event Action<long, TelegramChatMessage>? NewMessageReceived
+    {
+        add
+        {
+            if (value is null) return;
+            lock (_incomingMessageGate)
+            {
+                var wasEmpty = _newMessageReceived is null;
+                _newMessageReceived += value;
+                if (wasEmpty) account.RawUpdate += OnAccountUpdate;
+            }
+        }
+        remove
+        {
+            if (value is null) return;
+            lock (_incomingMessageGate)
+            {
+                _newMessageReceived -= value;
+                if (_newMessageReceived is null) account.RawUpdate -= OnAccountUpdate;
+            }
+        }
+    }
+
+    private void OnAccountUpdate(JsonElement update)
+    {
+        if (Td.Type(update) != "updateNewMessage") return;
+        var message = Td.Get(update, "message");
+        if (message.ValueKind != JsonValueKind.Object || Td.Bool(message, "is_outgoing")) return;
+
+        var tdChatId = Td.Long(message, "chat_id");
+        if (tdChatId == 0) return;
+        var chatId = Td.ToCatalogueChatId(tdChatId);
+
+        // The active chat is already in this cache. Ignore unrelated chats so the receive
+        // thread never performs extra TDLib lookups or starts unnecessary work.
+        lock (_chats)
+            if (!_chats.ContainsKey(chatId)) return;
+
+        _ = PublishIncomingMessageAsync(chatId, message);
+    }
+
+    private async Task PublishIncomingMessageAsync(long chatId, JsonElement rawMessage)
+    {
+        try
+        {
+            var client = await ClientAsync(CancellationToken.None);
+            ChatEntry? chat;
+            lock (_chats) _chats.TryGetValue(chatId, out chat);
+            if (chat is null) return;
+
+            var page = await ToMessagePageAsync(client, chatId, chat, [rawMessage], CancellationToken.None);
+            if (page.Messages.Count == 0) return;
+
+            Action<long, TelegramChatMessage>? handlers;
+            lock (_incomingMessageGate) handlers = _newMessageReceived;
+            try { handlers?.Invoke(chatId, page.Messages[0]); }
+            catch (Exception ex) { DiagnosticLog.Write("Telegram live message handler: " + ex.GetType().Name + ": " + ex.Message); }
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("Telegram live message parse failed: " + ex.GetType().Name + ": " + ex.Message);
+        }
+    }
 
     private void SyncGeneration()
     {

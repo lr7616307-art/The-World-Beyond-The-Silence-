@@ -116,6 +116,9 @@ public sealed class TelegramCatalogueTests
         public int Reads;
         public Queue<int> FloodWaits = new();
         public int FailAfterPages = int.MaxValue;
+        public event Action<long, TelegramChatMessage>? NewMessageReceived;
+        public void PublishNewMessage(long chatId, TelegramChatMessage message) => NewMessageReceived?.Invoke(chatId, message);
+
         public Task<IReadOnlyList<TelegramChatInfo>> ListChatsAsync(CancellationToken c = default)
             => Task.FromResult<IReadOnlyList<TelegramChatInfo>>(Chats);
 
@@ -162,6 +165,26 @@ public sealed class TelegramCatalogueTests
 
     private static TelegramMediaItem[] Many(int count) => Enumerable.Range(1, count)
         .Select(i => Audio(i, $"Book {i} title.mp3")).ToArray();
+
+    [Fact]
+    public void NewMessages_AreForwardedThroughTheCatalogueService()
+    {
+        var source = new FakeSource(Many(1));
+        var service = new TelegramCatalogueService(source, new MemoryStore(), new MemoryLibrary());
+        long receivedChatId = 0;
+        TelegramChatMessage? receivedMessage = null;
+        service.NewMessageReceived += (chatId, message) =>
+        {
+            receivedChatId = chatId;
+            receivedMessage = message;
+        };
+
+        var incoming = new TelegramChatMessage(42, T0, false, "Reader", "New message", null);
+        source.PublishNewMessage(7, incoming);
+
+        Assert.Equal(7, receivedChatId);
+        Assert.Same(incoming, receivedMessage);
+    }
 
     [Fact]
     public async Task Scan_ReadsAllHistory_InPages_AndAddsCards()
