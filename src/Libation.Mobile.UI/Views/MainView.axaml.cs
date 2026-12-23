@@ -744,10 +744,9 @@ public partial class MainView : UserControl
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(book.AudioFilePath) ||
-                (!AudioPath.IsReference(book.AudioFilePath) && !File.Exists(book.AudioFilePath)))
+            if (string.IsNullOrWhiteSpace(book.AudioFilePath) || !AudioPath.Exists(book.AudioFilePath))
             {
-                _viewModel.ReportAudioStatus("Audio file not found or moved");
+                _viewModel.ReportAudioStatus($"Audiobook unavailable: \"{book.Title}\" could not be found or accessed. It may have been moved or removed from the device.");
                 return;
             }
 
@@ -772,10 +771,20 @@ public partial class MainView : UserControl
                 return;
             BeginChapterMetadataLoad(book.Id);
         }
+        catch (FileNotFoundException)
+        {
+            if (playbackSessionGeneration == System.Threading.Interlocked.Read(ref _playbackSessionGeneration))
+                _viewModel.ReportAudioStatus($"Audiobook unavailable: \"{book.Title}\" was removed or moved from the device.");
+        }
+        catch (DirectoryNotFoundException)
+        {
+            if (playbackSessionGeneration == System.Threading.Interlocked.Read(ref _playbackSessionGeneration))
+                _viewModel.ReportAudioStatus($"Audiobook unavailable: the folder containing \"{book.Title}\" no longer exists.");
+        }
         catch (Exception)
         {
             if (playbackSessionGeneration == System.Threading.Interlocked.Read(ref _playbackSessionGeneration))
-                _viewModel.ReportAudioStatus("Could not start audio playback. Check the audio file and try again.");
+                _viewModel.ReportAudioStatus($"Could not open \"{book.Title}\". The file may be inaccessible or damaged. Check its location and try again.");
         }
     }
 
