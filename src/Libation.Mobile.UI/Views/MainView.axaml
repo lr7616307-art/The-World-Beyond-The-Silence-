@@ -2562,7 +2562,7 @@
                                   </StackPanel>
                                 </Grid>
                                 <ctl:TelegramFormattedTextBlock MessageText="{Binding Text}" Entities="{Binding TextEntities}" IsVisible="{Binding HasText}" FontSize="15.5" Foreground="#F0F4F8" TextWrapping="Wrap" Margin="0,1,0,0"/>
-                                <TextBlock Text="{Binding Time}" FontSize="10.5" Foreground="#B8C6D2" HorizontalAlignment="Right"/>
+                                <TextBlock Text="{Binding MetaLine}" FontSize="10.5" Foreground="#B8C6D2" HorizontalAlignment="Right"/>
                               </StackPanel>
                             </Border>
                           </Grid>
@@ -2611,7 +2611,7 @@
                 </Grid>
               </Border>
               <Button Grid.Column="1" Width="48" Height="48" Padding="0" CornerRadius="24" Background="#3390EC" VerticalAlignment="Bottom"
-                      IsVisible="{Binding CanSendTelegramText}"
+                      IsVisible="{Binding CanSendTelegramText}" IsEnabled="{Binding CanSubmitTelegramText}"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="TelegramSendTextClicked">
                 <Path Width="20" Height="20" Stretch="Uniform" Data="M 3,3 L 21,12 L 3,21 L 6,12 Z" Fill="White"/>
               </Button>
@@ -2624,7 +2624,7 @@
                 <Path Width="16" Height="16" Stretch="Uniform" Data="M 21,3 L 14,10 M 14,4 V 10 H 20 M 3,21 L 10,14 M 4,14 H 10 V 20" Stroke="#3390EC" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Button>
               <TextBlock Grid.Column="1" Text="{Binding TelegramChannelTitle}" FontSize="16" FontWeight="SemiBold" Foreground="#E8EDF2" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-              <Button Grid.Column="2" Width="48" Height="48" Padding="0" CornerRadius="24" Background="#3390EC" Margin="4" IsVisible="{Binding CanSendTelegramText}" Click="TgComposeExpandedSendClicked"
+              <Button Grid.Column="2" Width="48" Height="48" Padding="0" CornerRadius="24" Background="#3390EC" Margin="4" IsVisible="{Binding CanSendTelegramText}" IsEnabled="{Binding CanSubmitTelegramText}" Click="TgComposeExpandedSendClicked"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
                 <Path Width="20" Height="20" Stretch="Uniform" Data="M 3,3 L 21,12 L 3,21 L 6,12 Z" Fill="White"/>
               </Button>

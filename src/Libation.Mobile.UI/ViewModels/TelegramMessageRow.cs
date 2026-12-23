@@ -21,6 +21,7 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
         ? new Avalonia.CornerRadius(16, 16, 4, 16)
         : new Avalonia.CornerRadius(16, 16, 16, 4);
     private string? _previewPath;
+    private string _deliveryStatus = string.Empty;
 
     public TelegramChatMessage Message { get; } = message;
     public long MessageId => Message.Id;
@@ -49,6 +50,7 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
     public IBrush SenderBrush { get; } = new SolidColorBrush(Color.Parse(
         SenderColors[(int)((uint)(message.Sender ?? string.Empty).GetHashCode() % SenderColors.Length)]));
     public string Time { get; } = message.Date.LocalDateTime.ToString("h:mm tt").ToLowerInvariant();
+    public string MetaLine => _deliveryStatus.Length == 0 ? Time : $"{Time} · {_deliveryStatus}";
     public string SortKeyDay { get; } = message.Date.LocalDateTime.ToString("yyyyMMdd");
     public string DateHeader { get; } = DateLabel(message.Date.LocalDateTime);
     public string ReplyText { get; } = replyText;
@@ -92,6 +94,13 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
         BubbleCorners = Outgoing
             ? new Avalonia.CornerRadius(16, groupedWithPrevious ? 4 : 16, groupedWithNext ? 16 : 4, 16)
             : new Avalonia.CornerRadius(groupedWithPrevious ? 4 : 16, 16, 16, groupedWithNext ? 16 : 4);
+    }
+
+    public void SetDeliveryStatus(string status)
+    {
+        if (_deliveryStatus == status) return;
+        _deliveryStatus = status;
+        Raise(nameof(MetaLine));
     }
 
     /// <summary>The order this message was picked in; imports keep it.</summary>

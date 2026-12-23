@@ -14,6 +14,7 @@ public sealed partial class MainViewModel
     private long _chatOldestId;
     private string _chatStatus = string.Empty;
     private TelegramMessageRow? _replyTo;
+    private readonly HashSet<long> _sendingTelegramChats = [];
     private long _localMessageId;
     private string _telegramCompose = string.Empty;
     private List<long> _forwardIds = [];
@@ -31,8 +32,10 @@ public sealed partial class MainViewModel
     public bool HasMoreOlderMessages => _chatHasOlder && !_chatLoading;
     public string TelegramChannelStatus { get => _chatStatus; private set { if (_chatStatus == value) return; _chatStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasTelegramChannelStatus)); } }
     public bool HasTelegramChannelStatus => !string.IsNullOrWhiteSpace(_chatStatus);
-    public string TelegramCompose { get => _telegramCompose; set { if (_telegramCompose == value) return; _telegramCompose = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanSendTelegramText)); } }
+    public string TelegramCompose { get => _telegramCompose; set { if (_telegramCompose == value) return; _telegramCompose = value ?? string.Empty; OnPropertyChanged(); OnPropertyChanged(nameof(CanSendTelegramText)); OnPropertyChanged(nameof(CanSubmitTelegramText)); } }
     public bool CanSendTelegramText => _telegramCompose.Trim().Length > 0;
+    public bool IsTelegramSendInProgress => _channelChat is { } chat && _sendingTelegramChats.Contains(chat.Id);
+    public bool CanSubmitTelegramText => CanSendTelegramText && !IsTelegramSendInProgress;
 
     // ---- selection ----
     public int TgSelectedCount => TelegramChannelFiles.Count(r => r.IsSelected);
@@ -131,6 +134,7 @@ public sealed partial class MainViewModel
     {
         if (_telegramCatalogue is null) return;
         _channelChat = chat;
+        OnPropertyChanged(nameof(IsTelegramSendInProgress)); OnPropertyChanged(nameof(CanSubmitTelegramText));
         _tgChatReturn = _tgScreen is TgScreen.Archive ? TgScreen.Archive : TgScreen.Chats;
         _tgScreen = TgScreen.Chat;
         _channelGeneration++;
@@ -270,22 +274,73 @@ public sealed partial class MainViewModel
     public async Task SendTelegramTextAsync()
     {
         var text = _telegramCompose.Trim();
-        if (_telegramCatalogue is null || _channelChat is not { } chat || text.Length == 0) return;
+        if (_telegramCatalogue is null || _channelChat is not { } chat || text.Length == 0
+            || _sendingTelegramChats.Contains(chat.Id))
+            return;
+
+        var catalogue = _telegramCatalogue;
+        var generation = _channelGeneration;
         var reply = _replyTo;
+        var replyId = reply?.MessageId ?? 0;
+        _sendingTelegramChats.Add(chat.Id);
+        OnPropertyChanged(nameof(IsTelegramSendInProgress));
+        OnPropertyChanged(nameof(CanSubmitTelegramText));
+
         TelegramCompose = string.Empty;
         ClearTgReply();
+
+        // Show the bubble immediately. A failed send removes it and restores its text.
+        var message = new TelegramChatMessage(--_localMessageId, DateTimeOffset.Now, true,
+            string.Empty, text, null, replyId);
+        var row = new TelegramMessageRow(message, false, reply is null ? string.Empty : ReplySummary(reply))
+        {
+            SelectMode = IsTgSelecting
+        };
+        row.SetDeliveryStatus("Sending…");
+        TelegramChannelFiles.Add(row);
+        RecomputeDateHeaders();
+        TgScrollToBottomRequested?.Invoke();
+
         try
         {
-            await Task.Run(() => _telegramCatalogue.SendTextAsync(chat.Id, text, reply?.MessageId ?? 0));
-            var message = new TelegramChatMessage(--_localMessageId, DateTimeOffset.Now, true, string.Empty, text, null, reply?.MessageId ?? 0);
-            TelegramChannelFiles.Add(new TelegramMessageRow(message, false, reply is null ? string.Empty : ReplySummary(reply)) { SelectMode = IsTgSelecting });
-            RecomputeDateHeaders();
-            TgScrollToBottomRequested?.Invoke();
+            await Task.Run(() => catalogue.SendTextAsync(chat.Id, text, replyId));
+            if (generation == _channelGeneration && _channelChat?.Id == chat.Id
+                && TelegramChannelFiles.Contains(row))
+            {
+                row.SetDeliveryStatus("Sent");
+                TelegramChannelStatus = string.Empty;
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            TelegramCompose = text;
-            TelegramChannelStatus = TelegramErrorMessages.Describe(ex.Message);
+            if (generation == _channelGeneration && _channelChat?.Id == chat.Id)
+            {
+                TelegramChannelFiles.Remove(row);
+                RecomputeDateHeaders();
+
+                // Preserve any text typed while this send was in flight.
+                TelegramCompose = string.IsNullOrWhiteSpace(_telegramCompose)
+                    ? text
+                    : text + Environment.NewLine + _telegramCompose;
+
+                if (reply is not null && TelegramChannelFiles.Contains(reply) && _replyTo is null)
+                {
+                    _replyTo = reply;
+                    OnPropertyChanged(nameof(HasTgReply));
+                    OnPropertyChanged(nameof(TgReplyTitle));
+                    OnPropertyChanged(nameof(TgReplyText));
+                }
+                TelegramChannelStatus = TelegramErrorMessages.Describe(ex.Message);
+            }
+        }
+        finally
+        {
+            _sendingTelegramChats.Remove(chat.Id);
+            if (_channelChat?.Id == chat.Id)
+            {
+                OnPropertyChanged(nameof(IsTelegramSendInProgress));
+                OnPropertyChanged(nameof(CanSubmitTelegramText));
+            }
         }
     }
 

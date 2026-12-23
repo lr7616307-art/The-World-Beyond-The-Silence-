@@ -45,6 +45,23 @@ public sealed class TelegramMessageRowTests
     }
 
     [Fact]
+    public void DeliveryStatusAppearsBesideTimeAndCanReturnToNormal()
+    {
+        var row = Create(1, outgoing:true, sender:"", showSender:false);
+        var notifications = new List<string?>();
+        row.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+        Assert.Equal(row.Time, row.MetaLine);
+
+        row.SetDeliveryStatus("Sending…");
+        Assert.Equal($"{row.Time} · Sending…", row.MetaLine);
+        Assert.Contains(nameof(TelegramMessageRow.MetaLine), notifications);
+
+        row.SetDeliveryStatus(string.Empty);
+        Assert.Equal(row.Time, row.MetaLine);
+    }
+
+    [Fact]
     public void StandaloneMessagesKeepTheirOriginalTailCorners()
     {
         var incoming = Create(1, outgoing:false, sender:"Alice", showSender:true);
