@@ -42,7 +42,25 @@ public static class AudioPath
         return Path.GetFileName(path);
     }
 
-    /// <summary>True for an existing private file. References are assumed present; playback reports if not.</summary>
-    public static bool Exists(string? path)
-        => !string.IsNullOrWhiteSpace(path) && (IsReference(path) || File.Exists(path));
+    /// <summary>
+    /// Verifies that the stored audio resource can actually be opened and read.
+    /// A content:// URI is not considered available merely because its string is saved:
+    /// Android may have revoked access or the document may have been moved or deleted.
+    /// </summary>
+    public static bool CanRead(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            using var stream = OpenRead(path);
+            return stream.CanRead && stream.ReadByte() >= 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>True only when the referenced audio resource can be opened and read.</summary>
+    public static bool Exists(string? path) => CanRead(path);
 }
