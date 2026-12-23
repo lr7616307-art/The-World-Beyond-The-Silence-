@@ -62,6 +62,46 @@ public sealed class TelegramMessageRowTests
     }
 
     [Fact]
+    public void ReplyPreviewCanResolveAfterReferencedMessageLoads()
+    {
+        var reply = new TelegramMessageRow(
+            new TelegramChatMessage(12, DateTimeOffset.UtcNow, true, "", "A reply", null, ReplyToId: 11),
+            false,
+            "Message",
+            "Reply");
+        var notifications = new List<string?>();
+        reply.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+        Assert.True(reply.HasReply);
+        Assert.Equal("Reply", reply.ReplyTitle);
+        Assert.Equal("Message", reply.ReplyText);
+
+        reply.SetReplyPreview("Alice", "The original message");
+
+        Assert.Equal("Alice", reply.ReplyTitle);
+        Assert.Equal("The original message", reply.ReplyText);
+        Assert.Contains(nameof(TelegramMessageRow.ReplyTitle), notifications);
+        Assert.Contains(nameof(TelegramMessageRow.ReplyText), notifications);
+    }
+
+    [Fact]
+    public void ReplyPreviewCanUpdateWhenASecondHistoryPageArrives()
+    {
+        var reply = new TelegramMessageRow(
+            new TelegramChatMessage(12, DateTimeOffset.UtcNow, true, "", "A reply", null, ReplyToId: 11),
+            false);
+        var notifications = new List<string?>();
+        reply.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+        reply.SetReplyPreview("You", "Earlier message");
+
+        Assert.True(reply.HasReply);
+        Assert.Equal("You", reply.ReplyTitle);
+        Assert.Equal("Earlier message", reply.ReplyText);
+        Assert.Contains(nameof(TelegramMessageRow.HasReply), notifications);
+    }
+
+    [Fact]
     public void StandaloneMessagesKeepTheirOriginalTailCorners()
     {
         var incoming = Create(1, outgoing:false, sender:"Alice", showSender:true);

@@ -2523,7 +2523,10 @@
                                 <TextBlock Text="{Binding ForwardedFromLabel}" IsVisible="{Binding HasForwardedFrom}" FontSize="11.5" FontWeight="SemiBold" Foreground="#8FC5F7"/>
                                 <Grid ColumnDefinitions="3,*" IsVisible="{Binding HasReply}" Margin="0,1,0,2">
                                   <Border Background="#6AADEB" CornerRadius="2"/>
-                                  <TextBlock Grid.Column="1" Text="{Binding ReplyText}" FontSize="12.5" FontWeight="SemiBold" Foreground="#9CCBFF" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="6,0,0,0"/>
+                                  <StackPanel Grid.Column="1" Margin="6,0,0,0" Spacing="1">
+                                    <TextBlock Text="{Binding ReplyTitle}" FontSize="11.5" FontWeight="Bold" Foreground="#9CCBFF" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+                                    <TextBlock Text="{Binding ReplyText}" FontSize="12" Foreground="#B0BFCC" TextTrimming="CharacterEllipsis" MaxLines="2"/>
+                                  </StackPanel>
                                 </Grid>
                                 <Border IsVisible="{Binding IsPhoto}" Width="{Binding PhotoWidth}" Height="{Binding PhotoHeight}" CornerRadius="10" ClipToBounds="True" Background="#263442">
                                   <ctl:AsyncCoverImage CoverPath="{Binding PreviewPath}" DecodeWidth="520" Stretch="UniformToFill" IsVisible="{Binding HasPreview}"/>

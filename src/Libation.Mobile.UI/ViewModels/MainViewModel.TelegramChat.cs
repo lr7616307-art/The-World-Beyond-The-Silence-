@@ -177,7 +177,7 @@ public sealed partial class MainViewModel
             foreach (var message in page.Messages.OrderBy(m => m.Id))
             {
                 if (existing.Contains(message.Id)) continue;
-                var row = new TelegramMessageRow(message, group, ReplyTextFor(message, page.Messages)) { SelectMode = IsTgSelecting };
+                var row = new TelegramMessageRow(message, group, ReplyTextFor(message, page.Messages), ReplyTitleFor(message, page.Messages)) { SelectMode = IsTgSelecting };
                 TelegramChannelFiles.Insert(insertAt++, row);
                 added.Add(row);
             }
@@ -213,6 +213,39 @@ public sealed partial class MainViewModel
         return !string.IsNullOrWhiteSpace(target.Text) ? target.Text : target.File is not null ? target.File.FileName : target.IsPhoto ? "Photo" : "Message";
     }
 
+    private string ReplyTitleFor(TelegramChatMessage message, IReadOnlyList<TelegramChatMessage> page)
+    {
+        if (message.ReplyToId <= 0) return string.Empty;
+        var target = page.FirstOrDefault(item => item.Id == message.ReplyToId);
+        if (target is not null) return ReplyTitleFor(target);
+
+        var loaded = TelegramChannelFiles.FirstOrDefault(row => row.MessageId == message.ReplyToId);
+        return loaded is null ? "Reply" : ReplyTitleFor(loaded);
+    }
+
+    private string ReplyTitleFor(TelegramMessageRow row)
+    {
+        if (row.Outgoing) return "You";
+        return !string.IsNullOrWhiteSpace(row.Message.Sender)
+            ? row.Message.Sender
+            : TelegramChannelTitle;
+    }
+
+    private void RefreshReplyPreviews()
+    {
+        var loaded = new Dictionary<long, TelegramMessageRow>();
+        foreach (var row in TelegramChannelFiles)
+            if (row.MessageId > 0)
+                loaded[row.MessageId] = row;
+
+        foreach (var row in TelegramChannelFiles)
+        {
+            var replyToId = row.Message.ReplyToId;
+            if (replyToId <= 0 || !loaded.TryGetValue(replyToId, out var target)) continue;
+            row.SetReplyPreview(ReplyTitleFor(target), ReplySummary(target));
+        }
+    }
+
     private void RecomputeDateHeaders()
     {
         string? last = null;
@@ -227,6 +260,9 @@ public sealed partial class MainViewModel
                 && CanGroupTelegramMessages(row, TelegramChannelFiles[index + 1]);
             row.SetGrouping(groupedWithPrevious, groupedWithNext);
         }
+
+        // A reply can reference a message outside the current page. Resolve it again after history is inserted.
+        RefreshReplyPreviews();
     }
 
     private static bool CanGroupTelegramMessages(TelegramMessageRow previous, TelegramMessageRow next)
@@ -292,7 +328,9 @@ public sealed partial class MainViewModel
         // Show the bubble immediately. A failed send removes it and restores its text.
         var message = new TelegramChatMessage(--_localMessageId, DateTimeOffset.Now, true,
             string.Empty, text, null, replyId);
-        var row = new TelegramMessageRow(message, false, reply is null ? string.Empty : ReplySummary(reply))
+        var row = new TelegramMessageRow(message, false,
+            reply is null ? string.Empty : ReplySummary(reply),
+            reply is null ? string.Empty : ReplyTitleFor(reply))
         {
             SelectMode = IsTgSelecting
         };

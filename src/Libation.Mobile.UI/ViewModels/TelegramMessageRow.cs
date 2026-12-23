@@ -7,7 +7,7 @@ using Libation.Mobile.Core;
 namespace Libation.Mobile.UI.ViewModels;
 
 /// <summary>One message in a chat, drawn like a Telegram X bubble: text, photo, or an audio / zip file card.</summary>
-public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSender, string replyText = "") : INotifyPropertyChanged
+public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSender, string replyText = "", string replyTitle = "") : INotifyPropertyChanged
 {
     private static readonly IBrush Mine = new SolidColorBrush(Color.Parse("#2B5278"));
     private static readonly IBrush Theirs = new SolidColorBrush(Color.Parse("#182533"));
@@ -22,6 +22,8 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
         : new Avalonia.CornerRadius(16, 16, 16, 4);
     private string? _previewPath;
     private string _deliveryStatus = string.Empty;
+    private string _replyText = replyText;
+    private string _replyTitle = replyTitle;
 
     public TelegramChatMessage Message { get; } = message;
     public long MessageId => Message.Id;
@@ -53,8 +55,9 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
     public string MetaLine => _deliveryStatus.Length == 0 ? Time : $"{Time} · {_deliveryStatus}";
     public string SortKeyDay { get; } = message.Date.LocalDateTime.ToString("yyyyMMdd");
     public string DateHeader { get; } = DateLabel(message.Date.LocalDateTime);
-    public string ReplyText { get; } = replyText;
-    public bool HasReply => ReplyText.Length > 0;
+    public string ReplyText => _replyText;
+    public string ReplyTitle => _replyTitle;
+    public bool HasReply => !string.IsNullOrWhiteSpace(_replyText);
     public HorizontalAlignment Align { get; } = message.Outgoing ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public string FileName { get; } = message.File is null ? string.Empty
         : string.IsNullOrWhiteSpace(message.File.AudioTitle) ? message.File.FileName : message.File.AudioTitle;
@@ -101,6 +104,26 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
         if (_deliveryStatus == status) return;
         _deliveryStatus = status;
         Raise(nameof(MetaLine));
+    }
+
+    public void SetReplyPreview(string title, string text)
+    {
+        title ??= string.Empty;
+        text ??= string.Empty;
+        var changed = false;
+        if (_replyTitle != title)
+        {
+            _replyTitle = title;
+            Raise(nameof(ReplyTitle));
+            changed = true;
+        }
+        if (_replyText != text)
+        {
+            _replyText = text;
+            Raise(nameof(ReplyText));
+            changed = true;
+        }
+        if (changed) Raise(nameof(HasReply));
     }
 
     /// <summary>The order this message was picked in; imports keep it.</summary>
