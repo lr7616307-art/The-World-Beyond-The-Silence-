@@ -47,6 +47,13 @@ public class MainActivity : AvaloniaMainActivity
     {
         Libation.Mobile.Core.DiagnosticLog.Write($"startup milestone: MainActivity OnCreate entered at {ColdStartClock.ElapsedMilliseconds}ms");
         base.OnCreate(savedInstanceState);
+
+        // Keep Android document-provider access validation aligned with playback.
+        // Opening the URI here verifies the persisted SAF grant and catches removed files.
+        Libation.Mobile.Core.AudioPath.ReferenceOpener ??= path =>
+            ContentResolver?.OpenInputStream(global::Android.Net.Uri.Parse(path))
+            ?? throw new FileNotFoundException("The selected Android document is no longer available.", path);
+
         ApplyKeepScreenOn();
         Libation.Mobile.Core.PlayerSettingsStore.Changed += OnPlayerSettingsChanged;
         Libation.Mobile.Core.DiagnosticLog.Write($"startup milestone: Avalonia Activity base OnCreate completed at {ColdStartClock.ElapsedMilliseconds}ms");
