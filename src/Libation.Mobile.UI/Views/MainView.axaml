@@ -530,52 +530,46 @@
               </Button>
               <TextBlock Grid.Column="1" Text="Add audiobook" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
             </Grid>
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-              <Button Grid.Column="0" Padding="12,10" HorizontalContentAlignment="Center" Click="AddSectionAudibleClicked"
-                      Background="#0F0E18" BorderBrush="#A68CFF" BorderThickness="1">
-                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
-                  <Path Width="18" Height="18" Stretch="Uniform" Data="M 2,8 C 2,3 5,1 8,1 C 11,1 14,3 14,8 M 5,8 C 5,5 6,4 8,4 C 10,4 11,5 11,8 M 8,8 L 8,15 M 16,4 C 19,6 20,9 20,12" Stroke="#FF9900" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
-                  <TextBlock Text="Audible" FontWeight="SemiBold"/>
-                </StackPanel>
-              </Button>
-              <Button Grid.Column="1" Padding="12,10" HorizontalContentAlignment="Center" Click="AddSectionFreeLibraryClicked"
-                      Background="#21182C" BorderBrush="#A68CFF" BorderThickness="1">
-                <TextBlock Text="Free Library" FontWeight="SemiBold"/>
-              </Button>
-            </Grid>
-            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14,12" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1" Click="FreeLibraryTelegramClicked">
-              <Grid ColumnDefinitions="34,*,Auto" ColumnSpacing="10">
-                <Path Grid.Column="0" Width="22" Height="22" Stretch="Uniform" Data="M 22 2 L 11 13 M 22 2 L 15 22 L 11 13 L 2 9 Z" Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
-                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center"><TextBlock Text="Telegram" FontSize="14" FontWeight="SemiBold"/><TextBlock Text="Telegram audiobook sources" FontSize="11" Opacity="0.7"/></StackPanel>
-                <Path Grid.Column="2" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 13 9 L 8 14" Stroke="#8982A5" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="78" Padding="16,13" Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Click="FreeLibraryAudibleClicked">
+              <Grid ColumnDefinitions="54,*,Auto" ColumnSpacing="12">
+                <Path Grid.Column="0" Width="42" Height="42" Stretch="Uniform" Data="M 2,14 L 12,22 L 22,14 M 4,10 C 7,2 17,2 20,10 M 7,12 C 9,7 15,7 17,12 M 10,14 C 11,12 13,12 14,14" Stroke="#FF9900" StrokeThickness="2.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center"><TextBlock Text="Audible" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="Search and add from your Audible library" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/></StackPanel>
+                <Path Grid.Column="2" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 14 10 L 8 16" Stroke="#A7A1B8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Grid>
             </Button>
-            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14,12" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1" Click="FreeLibraryArchiveOrgClicked">
-              <Grid ColumnDefinitions="34,*,Auto" ColumnSpacing="10">
-                <Path Grid.Column="0" Width="22" Height="22" Stretch="Uniform" Data="M 3 4 L 21 4 L 21 9 L 3 9 Z M 5 9 L 5 20 L 19 20 L 19 9 M 9 13 L 15 13" Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
-                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center"><TextBlock Text="Archive.org" FontSize="14" FontWeight="SemiBold"/><TextBlock Text="Internet Archive collection" FontSize="11" Opacity="0.7"/></StackPanel>
-                <Path Grid.Column="2" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 13 9 L 8 14" Stroke="#8982A5" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="78" Padding="16,13" Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Click="FreeLibraryTelegramClicked">
+              <Grid ColumnDefinitions="54,*,Auto" ColumnSpacing="12">
+                <Path Grid.Column="0" Width="38" Height="38" Stretch="Uniform" Data="M 22 2 L 11 13 M 22 2 L 15 22 L 11 13 L 2 9 Z" Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center"><TextBlock Text="Telegram" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="Search and browse Telegram audiobooks" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/></StackPanel>
+                <Path Grid.Column="2" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 14 10 L 8 16" Stroke="#A7A1B8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Grid>
             </Button>
-            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14,12" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1" Click="FreeLibraryAudiobookBayClicked">
-              <Grid ColumnDefinitions="34,*,Auto" ColumnSpacing="10">
-                <Path Grid.Column="0" Width="22" Height="22" Stretch="Uniform" Data="M 12 7 C 9 5 5 5 2 6 L 2 19 C 5 18 9 18 12 20 M 12 7 C 15 5 19 5 22 6 L 22 19 C 19 18 15 18 12 20 M 12 7 L 12 20" Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
-                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center"><TextBlock Text="Audiobook Bay" FontSize="14" FontWeight="SemiBold"/><TextBlock Text="Audiobook discovery and downloads" FontSize="11" Opacity="0.7"/></StackPanel>
-                <Path Grid.Column="2" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 13 9 L 8 14" Stroke="#8982A5" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="78" Padding="16,13" Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Click="FreeLibraryArchiveOrgClicked">
+              <Grid ColumnDefinitions="54,*,Auto" ColumnSpacing="12">
+                <Path Grid.Column="0" Width="38" Height="38" Stretch="Uniform" Data="M 3 4 L 21 4 L 21 9 L 3 9 Z M 5 9 L 5 20 L 19 20 L 19 9 M 9 13 L 15 13" Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center"><TextBlock Text="Archive.org" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="Search the Internet Archive collection" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/></StackPanel>
+                <Path Grid.Column="2" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 14 10 L 8 16" Stroke="#A7A1B8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Grid>
             </Button>
-            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14,12" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1" Click="FreeLibraryLibriVoxClicked">
-              <Grid ColumnDefinitions="34,*,Auto" ColumnSpacing="10">
-                <Path Grid.Column="0" Width="22" Height="22" Stretch="Uniform" Data="M 3 14 L 3 11 A 9 9 0 0 1 21 11 L 21 14 M 3 14 L 7 14 L 7 21 L 5 21 A 2 2 0 0 1 3 19 Z M 21 14 L 17 14 L 17 21 L 19 21 A 2 2 0 0 0 21 19 Z" Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
-                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center"><TextBlock Text="LibriVox" FontSize="14" FontWeight="SemiBold"/><TextBlock Text="Free public-domain audiobooks" FontSize="11" Opacity="0.7"/></StackPanel>
-                <Path Grid.Column="2" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 13 9 L 8 14" Stroke="#8982A5" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="78" Padding="16,13" Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Click="FreeLibraryAudiobookBayClicked">
+              <Grid ColumnDefinitions="54,*,Auto" ColumnSpacing="12">
+                <Path Grid.Column="0" Width="38" Height="38" Stretch="Uniform" Data="M 12 7 C 9 5 5 5 2 6 L 2 19 C 5 18 9 18 12 20 M 12 7 C 15 5 19 5 22 6 L 22 19 C 19 18 15 18 12 20 M 12 7 L 12 20" Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center"><TextBlock Text="Audiobook Bay" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="Search and download from Audiobook Bay" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/></StackPanel>
+                <Path Grid.Column="2" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 14 10 L 8 16" Stroke="#A7A1B8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Grid>
             </Button>
-            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14,12" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1" Click="FreeLibraryTorrentClicked">
-              <Grid ColumnDefinitions="34,*,Auto" ColumnSpacing="10">
-                <Path Grid.Column="0" Width="22" Height="22" Stretch="Uniform" Data="M 12 3 L 12 15 M 7 10 L 12 15 L 17 10 M 4 20 L 20 20" Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
-                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center"><TextBlock Text="Torrent" FontSize="14" FontWeight="SemiBold"/><TextBlock Text="Torrent and magnet integration" FontSize="11" Opacity="0.7"/></StackPanel>
-                <Path Grid.Column="2" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 13 9 L 8 14" Stroke="#8982A5" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="78" Padding="16,13" Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Click="FreeLibraryLibriVoxClicked">
+              <Grid ColumnDefinitions="54,*,Auto" ColumnSpacing="12">
+                <Path Grid.Column="0" Width="38" Height="38" Stretch="Uniform" Data="M 3 14 L 3 11 A 9 9 0 0 1 21 11 L 21 14 M 3 14 L 7 14 L 7 21 L 5 21 A 2 2 0 0 1 3 19 Z M 21 14 L 17 14 L 17 21 L 19 21 A 2 2 0 0 0 21 19 Z" Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center"><TextBlock Text="LibriVox" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="Search free public-domain audiobooks" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/></StackPanel>
+                <Path Grid.Column="2" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 14 10 L 8 16" Stroke="#A7A1B8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Grid>
+            </Button>
+            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="78" Padding="16,13" Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Click="FreeLibraryTorrentClicked">
+              <Grid ColumnDefinitions="54,*,Auto" ColumnSpacing="12">
+                <Path Grid.Column="0" Width="38" Height="38" Stretch="Uniform" Data="M 12 3 L 12 15 M 7 10 L 12 15 L 17 10 M 4 20 L 20 20" Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center"><TextBlock Text="Torrent" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="Search and add via torrent (magnet)" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/></StackPanel>
+                <Path Grid.Column="2" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 14 10 L 8 16" Stroke="#A7A1B8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Grid>
             </Button>
           </StackPanel>
@@ -588,25 +582,12 @@
                 <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Button>
               <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                <TextBlock Text="Add audiobook" FontSize="22" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="Audible" FontSize="22" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                   <Path Width="20" Height="16" Stretch="Uniform" Data="M 2,8 C 2,3 5,1 8,1 C 11,1 14,3 14,8 M 5,8 C 5,5 6,4 8,4 C 10,4 11,5 11,8 M 8,8 L 8,15 M 16,4 C 19,6 20,9 20,12" Stroke="#FF9900" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
                   <TextBlock Text="audible" FontSize="15" FontWeight="Bold" Foreground="#FF9900"/>
                 </StackPanel>
               </StackPanel>
-            </Grid>
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-              <Button Grid.Column="0" Padding="12,10" HorizontalContentAlignment="Center" Click="AddSectionAudibleClicked"
-                      Background="#21182C" BorderBrush="#A68CFF" BorderThickness="1">
-                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
-                  <Path Width="18" Height="18" Stretch="Uniform" Data="M 2,8 C 2,3 5,1 8,1 C 11,1 14,3 14,8 M 5,8 C 5,5 6,4 8,4 C 10,4 11,5 11,8 M 8,8 L 8,15 M 16,4 C 19,6 20,9 20,12" Stroke="#FF9900" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
-                  <TextBlock Text="Audible" FontWeight="SemiBold"/>
-                </StackPanel>
-              </Button>
-              <Button Grid.Column="1" Padding="12,10" HorizontalContentAlignment="Center" Click="AddSectionFreeLibraryClicked"
-                      Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
-                <TextBlock Text="Free Library" FontWeight="SemiBold"/>
-              </Button>
             </Grid>
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <TextBox Grid.Column="0" x:Name="AudibleSearchBox" PlaceholderText="Title, author or narrator" Text="{Binding CatalogueSearchText}"/>
