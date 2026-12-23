@@ -1306,7 +1306,7 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
-    public async Task AudiobookBaySearchShowsNumberedPagesAndEnrichesVisibleCardsAutomatically()
+    public async Task AudiobookBaySearchCombinesSourcePagesWithoutNumberedNavigation()
     {
         using var directory = new TemporaryDirectory();
         var first = new AudiobookBayBook(
@@ -1341,8 +1341,7 @@ public sealed class MainViewModelTests
             [first.DetailsUrl] = firstDetails,
             [second.DetailsUrl] = secondDetails
         };
-        var catalogue = new FakeAudiobookBayAccountService(
-            first, firstDetails, pages, detailsByUrl);
+        var catalogue = new FakeAudiobookBayAccountService(first, firstDetails, pages, detailsByUrl);
         var vm = new MainViewModel(
             new JsonLibraryRepository(Path.Combine(directory.Path, "library.json")),
             new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")),
@@ -1354,24 +1353,58 @@ public sealed class MainViewModelTests
         vm.AudiobookBaySearchText = "MOBY";
         await vm.SearchAudiobookBayAsync();
 
-        Assert.Single(vm.AudiobookBaySearchResults);
-        Assert.True(vm.ShowAudiobookBayPagination);
-        Assert.Equal(["• 1 •", "2"], vm.AudiobookBayPageButtons.Select(b => b.Label).ToArray());
-
-        await vm.GoToAudiobookBayPageAsync(2);
-
-        // Page 2 replaces page 1 (no repeats, same search).
-        Assert.Single(vm.AudiobookBaySearchResults);
-        Assert.Equal("The Odyssey", vm.AudiobookBaySearchResults[0].Title);
+        Assert.Equal(2, vm.AudiobookBaySearchResults.Count);
+        Assert.Equal(["Moby Dick", "The Odyssey"], vm.AudiobookBaySearchResults.Select(book => book.Title).ToArray());
+        Assert.False(vm.ShowAudiobookBayPagination);
+        Assert.Empty(vm.AudiobookBayPageButtons);
         Assert.False(vm.CanLoadMoreAudiobookBay);
+        Assert.Equal("Search Results", vm.AudiobookBayResultsHeading);
+        vm.SetAudiobookBayGridView(true);
+        Assert.True(vm.IsAudiobookBayGridView);
+        Assert.False(vm.IsAudiobookBayListView);
 
-        // Full-detail requests begin in the background after the cards appear;
-        // neither card needs to be opened. Collection mutation itself is posted to
-        // Avalonia's UI thread, which this headless unit test does not own.
+        // Details are enriched in the background without opening either card.
         for (var attempt = 0; attempt < 100 && catalogue.DetailsFetchCount < 2; attempt++)
             await Task.Delay(10);
-
         Assert.Equal(2, catalogue.DetailsFetchCount);
+    }
+
+    [Fact]
+    public async Task AudiobookBayInfiniteScrollLoadsTwentyThenDrainsBufferedFinalListings()
+    {
+        using var directory = new TemporaryDirectory();
+        var books = Enumerable.Range(1, 21)
+            .Select(index => new AudiobookBayBook(
+                $"/abss/book-{index}", $"Book {index}", "Test Author",
+                $"https://audiobookbay.lu/abss/book-{index}", Format: "MP3"))
+            .ToArray();
+        var details = books.ToDictionary(
+            book => book.DetailsUrl,
+            book => book with { Language = "English", FileSizeBytes = 4096 },
+            StringComparer.OrdinalIgnoreCase);
+        var pages = new Dictionary<int, AudiobookBaySearchPage>
+        {
+            [1] = new(books.Take(10).ToArray(), 1, 2),
+            [2] = new(books.Skip(10).Take(10).ToArray(), 2, 3),
+            [3] = new(books.Skip(20).ToArray(), 3, null)
+        };
+        var catalogue = new FakeAudiobookBayAccountService(books[0], details[books[0].DetailsUrl], pages, details);
+        var vm = new MainViewModel(
+            new JsonLibraryRepository(Path.Combine(directory.Path, "library.json")),
+            new JsonDownloadQueue(Path.Combine(directory.Path, "queue.json")),
+            audiobookBayAccountService: catalogue);
+
+        vm.RequireAudiobookBayCovers = false;
+        await vm.InitializeAsync();
+        await vm.InitializeAudiobookBayAccountAsync();
+        vm.AudiobookBaySearchText = "Book";
+        await vm.SearchAudiobookBayAsync();
+
+        Assert.Equal(20, vm.AudiobookBaySearchResults.Count);
+        Assert.True(vm.CanLoadMoreAudiobookBay);
+        await vm.LoadMoreAudiobookBayAsync();
+        Assert.Equal(21, vm.AudiobookBaySearchResults.Count);
+        Assert.False(vm.CanLoadMoreAudiobookBay);
     }
 
     private static MainViewModel CreateViewModel(string directory)
