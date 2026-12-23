@@ -2358,10 +2358,18 @@ public partial class MainView : UserControl
         return null;
     }
 
+    private void TgChatListSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        // The list is navigational, not a selectable checklist. Clear the transient
+        // ListBox selection immediately so the Telegram row styling remains unchanged.
+        if (sender is ListBox list && list.SelectedIndex >= 0)
+            list.SelectedIndex = -1;
+    }
+
     private void AttachTelegramGestures()
     {
         _viewModel.SaveTelegramFileFunc = SaveTelegramFileToSelectedFolderAsync;
-        if (this.FindControl<ScrollViewer>("TgListScroll") is { } list)
+        if (this.FindControl<Grid>("TgListContent") is { } list)
         {
             list.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_, e) =>
             {

@@ -2390,12 +2390,13 @@
         </Grid>
       </Border>
       <Grid Grid.Row="1">
-        <!-- chats and archive lists -->
-        <ScrollViewer x:Name="TgListScroll" IsVisible="{Binding IsTgListScreen}">
-          <StackPanel>
+        <!-- Chat lists use a constrained viewport so ListBox can virtualize rows. -->
+        <Grid x:Name="TgListContent" IsVisible="{Binding IsTgListScreen}" RowDefinitions="Auto,Auto,*">
+          <StackPanel Grid.Row="0">
             <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsTgLoading}"/>
             <TextBlock Text="{Binding TgStatus}" IsVisible="{Binding HasTgStatus}" Foreground="#91A0AF" FontSize="13" Margin="16,12" TextWrapping="Wrap"/>
-            <ItemsControl ItemsSource="{Binding TelegramFileHits}" IsVisible="{Binding HasTelegramFileHits}">
+            <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto" IsVisible="{Binding HasTelegramFileHits}">
+              <ItemsControl ItemsSource="{Binding TelegramFileHits}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14,10" Background="Transparent"
@@ -2413,8 +2414,9 @@
                   </Button>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <Border Tag="tg-archive" IsVisible="{Binding HasTgArchive}" Padding="16,10" Background="Transparent">
+              </ItemsControl>
+            </ScrollViewer>
+            <Border Tag="tg-archive" Grid.Row="1" IsVisible="{Binding HasTgArchive}" Padding="16,10" Background="Transparent">
               <Grid ColumnDefinitions="52,*" ColumnSpacing="12">
                 <Border Width="52" Height="52" CornerRadius="26" Background="#293847">
                   <TextBlock Text="▣" FontSize="22" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -2425,8 +2427,11 @@
                 </StackPanel>
               </Grid>
             </Border>
-            <ItemsControl ItemsSource="{Binding TgChats}" IsVisible="{Binding IsTgChatsScreen}">
-              <ItemsControl.ItemTemplate>
+            <ListBox x:Name="TgChatsList" ItemsSource="{Binding TgChats}" IsVisible="{Binding IsTgChatsScreen}"
+                     SelectionMode="Single" SelectionChanged="TgChatListSelectionChanged"
+                     Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden">
+              <ListBox.ItemTemplate>
                 <DataTemplate>
                   <Border Background="Transparent" Padding="16,9">
                     <Grid ColumnDefinitions="52,*,Auto" ColumnSpacing="12">
@@ -2449,10 +2454,27 @@
                     </Grid>
                   </Border>
                 </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <ItemsControl ItemsSource="{Binding TgArchivedChats}" IsVisible="{Binding IsTgArchiveScreen}">
-              <ItemsControl.ItemTemplate>
+              </ListBox.ItemTemplate>
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><VirtualizingStackPanel CacheLength="1"/></ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem">
+                  <Setter Property="Padding" Value="0"/>
+                  <Setter Property="Margin" Value="0"/>
+                  <Setter Property="Background" Value="Transparent"/>
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                </Style>
+                <Style Selector="ListBoxItem:selected">
+                  <Setter Property="Background" Value="Transparent"/>
+                </Style>
+              </ListBox.Styles>
+            </ListBox>
+            <ListBox x:Name="TgArchivedList" ItemsSource="{Binding TgArchivedChats}" IsVisible="{Binding IsTgArchiveScreen}"
+                     SelectionMode="Single" SelectionChanged="TgChatListSelectionChanged"
+                     Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden">
+              <ListBox.ItemTemplate>
                 <DataTemplate>
                   <Border Background="Transparent" Padding="16,9">
                     <Grid ColumnDefinitions="52,*,Auto" ColumnSpacing="12">
@@ -2470,10 +2492,24 @@
                     </Grid>
                   </Border>
                 </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+              </ListBox.ItemTemplate>
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><VirtualizingStackPanel CacheLength="1"/></ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem">
+                  <Setter Property="Padding" Value="0"/>
+                  <Setter Property="Margin" Value="0"/>
+                  <Setter Property="Background" Value="Transparent"/>
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                </Style>
+                <Style Selector="ListBoxItem:selected">
+                  <Setter Property="Background" Value="Transparent"/>
+                </Style>
+              </ListBox.Styles>
+            </ListBox>
           </StackPanel>
-        </ScrollViewer>
+        </Grid>
         <!-- forward: pick where to send the selected messages -->
         <ScrollViewer IsVisible="{Binding IsTgForwardScreen}">
           <ItemsControl ItemsSource="{Binding TgForwardTargets}">
