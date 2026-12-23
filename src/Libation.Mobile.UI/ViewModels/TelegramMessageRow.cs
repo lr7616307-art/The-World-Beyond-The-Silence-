@@ -9,11 +9,11 @@ namespace Libation.Mobile.UI.ViewModels;
 /// <summary>One message in a chat, drawn like a Telegram X bubble: text, photo, or an audio / zip file card.</summary>
 public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSender, string replyText = "") : INotifyPropertyChanged
 {
-    private static readonly IBrush Mine = new SolidColorBrush(Color.Parse("#EFFDDE"));
-    private static readonly IBrush Theirs = new SolidColorBrush(Color.Parse("#FFFFFF"));
-    private static readonly IBrush PickedRow = new SolidColorBrush(Color.Parse("#554C7DA8"));
+    private static readonly IBrush Mine = new SolidColorBrush(Color.Parse("#2B5278"));
+    private static readonly IBrush Theirs = new SolidColorBrush(Color.Parse("#182533"));
+    private static readonly IBrush PickedRow = new SolidColorBrush(Color.Parse("#553390EC"));
     private static readonly IBrush Clear = Brushes.Transparent;
-    private static readonly string[] SenderColors = ["#C03D33", "#4FAD2D", "#D09306", "#168ACD", "#8544D6", "#CD4073", "#2996AD", "#CE671B"];
+    private static readonly string[] SenderColors = ["#FF8A80", "#A5D6A7", "#FFD180", "#80D8FF", "#CFB3FF", "#F48FB1", "#80CBC4", "#FFAB91"];
     private bool _isSelected, _selectMode, _showDate;
     private string? _previewPath;
 
