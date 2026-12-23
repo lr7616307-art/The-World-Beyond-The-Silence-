@@ -2174,8 +2174,7 @@ public partial class MainView : UserControl
             Avalonia.Threading.Dispatcher.UIThread.Post(() => box.Focus());
     }
 
-    private void AddSectionAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenAudibleAddPage();
-    private void AddSectionFreeLibraryClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenFreeLibraryAddPage();
+    private void FreeLibraryAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenAudibleAddPage();
 
     private void LibrarySourceAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SelectLibrarySourceAtTop(0);
     private void LibrarySourceTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SelectLibrarySourceAtTop(1);
