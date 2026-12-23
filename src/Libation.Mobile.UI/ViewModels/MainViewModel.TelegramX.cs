@@ -19,6 +19,9 @@ public sealed partial class MainViewModel
     private string _tgStatus = string.Empty;
     private bool _tgSearchOpen;
     private const int TgAvatarFetchConcurrency = 4;
+    private const int TgAvatarPageSize = 24;
+    private readonly SemaphoreSlim _tgAvatarLoadGate = new(1, 1);
+    private readonly HashSet<long> _tgAvatarAttempted = [];
     private CancellationTokenSource? _tgAvatarLoadCts;
 
     public bool IsTelegramFullScreen => _tgScreen != TgScreen.None;
@@ -64,6 +67,9 @@ public sealed partial class MainViewModel
     public async Task OpenTelegramFullAsync()
     {
         if (_telegramCatalogue is null) return;
+        CancelTgAvatarLoading();
+        _tgAvatarAttempted.Clear();
+        _tgAvatarLoadCts = new CancellationTokenSource();
         _tgScreen = TgScreen.Chats;
         IsTgSearchOpen = false;
         RaiseTgScreen();
@@ -86,7 +92,9 @@ public sealed partial class MainViewModel
             foreach (var item in _tgAllMain.Concat(_tgAllArchived)) TelegramChats.Add(item);
             RefreshTgLists();
             TgStatus = _tgAllMain.Count + _tgAllArchived.Count == 0 ? "No chats found in this Telegram account." : string.Empty;
-            _ = LoadTgAvatarsAsync(_tgAllMain.Concat(_tgAllArchived).ToList());
+            // Load only the first page for the visible chat list. The archive is loaded
+            // on demand when opened, and later pages follow the list's scroll position.
+            _ = LoadTgAvatarPageAsync(TgChats.Take(TgAvatarPageSize).ToList());
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -101,46 +109,89 @@ public sealed partial class MainViewModel
         LastDate = c.LastDateUnix > 0 ? DateTimeOffset.FromUnixTimeSeconds(c.LastDateUnix) : null
     };
 
-    private async Task LoadTgAvatarsAsync(IReadOnlyList<TelegramChatItem> items)
+    private async Task LoadTgAvatarPageAsync(IReadOnlyList<TelegramChatItem> items)
     {
         var catalogue = _telegramCatalogue;
-        if (catalogue is null || items.Count == 0) return;
+        var cancellation = _tgAvatarLoadCts;
+        if (catalogue is null || cancellation is null || items.Count == 0 || !IsTelegramFullScreen)
+            return;
+        var token = cancellation.Token;
 
-        var cancellation = new CancellationTokenSource();
-        var previous = Interlocked.Exchange(ref _tgAvatarLoadCts, cancellation);
-        previous?.Cancel();
+        // Ignore scroll bursts while a page is in flight instead of queuing many
+        // redundant requests behind the semaphore.
+        if (!await _tgAvatarLoadGate.WaitAsync(0))
+            return;
 
-        using var concurrency = new SemaphoreSlim(TgAvatarFetchConcurrency);
         try
         {
-            var loads = items.Select(async item =>
+            var pending = items
+                .Where(item => string.IsNullOrEmpty(item.AvatarPath) && !_tgAvatarAttempted.Contains(item.Id))
+                .Take(TgAvatarPageSize)
+                .ToList();
+            if (pending.Count == 0)
+                return;
+
+            using var concurrency = new SemaphoreSlim(TgAvatarFetchConcurrency);
+            var results = await Task.WhenAll(pending.Select(async item =>
             {
-                await concurrency.WaitAsync(cancellation.Token);
+                await concurrency.WaitAsync(token);
                 try
                 {
-                    var path = await catalogue.GetChatAvatarAsync(item.Id, TelegramAvatarDirectory, cancellation.Token);
-                    if (path is not null && !cancellation.IsCancellationRequested && IsTelegramFullScreen)
-                        item.AvatarPath = path;
+                    var path = await catalogue.GetChatAvatarAsync(item.Id, TelegramAvatarDirectory, token);
+                    return (Item: item, Path: path, Completed: true);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    return (Item: item, Path: (string?)null, Completed: false);
                 }
                 finally
                 {
                     concurrency.Release();
                 }
-            });
+            }));
 
-            await Task.WhenAll(loads);
+            foreach (var result in results)
+            {
+                if (!result.Completed)
+                    continue;
+                _tgAvatarAttempted.Add(result.Item.Id);
+                if (result.Path is not null && !token.IsCancellationRequested && IsTelegramFullScreen)
+                    result.Item.AvatarPath = result.Path;
+            }
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-        catch (Exception) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally
         {
-            Interlocked.CompareExchange(ref _tgAvatarLoadCts, null, cancellation);
-            cancellation.Dispose();
+            _tgAvatarLoadGate.Release();
         }
     }
 
+    /// <summary>Loads the next small page for whichever Telegram chat list is visible.</summary>
+    public Task LoadMoreTgAvatarsAsync(bool archived)
+    {
+        if (!IsTelegramFullScreen || archived != (_tgScreen == TgScreen.Archive))
+            return Task.CompletedTask;
+
+        var source = archived ? TgArchivedChats : TgChats;
+        var nextPage = source
+            .Where(item => string.IsNullOrEmpty(item.AvatarPath) && !_tgAvatarAttempted.Contains(item.Id))
+            .Take(TgAvatarPageSize)
+            .ToList();
+        return LoadTgAvatarPageAsync(nextPage);
+    }
+
     private void CancelTgAvatarLoading()
-        => Interlocked.Exchange(ref _tgAvatarLoadCts, null)?.Cancel();
+    {
+        var cancellation = Interlocked.Exchange(ref _tgAvatarLoadCts, null);
+        if (cancellation is null)
+            return;
+        cancellation.Cancel();
+        cancellation.Dispose();
+    }
 
     /// <summary>Applies the search box to both lists (chat names; message results come from the search code above).</summary>
     private void RefreshTgLists()
@@ -159,6 +210,7 @@ public sealed partial class MainViewModel
     {
         _tgScreen = TgScreen.Archive;
         RaiseTgScreen();
+        _ = LoadTgAvatarPageAsync(TgArchivedChats.Take(TgAvatarPageSize).ToList());
     }
 
     /// <summary>Swiping a chat: archive it, or take it back out of the archive.</summary>

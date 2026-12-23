@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Markup.Xaml;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using Libation.Mobile.Core;
 using Libation.Mobile.UI.ViewModels;
@@ -18,6 +19,7 @@ public partial class MainView : UserControl
     private readonly System.Diagnostics.Stopwatch _viewConstructionClock = System.Diagnostics.Stopwatch.StartNew();
     private static WeakReference<MainView>? _activeView;
     private static IStorageProvider? _lastStorageProvider;
+    private readonly HashSet<ScrollViewer> _tgAvatarScrollViewers = [];
 
     /// <summary>
     /// The folder picker/SAF provider belongs to the window. A running download can outlive the
@@ -331,6 +333,29 @@ public partial class MainView : UserControl
         {
             AttachAudibleSignInPanel();
             RefreshTelegramXAddon();
+        }, DispatcherPriority.Background);
+    }
+
+    private void TgAvatarListLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not ListBox list)
+            return;
+
+        // ListBox owns its ScrollViewer; observing that internal viewer preserves
+        // virtualization (there is deliberately no outer ScrollViewer).
+        Dispatcher.UIThread.Post(() =>
+        {
+            var scroller = list.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            if (scroller is null || !_tgAvatarScrollViewers.Add(scroller))
+                return;
+
+            var archived = list.Name == "TgArchivedList";
+            scroller.ScrollChanged += (_, _) =>
+            {
+                var remaining = scroller.Extent.Height - (scroller.Offset.Y + scroller.Viewport.Height);
+                if (remaining <= 420)
+                    _ = _viewModel.LoadMoreTgAvatarsAsync(archived);
+            };
         }, DispatcherPriority.Background);
     }
 
