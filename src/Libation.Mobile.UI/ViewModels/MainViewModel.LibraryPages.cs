@@ -45,7 +45,6 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsLibriVoxDetailsPage));
         OnPropertyChanged(nameof(IsLibriVoxCataloguePage));
         OnPropertyChanged(nameof(IsMainNavigationVisible));
-        OnPropertyChanged(nameof(HasMiniPlayer));
         OnPropertyChanged(nameof(IsAudiobookBayDetailsPage));
         OnPropertyChanged(nameof(IsAudiobookBaySearchPage));
         OnPropertyChanged(nameof(IsAudiobookBayLatestPage));
