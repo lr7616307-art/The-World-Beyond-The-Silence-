@@ -2503,31 +2503,31 @@
                          HorizontalAlignment="Center" TextWrapping="Wrap" Margin="10"/>
             </StackPanel>
             <ScrollViewer Grid.Row="1" x:Name="TgChatScroll">
-                <ItemsControl ItemsSource="{Binding TelegramChannelFiles}" Margin="6,6,6,10">
+                <ItemsControl ItemsSource="{Binding TelegramChannelFiles}" Margin="8,8,8,12">
                   <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel CacheLength="0.5"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
                     <DataTemplate>
                       <StackPanel>
-                        <Border IsVisible="{Binding ShowDate}" Background="#293847" CornerRadius="12" Padding="10,3" Margin="0,10,0,6" HorizontalAlignment="Center">
-                          <TextBlock Text="{Binding DateHeader}" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                        <Border IsVisible="{Binding ShowDate}" Background="#263B4C" CornerRadius="12" Padding="12,5" Margin="0,13,0,8" HorizontalAlignment="Center">
+                          <TextBlock Text="{Binding DateHeader}" FontSize="11.5" FontWeight="SemiBold" Foreground="#CBD9E5"/>
                         </Border>
-                        <Border Background="{Binding RowFill}" Padding="2,2">
+                        <Border Background="{Binding RowFill}" Padding="2,3">
                           <Grid ColumnDefinitions="Auto,*">
                             <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11" Margin="4,0,6,0" VerticalAlignment="Center"
                                     IsVisible="{Binding SelectMode}" Background="{Binding RowFill}" BorderBrush="#E4E6F0" BorderThickness="2">
                               <TextBlock Text="✓" FontSize="13" FontWeight="Bold" Foreground="#3390EC" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsSelected}"/>
                             </Border>
-                            <Border Grid.Column="1" HorizontalAlignment="{Binding Align}" MaxWidth="300" CornerRadius="{Binding BubbleCorners}" Background="{Binding Fill}" Padding="9,6,9,5" BoxShadow="0 1 1 0 #22000000">
-                              <StackPanel Spacing="3">
-                                <TextBlock Text="{Binding Sender}" IsVisible="{Binding HasSender}" FontSize="13" FontWeight="SemiBold" Foreground="{Binding SenderBrush}"/>
-                                <Grid ColumnDefinitions="3,*" IsVisible="{Binding HasReply}">
-                                  <Border Background="#3390EC" CornerRadius="2"/>
-                                  <TextBlock Grid.Column="1" Text="{Binding ReplyText}" FontSize="13" Foreground="#3390EC" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="6,0,0,0"/>
+                            <Border Grid.Column="1" HorizontalAlignment="{Binding Align}" MaxWidth="316" CornerRadius="{Binding BubbleCorners}" Background="{Binding Fill}" Padding="12,8,12,7" Margin="3,2" BorderBrush="#304252" BorderThickness="1" BoxShadow="0 1 1 0 #22000000">
+                              <StackPanel Spacing="5">
+                                <TextBlock Text="{Binding Sender}" IsVisible="{Binding HasSender}" FontSize="12.5" FontWeight="Bold" Foreground="{Binding SenderBrush}"/>
+                                <Grid ColumnDefinitions="3,*" IsVisible="{Binding HasReply}" Margin="0,1,0,2">
+                                  <Border Background="#6AADEB" CornerRadius="2"/>
+                                  <TextBlock Grid.Column="1" Text="{Binding ReplyText}" FontSize="12.5" FontWeight="SemiBold" Foreground="#9CCBFF" MaxLines="2" TextTrimming="CharacterEllipsis" Margin="6,0,0,0"/>
                                 </Grid>
-                                <Border IsVisible="{Binding IsPhoto}" Width="{Binding PhotoWidth}" Height="{Binding PhotoHeight}" CornerRadius="8" ClipToBounds="True" Background="#263442">
+                                <Border IsVisible="{Binding IsPhoto}" Width="{Binding PhotoWidth}" Height="{Binding PhotoHeight}" CornerRadius="10" ClipToBounds="True" Background="#263442">
                                   <ctl:AsyncCoverImage CoverPath="{Binding PreviewPath}" DecodeWidth="520" Stretch="UniformToFill" IsVisible="{Binding HasPreview}"/>
                                 </Border>
-                                <Button IsVisible="{Binding IsVideo}" Padding="0" Background="#182533" BorderThickness="0" CornerRadius="{Binding VideoCorners}" ClipToBounds="True"
+                                <Button IsVisible="{Binding IsVideo}" Padding="0" Background="#1B2B3A" BorderThickness="0" CornerRadius="{Binding VideoCorners}" ClipToBounds="True"
                                         Width="{Binding VideoWidth}" Height="{Binding VideoHeight}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                                         IsHitTestVisible="False">
                                   <Grid>
@@ -2544,7 +2544,7 @@
                                   </Grid>
                                 </Button>
                                 <Grid ColumnDefinitions="48,*" ColumnSpacing="10" IsVisible="{Binding HasFileCard}" MinWidth="220">
-                                  <Button Width="48" Height="48" Padding="0" CornerRadius="24" ClipToBounds="True" Background="#3390EC"
+                                  <Button Width="48" Height="48" Padding="0" CornerRadius="24" ClipToBounds="True" Background="#2F6FA5"
                                           IsHitTestVisible="False"
                                           HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
                                     <Grid>
@@ -2556,12 +2556,12 @@
                                     </Grid>
                                   </Button>
                                   <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                                    <TextBlock Text="{Binding FileName}" FontSize="15" FontWeight="SemiBold" Foreground="#E8EDF2" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding Details}" FontSize="13" Foreground="#91A0AF"/>
+                                    <TextBlock Text="{Binding FileName}" FontSize="14.5" FontWeight="SemiBold" Foreground="#F0F4F8" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding Details}" FontSize="12.5" Foreground="#B0BFCC"/>
                                   </StackPanel>
                                 </Grid>
-                                <TextBlock Text="{Binding Text}" IsVisible="{Binding HasText}" FontSize="16" Foreground="#E8EDF2" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding Time}" FontSize="11" Foreground="#A8B8C8" HorizontalAlignment="Right"/>
+                                <TextBlock Text="{Binding Text}" IsVisible="{Binding HasText}" FontSize="15.5" Foreground="#F0F4F8" TextWrapping="Wrap" Margin="0,1,0,0"/>
+                                <TextBlock Text="{Binding Time}" FontSize="10.5" Foreground="#B8C6D2" HorizontalAlignment="Right"/>
                               </StackPanel>
                             </Border>
                           </Grid>
@@ -2577,19 +2577,19 @@
               <Path Width="18" Height="18" Stretch="Uniform" Data="M 5,9 L 12,16 L 19,9" Stroke="#E8EDF2" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
             </Button>
           </Grid>
-          <StackPanel Grid.Row="1" Background="#17212B">
-            <Grid ColumnDefinitions="3,*,Auto" IsVisible="{Binding HasTgReply}" Margin="12,8,4,0">
-              <Border Background="#3390EC" CornerRadius="2"/>
+          <StackPanel Grid.Row="1" Background="#17212B" Spacing="1">
+            <Grid ColumnDefinitions="3,*,Auto" IsVisible="{Binding HasTgReply}" Margin="12,10,8,2">
+              <Border Background="#6AADEB" CornerRadius="2"/>
               <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                <TextBlock Text="{Binding TgReplyTitle}" FontSize="13" FontWeight="SemiBold" Foreground="#3390EC" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Text="{Binding TgReplyText}" FontSize="13" Foreground="#91A0AF" MaxLines="1" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding TgReplyTitle}" FontSize="13" FontWeight="Bold" Foreground="#8FC5F7" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding TgReplyText}" FontSize="12.5" Foreground="#B0BFCC" MaxLines="1" TextTrimming="CharacterEllipsis"/>
               </StackPanel>
               <Button Grid.Column="2" Background="Transparent" BorderThickness="0" Padding="10" Click="TgReplyCancelClicked">
                 <Path Width="14" Height="14" Stretch="Uniform" Data="M 5,5 L 19,19 M 19,5 L 5,19" Stroke="#E8EDF2" StrokeThickness="2.4" StrokeLineCap="Round"/>
               </Button>
             </Grid>
-            <Grid ColumnDefinitions="*,Auto" Margin="8,6,8,8" ColumnSpacing="6">
-              <Border Grid.Column="0" Background="#243442" CornerRadius="24" MinHeight="48">
+            <Grid ColumnDefinitions="*,Auto" Margin="10,7,10,10" ColumnSpacing="8">
+              <Border Grid.Column="0" Background="#1B2A38" BorderBrush="#34495B" BorderThickness="1" CornerRadius="25" MinHeight="50" Padding="2">
                 <Border.Styles>
                   <Style Selector="TextBox /template/ Border#PART_BorderElement"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/></Style>
                   <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/></Style>
@@ -2597,13 +2597,13 @@
                 </Border.Styles>
                 <Grid ColumnDefinitions="*,Auto,Auto">
                   <TextBox x:Name="TgComposeBox" Grid.Column="0" Margin="14,0,0,0" PlaceholderText="Message" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="132"
-                           Background="Transparent" Foreground="#E8EDF2" BorderThickness="0" VerticalAlignment="Center" MinHeight="44"
+                           Background="Transparent" Foreground="#F0F4F8" FontSize="15.5" BorderThickness="0" VerticalAlignment="Center" MinHeight="46"
                            Text="{Binding TelegramCompose, UpdateSourceTrigger=PropertyChanged}"/>
-                  <Button Grid.Column="1" Width="36" Height="44" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Bottom"
+                  <Button Grid.Column="1" Width="38" Height="46" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Bottom"
                           HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="TgComposeExpandClicked" ToolTip.Tip="Write in full page">
                     <Path Width="16" Height="16" Stretch="Uniform" Data="M 14,3 H 21 V 10 M 21,3 L 13,11 M 10,21 H 3 V 14 M 3,21 L 11,13" Stroke="#A8B8C8" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
                   </Button>
-                  <Button Grid.Column="2" Width="44" Height="44" Padding="0" CornerRadius="22" Background="Transparent" BorderThickness="0" VerticalAlignment="Bottom"
+                  <Button Grid.Column="2" Width="46" Height="46" Padding="0" CornerRadius="23" Background="Transparent" BorderThickness="0" VerticalAlignment="Bottom"
                           HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="TgAttachClicked" ToolTip.Tip="Send a file">
                     <Path Width="22" Height="22" Stretch="Uniform" Data="M 16,7 L 8,15 C 6.5,16.5 8.5,18.5 10,17 L 19,8 C 21.5,5.5 17.5,1.5 15,4 L 6,13 C 2.5,16.5 8,22 11.5,18.5 L 18,12" Stroke="#A8B8C8" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
                   </Button>
@@ -2616,8 +2616,8 @@
               </Button>
             </Grid>
           </StackPanel>
-          <Grid Grid.RowSpan="2" Background="#17212B" IsVisible="{Binding IsTgComposeExpanded}" RowDefinitions="Auto,*">
-            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Background="#243442">
+          <Grid Grid.RowSpan="2" Background="#101B25" IsVisible="{Binding IsTgComposeExpanded}" RowDefinitions="Auto,*">
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Background="#1B2A38">
               <Button Grid.Column="0" Width="48" Height="48" Padding="0" Background="Transparent" BorderThickness="0" Click="TgComposeCollapseClicked"
                       HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
                 <Path Width="16" Height="16" Stretch="Uniform" Data="M 21,3 L 14,10 M 14,4 V 10 H 20 M 3,21 L 10,14 M 4,14 H 10 V 20" Stroke="#3390EC" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
@@ -2628,18 +2628,18 @@
                 <Path Width="20" Height="20" Stretch="Uniform" Data="M 3,3 L 21,12 L 3,21 L 6,12 Z" Fill="White"/>
               </Button>
             </Grid>
-            <TextBox Grid.Row="1" x:Name="TgComposeFullBox" PlaceholderText="Message" AcceptsReturn="True" TextWrapping="Wrap" Margin="12"
-                     Background="Transparent" Foreground="#E8EDF2" BorderThickness="0" VerticalContentAlignment="Top"
+            <TextBox Grid.Row="1" x:Name="TgComposeFullBox" PlaceholderText="Message" AcceptsReturn="True" TextWrapping="Wrap" Margin="14"
+                     Background="Transparent" Foreground="#F0F4F8" FontSize="16" BorderThickness="0" VerticalContentAlignment="Top"
                      Text="{Binding TelegramCompose, UpdateSourceTrigger=PropertyChanged}"/>
           </Grid>
           <Border Grid.RowSpan="2" Background="#99000000" IsVisible="{Binding IsTgDeleteConfirmVisible}">
-            <Border Background="White" CornerRadius="14" Padding="20,18" Margin="32" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border Background="#1B2B3A" BorderBrush="#40576A" BorderThickness="1" CornerRadius="16" Padding="20,18" Margin="32" HorizontalAlignment="Center" VerticalAlignment="Center">
               <StackPanel Spacing="14" MinWidth="240">
-                <TextBlock Text="{Binding TgDeleteConfirmText}" FontSize="17" FontWeight="SemiBold" Foreground="#E8EDF2" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding TgDeleteConfirmText}" FontSize="17" FontWeight="SemiBold" Foreground="#F0F4F8" TextWrapping="Wrap"/>
                 <TextBlock Text="This cannot be undone." FontSize="13" Foreground="#91A0AF"/>
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                  <Button Grid.Column="0" Content="Cancel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#243442" Foreground="#3390EC" Click="TgDeleteCancelClicked"/>
-                  <Button Grid.Column="1" Content="Delete" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#E5484D" Foreground="White" Click="TgDeleteConfirmClicked"/>
+                  <Button Grid.Column="0" Content="Cancel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#263B4C" Foreground="#9CCBFF" CornerRadius="10" Click="TgDeleteCancelClicked"/>
+                  <Button Grid.Column="1" Content="Delete" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#D94C55" Foreground="White" CornerRadius="10" Click="TgDeleteConfirmClicked"/>
                 </Grid>
               </StackPanel>
             </Border>
