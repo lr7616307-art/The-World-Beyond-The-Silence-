@@ -63,7 +63,7 @@ public sealed class LibrarySourceTabsTests
     }
 
     [Fact]
-    public async Task AddButton_KeepsAudibleSearchAndShowsPickerForFreeLibrary()
+    public async Task AddButton_FromEitherLibrarySection_OpensTheSameUnifiedPicker()
     {
         var (vm, dir) = await CreateAsync();
         try
@@ -71,10 +71,21 @@ public sealed class LibrarySourceTabsTests
             vm.SelectTab(1);
             vm.SelectLibrarySource(0);
             vm.OpenLibraryMenu();
-            Assert.True(vm.IsAudibleSearchPage);
+            Assert.True(vm.IsFreeLibraryPickerPage);
+            Assert.False(vm.IsAudibleSearchPage);
 
             vm.SelectLibrarySource(1);
             vm.OpenLibraryMenu();
+            Assert.True(vm.IsFreeLibraryPickerPage);
+            Assert.False(vm.IsAudibleSearchPage);
+
+            // The Audible card opens the existing provider-specific catalogue search.
+            vm.OpenAudibleAddPage();
+            Assert.True(vm.IsAudibleSearchPage);
+            Assert.False(vm.IsFreeLibraryPickerPage);
+
+            // The Free Library Add entry point returns to the same shared picker.
+            vm.OpenFreeLibraryAddPage();
             Assert.True(vm.IsFreeLibraryPickerPage);
         }
         finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
