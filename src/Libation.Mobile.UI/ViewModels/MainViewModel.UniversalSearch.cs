@@ -33,6 +33,11 @@ public sealed partial class MainViewModel
             if (_universalSearchQuery == next) return;
             _universalSearchQuery = next;
             OnPropertyChanged();
+            UniversalSearchResults.Clear();
+            VisibleUniversalSearchResults.Clear();
+            IsUniversalSearchBusy = false;
+            UniversalSearchStatus = string.Empty;
+            OnPropertyChanged(nameof(HasNoUniversalSearchResults));
             _ = DebounceUniversalSearchAsync(next);
         }
     }
@@ -81,6 +86,8 @@ public sealed partial class MainViewModel
         if (previous is null) return;
         try { previous.Cancel(); }
         catch (ObjectDisposedException) { }
+        IsUniversalSearchBusy = false;
+        UniversalSearchStatus = string.Empty;
     }
 
     private async Task DebounceUniversalSearchAsync(string query)
@@ -319,7 +326,18 @@ public sealed partial class MainViewModel
             if (result.ProviderPayload is TelegramSearchHit hit)
             {
                 if (_telegramCatalogue is { } telegramCatalogue)
-                    bytes = await telegramCatalogue.DownloadMessagePreviewAsync(hit.ChatId, hit.MessageId, token);
+                {
+                    var previewPath = await telegramCatalogue.GetMessagePreviewAsync(hit.ChatId, hit.MessageId, directory, token);
+                    if (!string.IsNullOrWhiteSpace(previewPath))
+                    {
+                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            if (generation == Volatile.Read(ref _universalSearchGeneration) && !token.IsCancellationRequested)
+                                result.CoverPath = previewPath;
+                        });
+                        return;
+                    }
+                }
             }
             else if (Uri.TryCreate(result.CoverImageUrl, UriKind.Absolute, out var uri)
                      && uri.Scheme == Uri.UriSchemeHttps)
