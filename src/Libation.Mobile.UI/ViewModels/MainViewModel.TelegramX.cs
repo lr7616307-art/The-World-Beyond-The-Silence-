@@ -18,6 +18,8 @@ public sealed partial class MainViewModel
     private bool _tgLoading;
     private string _tgStatus = string.Empty;
     private bool _tgSearchOpen;
+    private const int TgAvatarFetchConcurrency = 4;
+    private CancellationTokenSource? _tgAvatarLoadCts;
 
     public bool IsTelegramFullScreen => _tgScreen != TgScreen.None;
     public bool IsTgChatsScreen => _tgScreen == TgScreen.Chats;
@@ -101,18 +103,44 @@ public sealed partial class MainViewModel
 
     private async Task LoadTgAvatarsAsync(IReadOnlyList<TelegramChatItem> items)
     {
-        if (_telegramCatalogue is null) return;
+        var catalogue = _telegramCatalogue;
+        if (catalogue is null || items.Count == 0) return;
+
+        var cancellation = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref _tgAvatarLoadCts, cancellation);
+        previous?.Cancel();
+
+        using var concurrency = new SemaphoreSlim(TgAvatarFetchConcurrency);
         try
         {
-            foreach (var item in items)
+            var loads = items.Select(async item =>
             {
-                if (!IsTelegramFullScreen) break;
-                var path = await Task.Run(() => _telegramCatalogue.GetChatAvatarAsync(item.Id, TelegramAvatarDirectory));
-                if (path is not null) item.AvatarPath = path;
-            }
+                await concurrency.WaitAsync(cancellation.Token);
+                try
+                {
+                    var path = await catalogue.GetChatAvatarAsync(item.Id, TelegramAvatarDirectory, cancellation.Token);
+                    if (path is not null && !cancellation.IsCancellationRequested && IsTelegramFullScreen)
+                        item.AvatarPath = path;
+                }
+                finally
+                {
+                    concurrency.Release();
+                }
+            });
+
+            await Task.WhenAll(loads);
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception) { }
+        finally
+        {
+            Interlocked.CompareExchange(ref _tgAvatarLoadCts, null, cancellation);
+            cancellation.Dispose();
+        }
     }
+
+    private void CancelTgAvatarLoading()
+        => Interlocked.Exchange(ref _tgAvatarLoadCts, null)?.Cancel();
 
     /// <summary>Applies the search box to both lists (chat names; message results come from the search code above).</summary>
     private void RefreshTgLists()
@@ -176,6 +204,7 @@ public sealed partial class MainViewModel
                 _tgScreen = TgScreen.Chats;
                 break;
             default:
+                CancelTgAvatarLoading();
                 _fileSearchCts?.Cancel();
                 IsTgSearchOpen = false;
                 _tgScreen = TgScreen.None;
