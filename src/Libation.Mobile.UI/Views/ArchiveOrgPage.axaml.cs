@@ -20,6 +20,32 @@ public partial class ArchiveOrgPage : UserControl
     public event Action<Uri>? OpenOriginalRequested { add => vm.OpenOriginalRequested += value; remove => vm.OpenOriginalRequested -= value; }
     public event Action<string>? ShareRequested { add => vm.ShareRequested += value; remove => vm.ShareRequested -= value; }
     public event Action? CloseRequested;
+
+    /// <summary>Handles Android Back using the same nested history as the visible page.</summary>
+    public bool TryHandleSystemBack()
+    {
+        if (vm.IsDownloadSelectionVisible)
+        {
+            vm.BackFromDownloadSelection();
+            return true;
+        }
+        if (vm.IsDetailsVisible)
+        {
+            vm.BackFromDetails();
+            return true;
+        }
+        if (vm.IsSearchSectionVisible || vm.IsCatalogueSectionVisible)
+        {
+            vm.OpenDiscoverSection();
+            return true;
+        }
+        if (vm.IsDiscoverVisible)
+        {
+            CloseRequested?.Invoke();
+            return true;
+        }
+        return false;
+    }
     private void CloseClicked(object? s, RoutedEventArgs e) => CloseRequested?.Invoke();
     private async void OpenSearchClicked(object? s, RoutedEventArgs e)
     {
