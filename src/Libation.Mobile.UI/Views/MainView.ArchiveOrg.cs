@@ -18,6 +18,7 @@ public partial class MainView
     private ArchiveOrgStreamingService? _archiveOrgStreaming;
     private ArchiveOrgTrackDownloadService? _archiveOrgTrackDownloads;
     private ArchiveOrgPage? _archiveOrgPage;
+    private ArchiveOrgPage? _universalArchiveOrgPage;
 
     private void EnsureArchiveOrgServices()
     {
@@ -47,18 +48,7 @@ public partial class MainView
         _viewModel.OpenFreeLibraryArchiveOrg();
         EnsureArchiveOrgServices();
         if (_archiveOrgPage is null)
-        {
-            var page = new ArchiveOrgPage(_archiveOrgCatalogue!, _archiveOrgAccess!, _archiveOrgFileResolver!, _archiveOrgStreaming!);
-            page.CloseRequested += () => _viewModel.CloseLibraryPage();
-            page.AddToLibraryRequested += ArchiveOrgAddToLibraryRequested;
-            page.DownloadItemRequested += ArchiveOrgDownloadItemRequested;
-            page.DownloadTrackRequested += ArchiveOrgDownloadTrackRequested;
-            page.DownloadTracksRequested += ArchiveOrgDownloadTracksRequested;
-            page.PlayTrackRequested += ArchiveOrgPlayTrackRequested;
-            page.OpenOriginalRequested += ArchiveOrgOpenOriginalRequested;
-            page.ShareRequested += ArchiveOrgShareRequested;
-            _archiveOrgPage = page;
-        }
+            _archiveOrgPage = CreateArchiveOrgPage(new ArchiveOrgViewModel(_archiveOrgCatalogue!, _archiveOrgAccess!, _archiveOrgFileResolver!, _archiveOrgStreaming!));
         // Android/Avalonia can leave generated x:Name fields unset even after XAML loads.
         // Resolve the host from the live visual tree, as the other MainView controls do.
         var pageHost = ResolveControl(ArchiveOrgPageHost, "ArchiveOrgPageHost")
@@ -313,4 +303,56 @@ public partial class MainView
         var message = string.IsNullOrWhiteSpace(exception.Message) ? exception.GetType().Name : exception.Message.Trim();
         return message.Length > 240 ? message[..240] : message;
     }
+
+    private ArchiveOrgPage CreateArchiveOrgPage(ArchiveOrgViewModel viewModel, bool initialize = true)
+    {
+        var page = new ArchiveOrgPage(viewModel, initialize);
+        page.CloseRequested += () => _viewModel.CloseLibraryPage();
+        page.AddToLibraryRequested += ArchiveOrgAddToLibraryRequested;
+        page.DownloadItemRequested += ArchiveOrgDownloadItemRequested;
+        page.DownloadTrackRequested += ArchiveOrgDownloadTrackRequested;
+        page.DownloadTracksRequested += ArchiveOrgDownloadTracksRequested;
+        page.PlayTrackRequested += ArchiveOrgPlayTrackRequested;
+        page.OpenOriginalRequested += ArchiveOrgOpenOriginalRequested;
+        page.ShareRequested += ArchiveOrgShareRequested;
+        return page;
+    }
+
+    private async Task<IReadOnlyList<UniversalSearchResult>> SearchArchiveOrgUniversalAsync(string query, CancellationToken cancellationToken)
+    {
+        EnsureArchiveOrgServices();
+        var viewModel = new ArchiveOrgViewModel(_archiveOrgCatalogue!, _archiveOrgAccess!, _archiveOrgFileResolver!, _archiveOrgStreaming!);
+        viewModel.OpenSearchSection();
+        viewModel.SearchText = query;
+        await viewModel.SearchAsync();
+        cancellationToken.ThrowIfCancellationRequested();
+        if (viewModel.Results.Count == 0 && viewModel.StatusMessage.StartsWith("Archive.org results could not be loaded", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(viewModel.StatusMessage);
+        return viewModel.Results.Select(item => new UniversalSearchResult(
+            "Archive.org",
+            item.Identifier,
+            item.DisplayTitle,
+            item.DisplayCreator,
+            item.Narrator ?? string.Empty,
+            string.Empty,
+            string.Join(" · ", new[] { item.Language, item.Format }.Where(value => !string.IsNullOrWhiteSpace(value))),
+            string.Empty,
+            "https://archive.org/services/img/" + Uri.EscapeDataString(item.Identifier),
+            new ArchiveOrgUniversalSearchContext(viewModel, item))).ToArray();
+    }
+
+    private async Task OpenUniversalArchiveOrgResultAsync(UniversalSearchResult result)
+    {
+        if (result.ProviderPayload is not ArchiveOrgUniversalSearchContext context) return;
+        _viewModel.OpenFreeLibraryArchiveOrg();
+        EnsureArchiveOrgServices();
+        _universalArchiveOrgPage = CreateArchiveOrgPage(context.ViewModel, initialize: false);
+        var pageHost = ResolveControl(ArchiveOrgPageHost, "ArchiveOrgPageHost")
+            ?? throw new InvalidOperationException("The Archive.org page host is unavailable.");
+        pageHost.Content = _universalArchiveOrgPage;
+        await context.ViewModel.OpenDetailsAsync(context.Item);
+    }
+
+    private sealed record ArchiveOrgUniversalSearchContext(ArchiveOrgViewModel ViewModel, ArchiveOrgSearchItem Item);
+
 }

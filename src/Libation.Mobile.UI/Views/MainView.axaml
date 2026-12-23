@@ -530,6 +530,20 @@
               </Button>
               <TextBlock Grid.Column="1" Text="Add audiobook" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
             </Grid>
+            <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="78" Padding="16,13"
+                    Background="#151027" BorderBrush="#A68CFF" BorderThickness="2" Click="UniversalSearchOpenClicked">
+              <Grid ColumnDefinitions="54,*,Auto" ColumnSpacing="12">
+                <Path Grid.Column="0" Width="38" Height="38" Stretch="Uniform"
+                      Data="M 18,10 A 8,8 0,1,1 2,10 A 8,8 0,1,1 18,10 M 15.7,15.7 L 22,22"
+                      Stroke="#A68CFF" StrokeThickness="2.2" StrokeLineCap="Round"/>
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                  <TextBlock Text="Universal Search" FontSize="16" FontWeight="SemiBold"/>
+                  <TextBlock Text="Search across all sources at once" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/>
+                </StackPanel>
+                <Path Grid.Column="2" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"
+                      Data="M 8 4 L 14 10 L 8 16" Stroke="#A7A1B8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Grid>
+            </Button>
             <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="78" Padding="16,13" Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Click="FreeLibraryAudibleClicked">
               <Grid ColumnDefinitions="54,*,Auto" ColumnSpacing="12">
                 <Path Grid.Column="0" Width="42" Height="42" Stretch="Uniform" Data="M 2,14 L 12,22 L 22,14 M 4,10 C 7,2 17,2 20,10 M 7,12 C 9,7 15,7 17,12 M 10,14 C 11,12 13,12 14,14" Stroke="#FF9900" StrokeThickness="2.8" StrokeLineCap="Round" StrokeJoin="Round"/>
@@ -572,6 +586,113 @@
                 <Path Grid.Column="2" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 14 10 L 8 16" Stroke="#A7A1B8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Grid>
             </Button>
+          </StackPanel>
+
+          <StackPanel IsVisible="{Binding IsUniversalSearchPage}" Spacing="12">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <Button Grid.Column="0" Background="Transparent" BorderThickness="0" Padding="0" Width="40" Height="40" MinWidth="40" MinHeight="40"
+                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Back" Click="LibraryPageBackClicked">
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M 15,4 L 7,12 L 15,20" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Button>
+              <TextBlock Grid.Column="1" Text="Universal Search" FontSize="22" FontWeight="Bold" VerticalAlignment="Center"/>
+            </Grid>
+            <Border CornerRadius="12" Background="#0F0E18" BorderBrush="#A68CFF" BorderThickness="1.5" Padding="10,2">
+              <Grid ColumnDefinitions="30,*,34" ColumnSpacing="6">
+                <Path Grid.Column="0" Width="22" Height="22" Stretch="Uniform" VerticalAlignment="Center"
+                      Data="M 18,10 A 8,8 0,1,1 2,10 A 8,8 0,1,1 18,10 M 15.7,15.7 L 22,22"
+                      Stroke="#A7A1B8" StrokeThickness="2" StrokeLineCap="Round"/>
+                <TextBox x:Name="UniversalSearchBox" Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="2,10"
+                         FontSize="15" PlaceholderText="Search across all sources" Text="{Binding UniversalSearchQuery, UpdateSourceTrigger=PropertyChanged}"/>
+                <Button Grid.Column="2" Width="32" Height="36" MinWidth="32" MinHeight="36" Padding="0"
+                        Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        ToolTip.Tip="Clear search" Click="UniversalSearchClearClicked">
+                  <Path Width="18" Height="18" Stretch="Uniform" Data="M 4 4 L 20 20 M 20 4 L 4 20" Stroke="#A7A1B8" StrokeThickness="2" StrokeLineCap="Round"/>
+                </Button>
+              </Grid>
+            </Border>
+            <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="UniversalFilterAllButton" Tag="All" Content="All" Padding="14,7" MinHeight="34" CornerRadius="18"
+                        Background="#6036A5" BorderBrush="#A68CFF" BorderThickness="1" Foreground="#FFFFFF"
+                        Click="UniversalSearchFilterClicked"/>
+                <Button x:Name="UniversalFilterAudibleButton" Tag="Audible" Content="Audible" Padding="13,7" MinHeight="34" CornerRadius="18"
+                        Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Foreground="#E4E6F0"
+                        Click="UniversalSearchFilterClicked"/>
+                <Button x:Name="UniversalFilterAudiobookBayButton" Tag="Audiobook Bay" Content="Audiobook Bay" Padding="13,7" MinHeight="34" CornerRadius="18"
+                        Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Foreground="#E4E6F0"
+                        Click="UniversalSearchFilterClicked"/>
+                <Button x:Name="UniversalFilterLibriVoxButton" Tag="LibriVox" Content="LibriVox" Padding="13,7" MinHeight="34" CornerRadius="18"
+                        Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Foreground="#E4E6F0"
+                        Click="UniversalSearchFilterClicked"/>
+                <Button x:Name="UniversalFilterTelegramButton" Tag="Telegram" Content="Telegram" Padding="13,7" MinHeight="34" CornerRadius="18"
+                        Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Foreground="#E4E6F0"
+                        Click="UniversalSearchFilterClicked"/>
+                <Button x:Name="UniversalFilterArchiveOrgButton" Tag="Archive.org" Content="Archive.org" Padding="13,7" MinHeight="34" CornerRadius="18"
+                        Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Foreground="#E4E6F0"
+                        Click="UniversalSearchFilterClicked"/>
+              </StackPanel>
+            </ScrollViewer>
+            <TextBlock Text="{Binding UniversalSearchStatus}" IsVisible="{Binding HasUniversalSearchStatus}"
+                       FontSize="11" Opacity="0.72" TextWrapping="Wrap"/>
+            <ItemsControl ItemsSource="{Binding VisibleUniversalSearchResults}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border CornerRadius="12" Padding="10" Margin="0,0,0,8" Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1">
+                    <Grid ColumnDefinitions="96,*,Auto" ColumnSpacing="10">
+                      <Border Grid.Column="0" Width="96" Height="110" CornerRadius="8" ClipToBounds="True"
+                              Background="#171421" BorderBrush="#262338" BorderThickness="1" VerticalAlignment="Center">
+                        <Grid>
+                          <ctl:AsyncCoverImage CoverPath="{Binding CoverPath}" Stretch="UniformToFill"/>
+                          <TextBlock Text="◉" FontSize="28" Foreground="#A68CFF" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                     IsVisible="{Binding HasNoCover}"/>
+                        </Grid>
+                      </Border>
+                      <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <Path Width="22" Height="20" Stretch="Uniform" IsVisible="{Binding IsAudible}"
+                                Data="M 2,14 L 12,22 L 22,14 M 4,10 C 7,2 17,2 20,10 M 7,12 C 9,7 15,7 17,12 M 10,14 C 11,12 13,12 14,14"
+                                Stroke="#FF9900" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
+                          <Path Width="20" Height="20" Stretch="Uniform" IsVisible="{Binding IsTelegram}"
+                                Data="M 22 2 L 11 13 M 22 2 L 15 22 L 11 13 L 2 9 Z"
+                                Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                          <Path Width="20" Height="20" Stretch="Uniform" IsVisible="{Binding IsArchiveOrg}"
+                                Data="M 3 4 L 21 4 L 21 9 L 3 9 Z M 5 9 L 5 20 L 19 20 L 19 9 M 9 13 L 15 13"
+                                Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                          <Path Width="20" Height="20" Stretch="Uniform" IsVisible="{Binding IsAudiobookBay}"
+                                Data="M 12 7 C 9 5 5 5 2 6 L 2 19 C 5 18 9 18 12 20 M 12 7 C 15 5 19 5 22 6 L 22 19 C 19 18 15 18 12 20 M 12 7 L 12 20"
+                                Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                          <Path Width="20" Height="20" Stretch="Uniform" IsVisible="{Binding IsLibriVox}"
+                                Data="M 3 14 L 3 11 A 9 9 0 0 1 21 11 L 21 14 M 3 14 L 7 14 L 7 21 L 5 21 A 2 2 0 0 1 3 19 Z M 21 14 L 17 14 L 17 21 L 19 21 A 2 2 0 0 0 21 19 Z"
+                                Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                          <Border CornerRadius="5" Padding="6,2" Background="#171323" BorderBrush="#A68CFF" BorderThickness="1">
+                            <TextBlock Text="{Binding BadgeText}" FontSize="9" FontWeight="Bold" Foreground="#C8A9FF"/>
+                          </Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2"/>
+                        <TextBlock Text="{Binding Author}" FontSize="12" Opacity="0.8" TextWrapping="Wrap" MaxLines="1"
+                                   IsVisible="{Binding HasAuthor}"/>
+                        <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.7" TextWrapping="Wrap" MaxLines="1"
+                                   IsVisible="{Binding HasNarrator}"/>
+                        <TextBlock Text="{Binding MetadataLine}" FontSize="11" Opacity="0.72" TextWrapping="Wrap"
+                                   IsVisible="{Binding HasMetadataLine}"/>
+                      </StackPanel>
+                      <Button Grid.Column="2" Padding="4,8" MinWidth="54" Background="Transparent" BorderThickness="0"
+                              Foreground="#D4B7FF" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                              Click="UniversalSearchResultOpenClicked">
+                        <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                          <TextBlock Text="Open" FontSize="13" FontWeight="SemiBold"/>
+                          <Path Width="12" Height="16" Stretch="Uniform" Data="M 5 3 L 11 8 L 5 13"
+                                Stroke="#D4B7FF" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+                        </StackPanel>
+                      </Button>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="Search across Audible, Audiobook Bay, LibriVox, Telegram and Archive.org."
+                       IsVisible="{Binding HasNoUniversalSearchResults}" FontSize="12" Opacity="0.65"
+                       TextWrapping="Wrap" Margin="2,14,2,0"/>
           </StackPanel>
 
           <!-- Audible: search the whole catalogue and add a title -->

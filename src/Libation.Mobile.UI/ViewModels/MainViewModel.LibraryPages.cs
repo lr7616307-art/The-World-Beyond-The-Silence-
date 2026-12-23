@@ -3,7 +3,7 @@ using Libation.Mobile.Core;
 
 namespace Libation.Mobile.UI.ViewModels;
 
-public enum LibraryPage { None, FreeLibraryPicker, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayHome, LibriVox, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest, ArchiveOrg, PodcastEpisodes }
+public enum LibraryPage { None, FreeLibraryPicker, UniversalSearch, AudibleSearch, TelegramManage, TelegramChannel, TorrentAdd, AudiobookBayHome, LibriVox, AudiobookBayDetails, AudiobookBaySearch, AudiobookBayLatest, ArchiveOrg, PodcastEpisodes }
 
 /// <summary>The three-dot pages of the Library tab, and uploading a book to Telegram.</summary>
 public sealed partial class MainViewModel
@@ -14,6 +14,7 @@ public sealed partial class MainViewModel
     private bool OverlayFree => !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
     public bool IsLibraryRootVisible => IsAudibleLibraryTab && _libraryPage == LibraryPage.None;
     public bool IsFreeLibraryPickerPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.FreeLibraryPicker;
+    public bool IsUniversalSearchPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.UniversalSearch;
     public bool IsAudibleSearchPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.AudibleSearch;
     public bool IsTelegramManagePage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TelegramManage;
     public bool IsTelegramChannelPage => _selectedTabIndex == 1 && OverlayFree && _libraryPage == LibraryPage.TelegramChannel;
@@ -31,6 +32,7 @@ public sealed partial class MainViewModel
     {
         OnPropertyChanged(nameof(IsLibraryRootVisible));
         OnPropertyChanged(nameof(IsFreeLibraryPickerPage));
+        OnPropertyChanged(nameof(IsUniversalSearchPage));
         OnPropertyChanged(nameof(IsAudibleSearchPage));
         OnPropertyChanged(nameof(IsTelegramManagePage));
         OnPropertyChanged(nameof(IsTelegramChannelPage));
@@ -47,6 +49,21 @@ public sealed partial class MainViewModel
 
     /// <summary>Both Library sections open the same unified source picker.</summary>
     public void OpenLibraryMenu() => OpenFreeLibraryAddPage();
+
+    /// <summary>Opens the one shared search surface for all supported audiobook sources.</summary>
+    public void OpenUniversalSearchPage()
+    {
+        CancelUniversalSearch();
+        _universalSearchFilter = "All";
+        _universalSearchQuery = string.Empty;
+        UniversalSearchResults.Clear();
+        VisibleUniversalSearchResults.Clear();
+        UniversalSearchStatus = string.Empty;
+        OnPropertyChanged(nameof(UniversalSearchQuery));
+        OnPropertyChanged(nameof(HasNoUniversalSearchResults));
+        _libraryPage = LibraryPage.UniversalSearch;
+        RaiseNavigationState();
+    }
 
     /// <summary>Opens Audible catalogue search after the Audible source card is selected.</summary>
     public void OpenAudibleAddPage()
@@ -138,11 +155,13 @@ public sealed partial class MainViewModel
 
     public void CloseLibraryPage()
     {
+        if (_libraryPage == LibraryPage.UniversalSearch) CancelUniversalSearch();
         if (_libraryPage is LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest) ResetAudiobookBayBrowse();
         if (_libraryPage == LibraryPage.TelegramChannel) FocusedTelegramSearchHit = null;
         _libraryPage = _libraryPage switch
         {
             LibraryPage.TelegramChannel => LibraryPage.TelegramManage,
+            LibraryPage.UniversalSearch => LibraryPage.FreeLibraryPicker,
             LibraryPage.AudiobookBayDetails => _audiobookBayReturnPage,
             LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest => _audiobookBayBrowseReturnPage,
             LibraryPage.ArchiveOrg or LibraryPage.AudiobookBayHome or LibraryPage.LibriVox or LibraryPage.TorrentAdd => LibraryPage.FreeLibraryPicker,

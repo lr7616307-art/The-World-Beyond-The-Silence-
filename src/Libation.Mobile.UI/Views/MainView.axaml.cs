@@ -176,6 +176,7 @@ public partial class MainView : UserControl
         _viewModel.TelegramUploader = telegramMessageSource as ITelegramUploader;
         _viewModel.AudibleLibraryAddPage = MeasureStartupStep("Audible library add factory", () => PlatformAudibleLibraryAddPageFactory?.Invoke());
         _viewModel.AudibleMarketplaceProvider = PlatformAudibleMarketplaceProvider;
+        _viewModel.UniversalArchiveSearchProvider = SearchArchiveOrgUniversalAsync;
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
             () => CurrentStorageProvider(),
             downloadSettingsStore, repository, audioImport,
@@ -2172,6 +2173,83 @@ public partial class MainView : UserControl
         _viewModel.ToggleLibrarySearch();
         if (_viewModel.IsLibrarySearchOpen && this.FindControl<TextBox>("LibrarySearchBox") is { } box)
             Avalonia.Threading.Dispatcher.UIThread.Post(() => box.Focus());
+    }
+
+    private void UniversalSearchOpenClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _viewModel.OpenUniversalSearchPage();
+        UpdateUniversalSearchFilterButtons("All");
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => this.FindControl<TextBox>("UniversalSearchBox")?.Focus());
+    }
+
+    private void UniversalSearchClearClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _viewModel.UniversalSearchQuery = string.Empty;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => this.FindControl<TextBox>("UniversalSearchBox")?.Focus());
+    }
+
+    private void UniversalSearchFilterClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string source }) return;
+        _viewModel.SetUniversalSearchSourceFilter(source);
+        UpdateUniversalSearchFilterButtons(source);
+    }
+
+    private void UpdateUniversalSearchFilterButtons(string selected)
+    {
+        var filters = new[]
+        {
+            ("UniversalFilterAllButton", "All"),
+            ("UniversalFilterAudibleButton", "Audible"),
+            ("UniversalFilterAudiobookBayButton", "Audiobook Bay"),
+            ("UniversalFilterLibriVoxButton", "LibriVox"),
+            ("UniversalFilterTelegramButton", "Telegram"),
+            ("UniversalFilterArchiveOrgButton", "Archive.org")
+        };
+        foreach (var (name, value) in filters)
+        {
+            var button = this.FindControl<Button>(name);
+            if (button is null) continue;
+            var active = string.Equals(value, selected, StringComparison.OrdinalIgnoreCase);
+            button.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? "#6036A5" : "#0F0E18"));
+            button.BorderBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? "#A68CFF" : "#51436F"));
+            button.Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? "#FFFFFF" : "#E4E6F0"));
+        }
+    }
+
+    private async void UniversalSearchResultOpenClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: UniversalSearchResult result }) return;
+        try
+        {
+            switch (result.Source)
+            {
+                case "Audible" when result.ProviderPayload is AudibleSearchItem audible:
+                    await _viewModel.AddAudibleResultAsync(audible);
+                    break;
+                case "Telegram" when result.ProviderPayload is TelegramSearchHit hit:
+                    await _viewModel.OpenTelegramFileHitAsync(new TelegramFileHitRow(hit));
+                    break;
+                case "Archive.org":
+                    await OpenUniversalArchiveOrgResultAsync(result);
+                    break;
+                case "Audiobook Bay" when result.ProviderPayload is AudiobookBayBook audiobookBay:
+                    await _viewModel.OpenAudiobookBayDetailsAsync(audiobookBay);
+                    break;
+                case "LibriVox" when result.ProviderPayload is LibriVoxBook libriVox:
+                    if (Uri.TryCreate(libriVox.CatalogueUrl, UriKind.Absolute, out var catalogueUri)
+                        && catalogueUri.Scheme == Uri.UriSchemeHttps)
+                    {
+                        var topLevel = TopLevel.GetTopLevel(this);
+                        if (topLevel is not null) await topLevel.Launcher.LaunchUriAsync(catalogueUri);
+                    }
+                    break;
+            }
+        }
+        catch (Exception exception)
+        {
+            _viewModel.ReportAudioStatus("Could not open this audiobook source: " + exception.Message);
+        }
     }
 
     private void FreeLibraryAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenAudibleAddPage();

@@ -91,6 +91,30 @@ public sealed class LibrarySourceTabsTests
         finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
     }
 
+
+    [Fact]
+    public async Task UniversalSearch_OpensAsItsOwnPageAndBackReturnsToUnifiedPicker()
+    {
+        var (vm, dir) = await CreateAsync();
+        try
+        {
+            vm.SelectTab(1);
+            vm.SelectLibrarySource(0);
+            vm.OpenLibraryMenu();
+            Assert.True(vm.IsFreeLibraryPickerPage);
+
+            vm.OpenUniversalSearchPage();
+            Assert.True(vm.IsUniversalSearchPage);
+            Assert.False(vm.IsAudibleSearchPage);
+            Assert.False(vm.IsFreeLibraryPickerPage);
+
+            vm.CloseLibraryPage();
+            Assert.True(vm.IsFreeLibraryPickerPage);
+            Assert.False(vm.IsUniversalSearchPage);
+        }
+        finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+    }
+
     [Fact]
     public async Task SearchIcon_TogglesAndBackClosesIt()
     {

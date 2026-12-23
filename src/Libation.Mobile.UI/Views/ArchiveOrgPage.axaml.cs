@@ -10,7 +10,7 @@ public partial class ArchiveOrgPage : UserControl
 {
     private readonly ArchiveOrgViewModel vm;
     public ArchiveOrgPage(IArchiveOrgCatalogueService catalogue, IArchiveOrgAccessService access, IArchiveOrgFileResolver resolver, IArchiveOrgStreamingService streaming) : this(new ArchiveOrgViewModel(catalogue, access, resolver, streaming)) { }
-    public ArchiveOrgPage(ArchiveOrgViewModel viewModel) { vm = viewModel ?? throw new ArgumentNullException(nameof(viewModel)); InitializeComponent(); DataContext = vm; _ = vm.InitializeAsync(); }
+    public ArchiveOrgPage(ArchiveOrgViewModel viewModel, bool initialize = true) { vm = viewModel ?? throw new ArgumentNullException(nameof(viewModel)); InitializeComponent(); DataContext = vm; if (initialize) _ = vm.InitializeAsync(); }
     public ArchiveOrgViewModel ViewModel => vm;
     public event Action<ArchiveOrgItemMetadata, ArchiveOrgAudioTrack, Uri>? PlayTrackRequested { add => vm.PlayTrackRequested += value; remove => vm.PlayTrackRequested -= value; }
     public event Action<ArchiveOrgItemMetadata>? DownloadItemRequested { add => vm.DownloadItemRequested += value; remove => vm.DownloadItemRequested -= value; }
