@@ -2467,11 +2467,16 @@ public partial class MainView : UserControl
                 if (chatScroll.Offset.Y < 500 && DateTime.UtcNow > _tgIgnoreOlderUntil && _viewModel.HasMoreOlderMessages)
                 {
                     var oldExtent = chatScroll.Extent.Height;
-                    var oldOffset = chatScroll.Offset.Y;
                     if (await _viewModel.LoadOlderTelegramAsync() > 0)
                     {
-                        chatScroll.UpdateLayout();
-                        Dispatcher.UIThread.Post(() => chatScroll.Offset = new Avalonia.Vector(0, oldOffset + (chatScroll.Extent.Height - oldExtent)), DispatcherPriority.Background);
+                        // Let Avalonia perform the pending measure/arrange pass naturally.
+                        // Restore the anchor using the current offset so scrolling during
+                        // the network request is not overwritten by a stale offset.
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            var addedHeight = Math.Max(0, chatScroll.Extent.Height - oldExtent);
+                            chatScroll.Offset = new Avalonia.Vector(0, chatScroll.Offset.Y + addedHeight);
+                        }, DispatcherPriority.Background);
                     }
                 }
             };
