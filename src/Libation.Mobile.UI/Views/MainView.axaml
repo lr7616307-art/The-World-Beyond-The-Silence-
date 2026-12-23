@@ -532,14 +532,14 @@
             </Grid>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
               <Button Grid.Column="0" Padding="12,10" HorizontalContentAlignment="Center" Click="AddSectionAudibleClicked"
-                      Background="{Binding IsAudibleSearchPage, Converter={x:Static BooleanToBrushConverter}}" BorderBrush="#A68CFF" BorderThickness="1">
+                      Background="#0F0E18" BorderBrush="#A68CFF" BorderThickness="1">
                 <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
                   <Path Width="18" Height="18" Stretch="Uniform" Data="M 2,8 C 2,3 5,1 8,1 C 11,1 14,3 14,8 M 5,8 C 5,5 6,4 8,4 C 10,4 11,5 11,8 M 8,8 L 8,15 M 16,4 C 19,6 20,9 20,12" Stroke="#FF9900" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
                   <TextBlock Text="Audible" FontWeight="SemiBold"/>
                 </StackPanel>
               </Button>
               <Button Grid.Column="1" Padding="12,10" HorizontalContentAlignment="Center" Click="AddSectionFreeLibraryClicked"
-                      Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
+                      Background="#21182C" BorderBrush="#A68CFF" BorderThickness="1">
                 <TextBlock Text="Free Library" FontWeight="SemiBold"/>
               </Button>
             </Grid>
@@ -597,7 +597,7 @@
             </Grid>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
               <Button Grid.Column="0" Padding="12,10" HorizontalContentAlignment="Center" Click="AddSectionAudibleClicked"
-                      Background="#0F0E18" BorderBrush="#A68CFF" BorderThickness="1">
+                      Background="#21182C" BorderBrush="#A68CFF" BorderThickness="1">
                 <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
                   <Path Width="18" Height="18" Stretch="Uniform" Data="M 2,8 C 2,3 5,1 8,1 C 11,1 14,3 14,8 M 5,8 C 5,5 6,4 8,4 C 10,4 11,5 11,8 M 8,8 L 8,15 M 16,4 C 19,6 20,9 20,12" Stroke="#FF9900" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
                   <TextBlock Text="Audible" FontWeight="SemiBold"/>
