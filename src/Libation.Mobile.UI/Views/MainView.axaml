@@ -2416,7 +2416,8 @@
               </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
-            <Border Tag="tg-archive" Grid.Row="1" IsVisible="{Binding HasTgArchive}" Padding="16,10" Background="Transparent">
+          </StackPanel>
+          <Border Tag="tg-archive" Grid.Row="1" IsVisible="{Binding HasTgArchive}" Padding="16,10" Background="Transparent">
               <Grid ColumnDefinitions="52,*" ColumnSpacing="12">
                 <Border Width="52" Height="52" CornerRadius="26" Background="#293847">
                   <TextBlock Text="▣" FontSize="22" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -2508,7 +2509,6 @@
                 </Style>
               </ListBox.Styles>
             </ListBox>
-          </StackPanel>
         </Grid>
         <!-- forward: pick where to send the selected messages -->
         <ScrollViewer IsVisible="{Binding IsTgForwardScreen}">
