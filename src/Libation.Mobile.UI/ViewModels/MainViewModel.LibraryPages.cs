@@ -53,6 +53,19 @@ public sealed partial class MainViewModel
         RaiseNavigationState();
     }
 
+    /// <summary>Switches between the two Add audiobook destinations without leaving the shared header.</summary>
+    public void OpenAudibleAddPage()
+    {
+        _libraryPage = LibraryPage.AudibleSearch;
+        RaiseNavigationState();
+    }
+
+    public void OpenFreeLibraryAddPage()
+    {
+        _libraryPage = LibraryPage.FreeLibraryPicker;
+        RaiseNavigationState();
+    }
+
     public void OpenFreeLibraryTelegram()
     {
         if (!CanChooseTelegramChats)
