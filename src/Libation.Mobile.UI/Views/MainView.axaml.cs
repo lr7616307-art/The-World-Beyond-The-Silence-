@@ -61,6 +61,14 @@ public partial class MainView : UserControl
             && archivePage.TryHandleSystemBack())
             return true;
 
+        // Android gives the active IME first chance to consume Back. If it reaches the app,
+        // collapse the full-page Telegram editor before allowing navigation to leave the chat.
+        if (view._viewModel.IsTgComposeExpanded)
+        {
+            view._viewModel.IsTgComposeExpanded = false;
+            return true;
+        }
+
         return view._viewModel.TryNavigateBack();
     }
     private ILocalAudioPlayer? _localAudioPlayer;
@@ -2516,16 +2524,28 @@ public partial class MainView : UserControl
         if (sender is Border { DataContext: TelegramDownloadRow { IsDone: true, SavedUri: { } uri } r })
             PlatformOpenFileAction?.Invoke(uri, string.IsNullOrWhiteSpace(r.File.MimeType) ? "*/*" : r.File.MimeType);
     }
+    private void FocusTelegramComposer(string controlName)
+    {
+        if (this.FindControl<TextBox>(controlName) is not { } editor) return;
+        editor.Focus();
+        editor.CaretIndex = editor.Text?.Length ?? 0;
+    }
+
     private void TgComposeExpandClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _viewModel.IsTgComposeExpanded = true;
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => this.FindControl<TextBox>("TgComposeFullBox")?.Focus());
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => FocusTelegramComposer("TgComposeFullBox"));
     }
-    private void TgComposeCollapseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.IsTgComposeExpanded = false;
+    private void TgComposeCollapseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _viewModel.IsTgComposeExpanded = false;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => FocusTelegramComposer("TgComposeBox"));
+    }
     private async void TgComposeExpandedSendClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _viewModel.IsTgComposeExpanded = false;
         await _viewModel.SendTelegramTextAsync();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => FocusTelegramComposer("TgComposeBox"));
     }
     private async void TgAttachClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
