@@ -428,7 +428,8 @@ public sealed class LibriVoxCatalogueService
         {
             "Running Time", "Zip file size", "Catalog date", "Read by",
             "Book Coordinator", "Meta Coordinator", "Proof Listener",
-            "Genre(s)", "Language", "Keyword(s)", "Section"
+            "Genre(s)", "Language", "Keyword(s)", "Section", "Links",
+            "Internet Archive Page", "Online text", "Wikipedia", "M4B Audiobook"
         };
         var catalogDate = ExtractLabeledValue(text, "Catalog date", labels);
         var zipFileSize = ExtractLabeledValue(text, "Zip file size", labels);

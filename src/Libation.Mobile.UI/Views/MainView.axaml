@@ -1119,7 +1119,7 @@
                   <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
                     <TextBlock Text="{Binding SelectedLibriVoxBook.Title}" FontSize="19" FontWeight="Bold" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding SelectedLibriVoxBook.AuthorsLabel}" FontSize="15" Foreground="#B38BFF" TextWrapping="Wrap"/>
-                    <TextBlock Text="{Binding SelectedLibriVoxBook.ReadersLabel}" FontSize="12" Opacity="0.84"
+                    <TextBlock Text="{Binding SelectedLibriVoxBook.ReadByLabel}" FontSize="12" Opacity="0.84"
                                IsVisible="{Binding SelectedLibriVoxBook.HasReaders}"/>
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                       <Border Grid.Column="0" CornerRadius="10" Padding="7" Background="#171323" BorderBrush="#262338" BorderThickness="1">
@@ -1149,27 +1149,6 @@
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </StackPanel>
-                </Grid>
-
-                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
-                  <Border Grid.Column="0" CornerRadius="10" Padding="8" Background="#171323" BorderBrush="#262338" BorderThickness="1">
-                    <StackPanel Spacing="3">
-                      <TextBlock Text="DURATION" FontSize="9" LetterSpacing="1" Opacity="0.65"/>
-                      <TextBlock Text="{Binding SelectedLibriVoxBook.RuntimeLabel}" FontSize="12" FontWeight="Bold"/>
-                    </StackPanel>
-                  </Border>
-                  <Border Grid.Column="1" CornerRadius="10" Padding="8" Background="#171323" BorderBrush="#262338" BorderThickness="1">
-                    <StackPanel Spacing="3">
-                      <TextBlock Text="CHAPTERS" FontSize="9" LetterSpacing="1" Opacity="0.65"/>
-                      <TextBlock Text="{Binding SelectedLibriVoxBook.ChapterCountLabel}" FontSize="12" FontWeight="Bold"/>
-                    </StackPanel>
-                  </Border>
-                  <Border Grid.Column="2" CornerRadius="10" Padding="8" Background="#171323" BorderBrush="#262338" BorderThickness="1">
-                    <StackPanel Spacing="3">
-                      <TextBlock Text="FORMAT" FontSize="9" LetterSpacing="1" Opacity="0.65"/>
-                      <TextBlock Text="MP3 chapters" FontSize="12" FontWeight="Bold"/>
-                    </StackPanel>
-                  </Border>
                 </Grid>
 
                 <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
