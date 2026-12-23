@@ -52,6 +52,15 @@ public partial class MainView : UserControl
             speedSheet.IsVisible = false;
             return true;
         }
+
+        // Archive.org is hosted as an overlay with its own nested discover/search/catalogue/
+        // details/download-selection state. Let it consume Back before the parent Library
+        // navigation gets a chance to return to the Add section.
+        if (view.FindControl<Border>("ArchiveOrgPageOverlay") is { IsVisible: true }
+            && view.FindControl<ContentControl>("ArchiveOrgPageHost")?.Content is ArchiveOrgPage archivePage
+            && archivePage.TryHandleSystemBack())
+            return true;
+
         return view._viewModel.TryNavigateBack();
     }
     private ILocalAudioPlayer? _localAudioPlayer;
