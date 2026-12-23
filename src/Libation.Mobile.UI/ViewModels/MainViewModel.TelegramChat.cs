@@ -27,6 +27,7 @@ public sealed partial class MainViewModel
     private void AttachTelegramLiveUpdates()
     {
         if (_telegramCatalogue is null || _telegramLiveUpdatesAttached) return;
+        _telegramCatalogue.SetLiveMessageChat(_channelChat?.Id);
         _telegramCatalogue.NewMessageReceived += OnTelegramNewMessageReceived;
         _telegramLiveUpdatesAttached = true;
     }
@@ -35,6 +36,7 @@ public sealed partial class MainViewModel
     {
         if (_telegramCatalogue is null || !_telegramLiveUpdatesAttached) return;
         _telegramCatalogue.NewMessageReceived -= OnTelegramNewMessageReceived;
+        _telegramCatalogue.SetLiveMessageChat(null);
         _telegramLiveUpdatesAttached = false;
     }
 
@@ -59,7 +61,13 @@ public sealed partial class MainViewModel
             SelectMode = IsTgSelecting
         };
 
-        TelegramChannelFiles.Add(row);
+        // TDLib resolves sender metadata asynchronously; insert by message date so a burst
+        // of updates cannot reorder bubbles when an earlier parse finishes later.
+        var insertAt = 0;
+        while (insertAt < TelegramChannelFiles.Count
+            && TelegramChannelFiles[insertAt].Message.Date <= message.Date)
+            insertAt++;
+        TelegramChannelFiles.Insert(insertAt, row);
         RecomputeDateHeaders();
         TelegramChannelStatus = string.Empty;
         _ = LoadTgPreviewsAsync([row], generation);

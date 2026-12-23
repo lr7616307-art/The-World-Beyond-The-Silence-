@@ -52,6 +52,9 @@ public interface ITelegramMessageSource
         remove { }
     }
 
+    /// <summary>Limits live-message updates to the currently open chat; null disables them.</summary>
+    void SetLiveMessageChat(long? chatId) { }
+
     Task<IReadOnlyList<TelegramChatInfo>> ListChatsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -204,6 +207,8 @@ public sealed class TelegramCatalogueService(
         add => source.NewMessageReceived += value;
         remove => source.NewMessageReceived -= value;
     }
+
+    public void SetLiveMessageChat(long? chatId) => source.SetLiveMessageChat(chatId);
 
     public async Task<IReadOnlyList<TelegramChatState>> GetChatsAsync(CancellationToken cancellationToken = default)
     {

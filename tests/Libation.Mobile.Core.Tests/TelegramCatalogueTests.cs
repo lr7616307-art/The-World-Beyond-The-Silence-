@@ -117,6 +117,8 @@ public sealed class TelegramCatalogueTests
         public Queue<int> FloodWaits = new();
         public int FailAfterPages = int.MaxValue;
         public event Action<long, TelegramChatMessage>? NewMessageReceived;
+        public long? LiveMessageChatId { get; private set; }
+        public void SetLiveMessageChat(long? chatId) => LiveMessageChatId = chatId;
         public void PublishNewMessage(long chatId, TelegramChatMessage message) => NewMessageReceived?.Invoke(chatId, message);
 
         public Task<IReadOnlyList<TelegramChatInfo>> ListChatsAsync(CancellationToken c = default)
@@ -180,6 +182,8 @@ public sealed class TelegramCatalogueTests
         };
 
         var incoming = new TelegramChatMessage(42, T0, false, "Reader", "New message", null);
+        source.SetLiveMessageChat(7);
+        Assert.Equal(7, source.LiveMessageChatId);
         source.PublishNewMessage(7, incoming);
 
         Assert.Equal(7, receivedChatId);

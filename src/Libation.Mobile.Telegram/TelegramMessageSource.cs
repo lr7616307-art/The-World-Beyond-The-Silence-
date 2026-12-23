@@ -22,6 +22,10 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
     private int _generation = -1;
     private readonly object _incomingMessageGate = new();
     private Action<long, TelegramChatMessage>? _newMessageReceived;
+    private long _liveMessageChatId;
+
+    public void SetLiveMessageChat(long? chatId)
+        => Interlocked.Exchange(ref _liveMessageChatId, chatId.GetValueOrDefault());
 
     public event Action<long, TelegramChatMessage>? NewMessageReceived
     {
@@ -55,8 +59,9 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         var tdChatId = Td.Long(message, "chat_id");
         if (tdChatId == 0) return;
         var chatId = Td.ToCatalogueChatId(tdChatId);
+        if (Interlocked.Read(ref _liveMessageChatId) != chatId) return;
 
-        // The active chat is already in this cache. Ignore unrelated chats so the receive
+        // The active chat is already in this cache. Ignore unrelated updates so the receive
         // thread never performs extra TDLib lookups or starts unnecessary work.
         lock (_chats)
             if (!_chats.ContainsKey(chatId)) return;
