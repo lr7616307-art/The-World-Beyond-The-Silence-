@@ -2430,7 +2430,7 @@
             </Border>
             <ListBox x:Name="TgChatsList" ItemsSource="{Binding TgChats}" IsVisible="{Binding IsTgChatsScreen}"
                      SelectionMode="Single" SelectionChanged="TgChatListSelectionChanged"
-                     Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch"
+                     Background="Transparent" BorderThickness="0"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden">
               <ListBox.ItemTemplate>
                 <DataTemplate>
@@ -2473,7 +2473,7 @@
             </ListBox>
             <ListBox x:Name="TgArchivedList" ItemsSource="{Binding TgArchivedChats}" IsVisible="{Binding IsTgArchiveScreen}"
                      SelectionMode="Single" SelectionChanged="TgChatListSelectionChanged"
-                     Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch"
+                     Background="Transparent" BorderThickness="0"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden">
               <ListBox.ItemTemplate>
                 <DataTemplate>
