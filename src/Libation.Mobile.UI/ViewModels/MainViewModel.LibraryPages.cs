@@ -10,6 +10,8 @@ public sealed partial class MainViewModel
 {
     private LibraryPage _libraryPage;
     private LibraryPage _audiobookBayReturnPage = LibraryPage.AudiobookBayHome;
+    private LibraryPage _archiveOrgReturnPage = LibraryPage.FreeLibraryPicker;
+    private LibraryPage _libriVoxReturnPage = LibraryPage.LibriVox;
 
     private bool OverlayFree => !IsFullPlayerVisible && !IsChaptersVisible && !IsBookDetailsVisible && !IsEditVisible;
     public bool IsLibraryRootVisible => IsAudibleLibraryTab && _libraryPage == LibraryPage.None;
@@ -119,6 +121,15 @@ public sealed partial class MainViewModel
 
     public void OpenFreeLibraryArchiveOrg()
     {
+        _archiveOrgReturnPage = LibraryPage.FreeLibraryPicker;
+        _libraryPage = LibraryPage.ArchiveOrg;
+        RaiseNavigationState();
+    }
+
+    /// <summary>Opens Archive.org from Universal Search and returns to that exact search surface.</summary>
+    public void OpenArchiveOrgFromUniversalSearch()
+    {
+        _archiveOrgReturnPage = LibraryPage.UniversalSearch;
         _libraryPage = LibraryPage.ArchiveOrg;
         RaiseNavigationState();
     }
@@ -169,10 +180,11 @@ public sealed partial class MainViewModel
         {
             LibraryPage.TelegramChannel => LibraryPage.TelegramManage,
             LibraryPage.UniversalSearch => LibraryPage.FreeLibraryPicker,
-            LibraryPage.LibriVoxDetails => LibraryPage.LibriVox,
+            LibraryPage.LibriVoxDetails => _libriVoxReturnPage,
             LibraryPage.AudiobookBayDetails => _audiobookBayReturnPage,
             LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest => _audiobookBayBrowseReturnPage,
-            LibraryPage.ArchiveOrg or LibraryPage.AudiobookBayHome or LibraryPage.LibriVox or LibraryPage.TorrentAdd => LibraryPage.FreeLibraryPicker,
+            LibraryPage.ArchiveOrg => _archiveOrgReturnPage,
+            LibraryPage.AudiobookBayHome or LibraryPage.LibriVox or LibraryPage.TorrentAdd => LibraryPage.FreeLibraryPicker,
             _ => LibraryPage.None
         };
         RaiseNavigationState();

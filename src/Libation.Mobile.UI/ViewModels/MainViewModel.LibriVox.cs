@@ -210,6 +210,8 @@ public sealed partial class MainViewModel
         ArgumentNullException.ThrowIfNull(result);
         SelectedLibriVoxBook = result;
         LibriVoxDetailsStatus = string.Empty;
+        _libriVoxReturnPage = _libraryPage is LibraryPage.UniversalSearch or LibraryPage.LibriVox
+            ? _libraryPage : LibraryPage.LibriVox;
         _libraryPage = LibraryPage.LibriVoxDetails;
         RaiseNavigationState();
 

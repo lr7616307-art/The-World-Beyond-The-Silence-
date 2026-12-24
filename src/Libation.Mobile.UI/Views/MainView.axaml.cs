@@ -2242,6 +2242,20 @@ public partial class MainView : UserControl
     private async void UniversalSearchResultOpenClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: UniversalSearchResult result }) return;
+        await OpenUniversalSearchResultAsync(result);
+    }
+
+    private async void UniversalSearchResultCardTapped(object? sender, Avalonia.Input.TappedEventArgs e)
+    {
+        if (e.Source is Avalonia.Visual source &&
+            Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Button>(source, true) is not null)
+            return;
+        if (sender is Border { DataContext: UniversalSearchResult result })
+            await OpenUniversalSearchResultAsync(result);
+    }
+
+    private async Task OpenUniversalSearchResultAsync(UniversalSearchResult result)
+    {
         try
         {
             switch (result.Source)
@@ -2259,12 +2273,10 @@ public partial class MainView : UserControl
                     await _viewModel.OpenAudiobookBayDetailsAsync(audiobookBay);
                     break;
                 case "LibriVox" when result.ProviderPayload is LibriVoxBook libriVox:
-                    if (Uri.TryCreate(libriVox.CatalogueUrl, UriKind.Absolute, out var catalogueUri)
-                        && catalogueUri.Scheme == Uri.UriSchemeHttps)
-                    {
-                        var topLevel = TopLevel.GetTopLevel(this);
-                        if (topLevel is not null) await topLevel.Launcher.LaunchUriAsync(catalogueUri);
-                    }
+                    await _viewModel.OpenLibriVoxDetailsAsync(libriVox);
+                    break;
+                default:
+                    _viewModel.ReportAudioStatus("This search result cannot be opened because its source details are unavailable.");
                     break;
             }
         }

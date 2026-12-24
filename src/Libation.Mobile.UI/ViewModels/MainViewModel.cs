@@ -1019,7 +1019,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         ArgumentNullException.ThrowIfNull(result);
         // Open the page straight away with what the card already knows; the fuller details fill in as they arrive.
-        _audiobookBayReturnPage = _libraryPage is LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest
+        _audiobookBayReturnPage = _libraryPage is LibraryPage.UniversalSearch or LibraryPage.AudiobookBaySearch or LibraryPage.AudiobookBayLatest
             ? _libraryPage : LibraryPage.AudiobookBayHome;
         var shown = result with { IsAdded = FindAudiobookBayEntry(_allBooks, result) is not null };
         SelectedAudiobookBayBook = shown;
@@ -2473,11 +2473,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (_isBookMenuVisible) { CloseBookMenu(); return true; }
         if (_isSelectionMode) { ExitSelectionMode(); return true; }
         if (_isTelegramUploadVisible) { CloseTelegramUpload(); return true; }
-        if (_libraryPage != LibraryPage.None && _selectedTabIndex == 1) { CloseLibraryPage(); return true; }
         if (_isChaptersVisible) { CloseChapters(); return true; }
         if (_isFullPlayerVisible) { CloseFullPlayer(); return true; }
         if (_isEditVisible) { CancelDetailBookEdit(); return true; }
+        // Close an audiobook detail overlay before navigating away from its parent Library page.
         if (_isBookDetailsVisible) { CloseBookDetails(); return true; }
+        if (_libraryPage != LibraryPage.None && _selectedTabIndex == 1) { CloseLibraryPage(); return true; }
         if (_isNoteMenuVisible || _isNoteRenameVisible || _isNoteDeleteVisible) { CloseNoteDialogs(); return true; }
         if (_isCoverEditorVisible) { CloseCoverEditor(); return true; }
         if (_isInfoVisible) { CloseBookInfo(); return true; }

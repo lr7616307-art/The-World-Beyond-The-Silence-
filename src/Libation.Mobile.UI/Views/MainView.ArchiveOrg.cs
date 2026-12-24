@@ -344,7 +344,7 @@ public partial class MainView
     private async Task OpenUniversalArchiveOrgResultAsync(UniversalSearchResult result)
     {
         if (result.ProviderPayload is not ArchiveOrgUniversalSearchContext context) return;
-        _viewModel.OpenFreeLibraryArchiveOrg();
+        _viewModel.OpenArchiveOrgFromUniversalSearch();
         EnsureArchiveOrgServices();
         _universalArchiveOrgPage = CreateArchiveOrgPage(context.ViewModel, initialize: false);
         var pageHost = ResolveControl(ArchiveOrgPageHost, "ArchiveOrgPageHost")

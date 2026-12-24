@@ -639,7 +639,8 @@
             <ItemsControl ItemsSource="{Binding VisibleUniversalSearchResults}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Border CornerRadius="12" Padding="10" Margin="0,0,0,8" Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1">
+                  <Border CornerRadius="12" Padding="10" Margin="0,0,0,8" Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1"
+                          Tapped="UniversalSearchResultCardTapped">
                     <Grid ColumnDefinitions="96,*,Auto" ColumnSpacing="10">
                       <Border Grid.Column="0" Width="96" Height="110" CornerRadius="8" ClipToBounds="True"
                               Background="#171421" BorderBrush="#262338" BorderThickness="1" VerticalAlignment="Center">
