@@ -144,7 +144,7 @@ public sealed class AsyncCoverImage : Panel
         base.OnDetachedFromVisualTree(e);
         _attached = false;
         var pending = Interlocked.Exchange(ref _loadCancellation, null);
-        pending?.Cancel();
+        try { pending?.Cancel(); } catch (ObjectDisposedException) { }
         StopSpinning();
         _image.Source = null;
     }
@@ -169,7 +169,7 @@ public sealed class AsyncCoverImage : Panel
     {
         var generation = Interlocked.Increment(ref _loadGeneration);
         var cancellation = new CancellationTokenSource();
-        Interlocked.Exchange(ref _loadCancellation, cancellation)?.Cancel();
+        try { Interlocked.Exchange(ref _loadCancellation, cancellation)?.Cancel(); } catch (ObjectDisposedException) { }
 
         _image.Source = null;
         var source = ResolveSource();
@@ -177,7 +177,6 @@ public sealed class AsyncCoverImage : Panel
         {
             ShowState(cover: false, loading: false);
             Interlocked.CompareExchange(ref _loadCancellation, null, cancellation);
-            cancellation.Dispose();
             return;
         }
 
@@ -212,8 +211,8 @@ public sealed class AsyncCoverImage : Panel
             }, DispatcherPriority.Background);
         }
 
+        // The token source is left to the GC: disposing it here could race a newer BeginLoad's Cancel().
         Interlocked.CompareExchange(ref _loadCancellation, null, owner);
-        owner.Dispose();
     }
 
     private void StartSpinning()
