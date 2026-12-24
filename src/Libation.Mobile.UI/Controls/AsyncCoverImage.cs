@@ -1,6 +1,8 @@
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -9,99 +11,124 @@ using Avalonia.VisualTree;
 namespace Libation.Mobile.UI.Controls;
 
 /// <summary>
-/// Displays app-managed cover art without decoding image files on the UI thread.
-/// Only a bounded set of decoded covers is retained; concurrent requests for the same
-/// file share one decode operation.
+/// The shared cover view used for every audiobook source. States:
+/// cover (original image, never stretched), loading (centred circular spinner),
+/// unavailable / failed (VØRATH placeholder). Loads run off the UI thread, are cancelled when the
+/// control is rebound or leaves the screen, and a stale request can never replace a newer cover.
+/// <see cref="CoverPath"/> accepts a local file path or an http(s) URL.
 /// </summary>
-public sealed class AsyncCoverImage : Image
+public sealed class AsyncCoverImage : Panel
 {
     public static readonly StyledProperty<string?> CoverPathProperty =
         AvaloniaProperty.Register<AsyncCoverImage, string?>(nameof(CoverPath));
 
+    /// <summary>Archive.org item identifier; used only when <see cref="CoverPath"/> is empty.</summary>
+    public static readonly StyledProperty<string?> ArchiveIdentifierProperty =
+        AvaloniaProperty.Register<AsyncCoverImage, string?>(nameof(ArchiveIdentifier));
+
     public static readonly StyledProperty<int> DecodeWidthProperty =
         AvaloniaProperty.Register<AsyncCoverImage, int>(nameof(DecodeWidth), 160);
 
-    /// <summary>Decoded covers are kept in a strict byte-bounded LRU (about 15 MB).</summary>
-    public const long MaximumCacheBytes = 15L * 1024 * 1024;
+    public static readonly StyledProperty<Stretch> StretchProperty =
+        Image.StretchProperty.AddOwner<AsyncCoverImage>();
 
-    private sealed class CacheEntry(Lazy<Task<Bitmap?>> value, long bytes)
-    {
-        public Lazy<Task<Bitmap?>> Value { get; } = value;
-        public long Bytes { get; set; } = bytes;
-        public LinkedListNode<string>? Node { get; set; }
-    }
+    public static void ReleaseCache() => CoverLoader.ReleaseCache();
 
-    private static readonly object CacheGate = new();
-    private static readonly Dictionary<string, CacheEntry> BitmapCache = new(StringComparer.Ordinal);
-    private static readonly LinkedList<string> CacheOrder = new(); // most recently used first
-    private static long _cacheBytes;
+    private static readonly IBrush PlaceholderBackground = new SolidColorBrush(Color.Parse("#171323"));
+    private static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#A68CFF"));
+    private static readonly IBrush Track = new SolidColorBrush(Color.Parse("#332A52"));
 
-    /// <summary>Drops every cached decode. Covers already on screen keep their own reference.</summary>
-    public static void ReleaseCache()
-    {
-        lock (CacheGate)
-        {
-            BitmapCache.Clear();
-            CacheOrder.Clear();
-            _cacheBytes = 0;
-        }
-    }
-    private static readonly Lazy<Bitmap> FallbackBitmap = new(CreateFallbackBitmap, LazyThreadSafetyMode.ExecutionAndPublication);
+    // One timer drives every visible spinner, and only while at least one cover is loading.
+    private static readonly HashSet<AsyncCoverImage> Spinning = new();
+    private static DispatcherTimer? _spinTimer;
+    private static double _spinAngle;
 
-    /// <summary>
-    /// Creates one lightweight, reusable placeholder for every missing, stale or corrupt cover.
-    /// Image.Render is sealed in the Avalonia version used by this app, so the fallback is supplied
-    /// as an ordinary image source instead of overriding the framework renderer.
-    /// </summary>
-    private static Bitmap CreateFallbackBitmap()
-    {
-        const double size = 64;
-        var bitmap = new RenderTargetBitmap(new PixelSize((int)size, (int)size), new Vector(96, 96));
-        using (var context = bitmap.CreateDrawingContext())
-        {
-            var background = new SolidColorBrush(Color.Parse("#171323"));
-            var accent = new SolidColorBrush(Color.Parse("#A68CFF"));
-            var pen = new Pen(accent, 3.2);
-            context.FillRectangle(background, new Rect(0, 0, size, size));
-            context.DrawLine(pen, new Point(12, 29), new Point(12, 35));
-            context.DrawLine(pen, new Point(22, 20), new Point(22, 44));
-            context.DrawLine(pen, new Point(32, 12), new Point(32, 52));
-            context.DrawLine(pen, new Point(42, 22), new Point(42, 42));
-            context.DrawLine(pen, new Point(52, 29), new Point(52, 35));
-        }
-        return bitmap;
-    }
-
-    private static readonly SemaphoreSlim DecodeSlots = new(2, 2);
-
+    private readonly Image _image = new() { IsVisible = false };
+    private readonly Border _placeholder;
+    private readonly Control _loading;
+    private readonly RotateTransform _rotation = new();
     private CancellationTokenSource? _loadCancellation;
     private long _loadGeneration;
 
-    public string? CoverPath
+    public AsyncCoverImage()
     {
-        get => GetValue(CoverPathProperty);
-        set => SetValue(CoverPathProperty, value);
+        ClipToBounds = true;
+        _placeholder = new Border
+        {
+            Background = PlaceholderBackground,
+            IsVisible = true,
+            Child = new Viewbox
+            {
+                MaxWidth = 44,
+                MaxHeight = 44,
+                Margin = new Thickness(6),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new Canvas
+                {
+                    Width = 32,
+                    Height = 32,
+                    Children =
+                    {
+                        new Path
+                        {
+                            Data = Geometry.Parse("M 4 13 V 19 M 10 7 V 25 M 16 3 V 29 M 22 9 V 23 M 28 13 V 19"),
+                            Stroke = Accent,
+                            StrokeThickness = 2.4,
+                            StrokeLineCap = PenLineCap.Round
+                        }
+                    }
+                }
+            }
+        };
+
+        var spinner = new Canvas
+        {
+            Width = 24,
+            Height = 24,
+            RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
+            RenderTransform = _rotation,
+            Children =
+            {
+                new Path { Data = Geometry.Parse("M 12,2 A 10,10 0 1 1 11.99,2"), Stroke = Track, StrokeThickness = 2.5 },
+                new Path { Data = Geometry.Parse("M 12,2 A 10,10 0 0 1 22,12"), Stroke = Accent, StrokeThickness = 2.5, StrokeLineCap = PenLineCap.Round }
+            }
+        };
+        _loading = new Border
+        {
+            Background = PlaceholderBackground,
+            IsVisible = false,
+            Child = new Viewbox
+            {
+                MaxWidth = 28,
+                MaxHeight = 28,
+                Margin = new Thickness(6),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = spinner
+            }
+        };
+
+        _image.Stretch = Stretch.Uniform;
+        Children.Add(_placeholder);
+        Children.Add(_image);
+        Children.Add(_loading);
     }
 
-    public int DecodeWidth
-    {
-        get => GetValue(DecodeWidthProperty);
-        set => SetValue(DecodeWidthProperty, value);
-    }
+    public string? CoverPath { get => GetValue(CoverPathProperty); set => SetValue(CoverPathProperty, value); }
+    public string? ArchiveIdentifier { get => GetValue(ArchiveIdentifierProperty); set => SetValue(ArchiveIdentifierProperty, value); }
+    public int DecodeWidth { get => GetValue(DecodeWidthProperty); set => SetValue(DecodeWidthProperty, value); }
+    public Stretch Stretch { get => GetValue(StretchProperty); set => SetValue(StretchProperty, value); }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == CoverPathProperty || change.Property == DecodeWidthProperty)
+        if (change.Property == StretchProperty)
+            _image.Stretch = Stretch;
+        else if (change.Property == CoverPathProperty
+            || change.Property == ArchiveIdentifierProperty
+            || change.Property == DecodeWidthProperty)
             BeginLoad();
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        base.OnDetachedFromVisualTree(e);
-        var pending = Interlocked.Exchange(ref _loadCancellation, null);
-        pending?.Cancel();
-        Source = null;
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -110,156 +137,103 @@ public sealed class AsyncCoverImage : Image
         BeginLoad();
     }
 
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        var pending = Interlocked.Exchange(ref _loadCancellation, null);
+        pending?.Cancel();
+        StopSpinning();
+        _image.Source = null;
+    }
+
+    private string? ResolveSource()
+    {
+        var path = CoverPath;
+        if (!string.IsNullOrWhiteSpace(path)) return path.Trim();
+        var id = ArchiveIdentifier;
+        return string.IsNullOrWhiteSpace(id) ? null : "https://archive.org/services/img/" + Uri.EscapeDataString(id.Trim());
+    }
+
+    private void ShowState(bool cover, bool loading)
+    {
+        _image.IsVisible = cover;
+        _loading.IsVisible = loading;
+        _placeholder.IsVisible = !cover && !loading;
+        if (loading) StartSpinning(); else StopSpinning();
+    }
+
     private void BeginLoad()
     {
         var generation = Interlocked.Increment(ref _loadGeneration);
         var cancellation = new CancellationTokenSource();
-        var previous = Interlocked.Exchange(ref _loadCancellation, cancellation);
-        previous?.Cancel();
+        Interlocked.Exchange(ref _loadCancellation, cancellation)?.Cancel();
 
-        Source = FallbackBitmap.Value;
-        var path = CoverPath;
-        if (string.IsNullOrWhiteSpace(path))
+        _image.Source = null;
+        var source = ResolveSource();
+        if (source is null || this.GetVisualRoot() is null)
         {
+            ShowState(cover: false, loading: false);
             Interlocked.CompareExchange(ref _loadCancellation, null, cancellation);
             cancellation.Dispose();
             return;
         }
 
-        _ = LoadAndApplyAsync(path, Math.Clamp(DecodeWidth, 48, 1024), generation, cancellation);
+        ShowState(cover: false, loading: true);
+        _ = LoadAndApplyAsync(source, Math.Clamp(DecodeWidth, 48, 1024), generation, cancellation);
     }
 
-    private async Task LoadAndApplyAsync(
-        string path,
-        int width,
-        long generation,
-        CancellationTokenSource owner)
+    private async Task LoadAndApplyAsync(string source, int width, long generation, CancellationTokenSource owner)
     {
         var token = owner.Token;
+        Bitmap? bitmap = null;
         try
         {
-            var bitmap = await GetBitmapAsync(path, width, token).ConfigureAwait(false);
-            if (bitmap is null || token.IsCancellationRequested) return;
+            bitmap = await CoverLoader.LoadAsync(source, width, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception) { bitmap = null; }
 
+        if (!token.IsCancellationRequested)
+        {
             Dispatcher.UIThread.Post(() =>
             {
-                // A recycled/rebound image must never receive a previous book's cover.
-                if (generation == Volatile.Read(ref _loadGeneration) && !token.IsCancellationRequested)
-                    Source = bitmap;
+                // A recycled or rebound control must never receive another audiobook's cover.
+                if (generation != Volatile.Read(ref _loadGeneration)) return;
+                if (bitmap is null)
+                {
+                    ShowState(cover: false, loading: false); // unavailable or failed -> placeholder
+                    return;
+                }
+                _image.Source = bitmap;
+                ShowState(cover: true, loading: false);
             }, DispatcherPriority.Background);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            // A newer binding replaced this image request.
-        }
-        catch (Exception)
-        {
-            // Missing, corrupt or temporarily inaccessible cover art is non-fatal.
-        }
-        finally
-        {
-            Interlocked.CompareExchange(ref _loadCancellation, null, owner);
-            owner.Dispose();
-        }
+
+        Interlocked.CompareExchange(ref _loadCancellation, null, owner);
+        owner.Dispose();
     }
 
-    private static async Task<Bitmap?> GetBitmapAsync(string path, int width, CancellationToken token)
+    private void StartSpinning()
     {
-        var file = await Task.Run(() =>
-        {
-            var fullPath = Path.GetFullPath(path);
-            var info = new FileInfo(fullPath);
-            if (!info.Exists) return (FullPath: (string?)null, Key: (string?)null);
-            return (
-                FullPath: (string?)fullPath,
-                Key: (string?)$"{fullPath}|{width}|{info.Length}|{info.LastWriteTimeUtc.Ticks}");
-        }, token).ConfigureAwait(false);
-
-        var fullPath = file.FullPath;
-        var cacheKey = file.Key;
-        if (fullPath is null || cacheKey is null) return null;
-
-        CacheEntry cached;
-        lock (CacheGate)
-        {
-            if (BitmapCache.TryGetValue(cacheKey, out var existing))
-            {
-                cached = existing;
-                if (existing.Node is { } node) { CacheOrder.Remove(node); CacheOrder.AddFirst(node); }
-            }
-            else
-            {
-                cached = new CacheEntry(
-                    new Lazy<Task<Bitmap?>>(() => DecodeAsync(fullPath, width, cacheKey), LazyThreadSafetyMode.ExecutionAndPublication),
-                    (long)width * width * 4);
-                BitmapCache[cacheKey] = cached;
-                cached.Node = CacheOrder.AddFirst(cacheKey);
-                _cacheBytes += cached.Bytes;
-                TrimCache();
-            }
-        }
-
-        try
-        {
-            return await cached.Value.Value.WaitAsync(token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            lock (CacheGate)
-            {
-                if (BitmapCache.TryGetValue(cacheKey, out var current) && ReferenceEquals(current, cached))
-                    RemoveEntry(cacheKey, current);
-            }
-            throw;
-        }
+        Spinning.Add(this);
+        _spinTimer ??= CreateTimer();
+        if (!_spinTimer.IsEnabled) _spinTimer.Start();
     }
 
-    private static async Task<Bitmap?> DecodeAsync(string path, int width, string cacheKey)
+    private void StopSpinning()
     {
-        await DecodeSlots.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            var bitmap = await Task.Run(() =>
-            {
-                using var stream = File.OpenRead(path);
-                return Bitmap.DecodeToWidth(stream, width, BitmapInterpolationMode.MediumQuality);
-            }).ConfigureAwait(false);
-            lock (CacheGate)
-            {
-                if (BitmapCache.TryGetValue(cacheKey, out var entry))
-                {
-                    var actual = (long)bitmap.PixelSize.Width * bitmap.PixelSize.Height * 4;
-                    _cacheBytes += actual - entry.Bytes;
-                    entry.Bytes = actual;
-                    TrimCache();
-                }
-            }
-            return bitmap;
-        }
-        finally
-        {
-            DecodeSlots.Release();
-        }
+        Spinning.Remove(this);
+        if (Spinning.Count == 0) _spinTimer?.Stop();
     }
 
-    private static void RemoveEntry(string key, CacheEntry entry)
+    private static DispatcherTimer CreateTimer()
     {
-        BitmapCache.Remove(key);
-        if (entry.Node is { List: not null } node) CacheOrder.Remove(node);
-        _cacheBytes -= entry.Bytes;
-    }
-
-    // Caller holds CacheGate. Least recently used covers go first; the newest entry is always kept.
-    private static void TrimCache()
-    {
-        while (_cacheBytes > MaximumCacheBytes && CacheOrder.Count > 1 && CacheOrder.Last is { } last)
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+        timer.Tick += (_, _) =>
         {
-            if (BitmapCache.TryGetValue(last.Value, out var entry)) RemoveEntry(last.Value, entry);
-            else CacheOrder.RemoveLast();
-        }
+            _spinAngle = (_spinAngle + 36) % 360;
+            foreach (var cover in Spinning) cover._rotation.Angle = _spinAngle;
+        };
+        return timer;
     }
 }

@@ -1074,7 +1074,6 @@ public partial class MainView : UserControl
         // Detached cover controls clear their Source; release the shared decoded-image
         // caches as well so backgrounding does not retain tens of megabytes of bitmaps.
         AsyncCoverImage.ReleaseCache();
-        ArchiveOrgCoverImage.ReleaseCache();
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
             ?.RemoveHandler(Avalonia.Input.InputElement.PointerPressedEvent, PlaybackSeekSliderPointerPressed);
         ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider")
