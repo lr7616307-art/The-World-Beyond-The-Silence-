@@ -205,8 +205,12 @@ public sealed partial class MainViewModel
 
             foreach (var item in found)
             {
-                if (string.IsNullOrWhiteSpace(item.CoverPath))
+                if (string.IsNullOrWhiteSpace(item.CoverPath)
+                    && (!string.IsNullOrWhiteSpace(item.CoverImageUrl) || item.IsTelegram))
+                {
+                    item.BeginCoverLoad();
                     _ = CacheUniversalSearchCoverAsync(item, token, generation);
+                }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -367,6 +371,8 @@ public sealed partial class MainViewModel
         finally
         {
             if (entered) UniversalSearchCoverGate.Release();
+            if (!token.IsCancellationRequested && string.IsNullOrWhiteSpace(result.CoverPath))
+                await Dispatcher.UIThread.InvokeAsync(result.FailCoverLoad);
         }
     }
 

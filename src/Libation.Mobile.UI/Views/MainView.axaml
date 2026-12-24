@@ -1,6 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:Libation.Mobile.UI.Converters" xmlns:ctl="using:Libation.Mobile.UI.Controls" xmlns:core="using:Libation.Mobile.Core" x:Class="Libation.Mobile.UI.Views.MainView">
   <UserControl.Resources>
     <local:BookIsDownloadingConverter x:Key="BookIsDownloadingConverter" />
+    <Geometry x:Key="AudiobookWaveformIconGeometry">M 4 13 V 19 M 10 7 V 25 M 16 3 V 29 M 22 9 V 23 M 28 13 V 19</Geometry>
+    <Geometry x:Key="NoCoverIconGeometry">M 4 3 H 20 V 21 H 4 Z M 8 7 V 12 M 12 7 V 12 M 8 16 H 16</Geometry>
     <Geometry x:Key="PlayIconGeometry">M 6 3 L 20 12 L 6 21 Z</Geometry>
     <Geometry x:Key="PlayerPlayIconGeometry">M 7.33 3 L 21.33 12 L 7.33 21 Z</Geometry>
     <Geometry x:Key="PauseIconGeometry">M 5 4 H 9 V 20 H 5 Z M 15 4 H 19 V 20 H 15 Z</Geometry>
@@ -546,7 +548,7 @@
             </Button>
             <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="78" Padding="16,13" Background="#0F0E18" BorderBrush="#51436F" BorderThickness="1" Click="FreeLibraryAudibleClicked">
               <Grid ColumnDefinitions="54,*,Auto" ColumnSpacing="12">
-                <Path Grid.Column="0" Width="42" Height="42" Stretch="Uniform" Data="M 2,14 L 12,22 L 22,14 M 4,10 C 7,2 17,2 20,10 M 7,12 C 9,7 15,7 17,12 M 10,14 C 11,12 13,12 14,14" Stroke="#FF9900" StrokeThickness="2.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                <Image Grid.Column="0" Width="42" Height="42" Stretch="Uniform" Source="avares://Libation.Mobile.UI/Assets/VorathAudibleIcon.png"/>
                 <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center"><TextBlock Text="Audible" FontSize="16" FontWeight="SemiBold"/><TextBlock Text="Search and add from your Audible library" FontSize="12" Opacity="0.78" TextWrapping="Wrap"/></StackPanel>
                 <Path Grid.Column="2" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center" Data="M 8 4 L 14 10 L 8 16" Stroke="#A7A1B8" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Grid>
@@ -642,16 +644,27 @@
                       <Border Grid.Column="0" Width="96" Height="110" CornerRadius="8" ClipToBounds="True"
                               Background="#171421" BorderBrush="#262338" BorderThickness="1" VerticalAlignment="Center">
                         <Grid>
-                          <ctl:AsyncCoverImage CoverPath="{Binding CoverPath}" Stretch="UniformToFill"/>
-                          <TextBlock Text="◉" FontSize="28" Foreground="#A68CFF" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                     IsVisible="{Binding HasNoCover}"/>
+                          <ctl:AsyncCoverImage CoverPath="{Binding CoverPath}" Stretch="UniformToFill"
+                                               IsVisible="{Binding HasCover}"/>
+                          <Path Data="{StaticResource AudiobookWaveformIconGeometry}" Width="38" Height="38"
+                                Stretch="Uniform" Stroke="#FF9900" StrokeThickness="2.2" StrokeLineCap="Round"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                IsVisible="{Binding HasNoCover}"/>
+                          <ProgressBar IsIndeterminate="True" Width="34" Height="4" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" IsVisible="{Binding IsCoverLoading}"/>
+                          <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5"
+                                      IsVisible="{Binding HasCoverFailed}">
+                            <Path Data="{StaticResource NoCoverIconGeometry}" Width="26" Height="26" Stretch="Uniform"
+                                  Stroke="#B58AFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                            <TextBlock Text="No Cover Available" FontSize="9" Foreground="#D4C9E8"
+                                       TextAlignment="Center" TextWrapping="Wrap"/>
+                          </StackPanel>
                         </Grid>
                       </Border>
                       <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                          <Path Width="22" Height="20" Stretch="Uniform" IsVisible="{Binding IsAudible}"
-                                Data="M 2,14 L 12,22 L 22,14 M 4,10 C 7,2 17,2 20,10 M 7,12 C 9,7 15,7 17,12 M 10,14 C 11,12 13,12 14,14"
-                                Stroke="#FF9900" StrokeThickness="2.4" StrokeLineCap="Round" StrokeJoin="Round"/>
+                          <Image Width="22" Height="22" Stretch="Uniform" IsVisible="{Binding IsAudible}"
+                                 Source="avares://Libation.Mobile.UI/Assets/VorathAudibleIcon.png"/>
                           <Path Width="20" Height="20" Stretch="Uniform" IsVisible="{Binding IsTelegram}"
                                 Data="M 22 2 L 11 13 M 22 2 L 15 22 L 11 13 L 2 9 Z"
                                 Stroke="#A68CFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
@@ -705,7 +718,7 @@
               <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                 <TextBlock Text="Audible" FontSize="22" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                  <Path Width="20" Height="16" Stretch="Uniform" Data="M 2,8 C 2,3 5,1 8,1 C 11,1 14,3 14,8 M 5,8 C 5,5 6,4 8,4 C 10,4 11,5 11,8 M 8,8 L 8,15 M 16,4 C 19,6 20,9 20,12" Stroke="#FF9900" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+                  <Image Width="20" Height="20" Stretch="Uniform" Source="avares://Libation.Mobile.UI/Assets/VorathAudibleIcon.png"/>
                   <TextBlock Text="audible" FontSize="15" FontWeight="Bold" Foreground="#FF9900"/>
                 </StackPanel>
               </StackPanel>
@@ -714,7 +727,7 @@
               <TextBox Grid.Column="0" x:Name="AudibleSearchBox" PlaceholderText="Title, author or narrator" Text="{Binding CatalogueSearchText}"/>
               <Button Grid.Column="1" Padding="14,10" IsEnabled="{Binding CanSearchAudible}" Click="AudibleSearchClicked">
                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                  <Path Width="18" Height="18" Stretch="Uniform" Data="M 2,8 C 2,3 5,1 8,1 C 11,1 14,3 14,8 M 5,8 C 5,5 6,4 8,4 C 10,4 11,5 11,8 M 8,8 L 8,15 M 16,4 C 19,6 20,9 20,12" Stroke="#FF9900" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+                  <Image Width="18" Height="18" Stretch="Uniform" Source="avares://Libation.Mobile.UI/Assets/VorathAudibleIcon.png"/>
                   <TextBlock Text="Search" FontWeight="SemiBold"/>
                 </StackPanel>
               </Button>

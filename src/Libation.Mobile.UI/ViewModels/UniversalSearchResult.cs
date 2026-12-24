@@ -7,6 +7,7 @@ namespace Libation.Mobile.UI.ViewModels;
 public sealed class UniversalSearchResult : INotifyPropertyChanged
 {
     private string? _coverPath;
+    private string _coverState = "Missing";
 
     public UniversalSearchResult(
         string source,
@@ -30,6 +31,7 @@ public sealed class UniversalSearchResult : INotifyPropertyChanged
         Subtitle = subtitle?.Trim() ?? string.Empty;
         CoverImageUrl = coverImageUrl?.Trim() ?? string.Empty;
         ProviderPayload = providerPayload;
+        _coverState = !string.IsNullOrWhiteSpace(CoverImageUrl) || IsTelegram ? "Loading" : "Missing";
     }
 
     public string Source { get; }
@@ -51,7 +53,28 @@ public sealed class UniversalSearchResult : INotifyPropertyChanged
     public bool IsLibriVox => Source == "LibriVox";
     public bool HasAuthor => !string.IsNullOrWhiteSpace(Author);
     public bool HasNarrator => !string.IsNullOrWhiteSpace(Narrator);
-    public bool HasNoCover => string.IsNullOrWhiteSpace(CoverPath);
+    public bool HasCover => !string.IsNullOrWhiteSpace(CoverPath);
+    public bool HasNoCover => !HasCover && _coverState == "Missing";
+    public bool IsCoverLoading => !HasCover && _coverState == "Loading";
+    public bool HasCoverFailed => !HasCover && _coverState == "Failed";
+
+    public void BeginCoverLoad()
+    {
+        if (HasCover || _coverState == "Loading") return;
+        _coverState = "Loading";
+        Raise(nameof(HasNoCover));
+        Raise(nameof(IsCoverLoading));
+        Raise(nameof(HasCoverFailed));
+    }
+
+    public void FailCoverLoad()
+    {
+        if (HasCover || _coverState == "Failed") return;
+        _coverState = "Failed";
+        Raise(nameof(HasNoCover));
+        Raise(nameof(IsCoverLoading));
+        Raise(nameof(HasCoverFailed));
+    }
     public string MetadataLine => string.Join(" · ", new[] { Duration, Format, Subtitle }
         .Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase));
     public bool HasMetadataLine => !string.IsNullOrWhiteSpace(MetadataLine);
@@ -63,8 +86,12 @@ public sealed class UniversalSearchResult : INotifyPropertyChanged
         {
             if (string.Equals(_coverPath, value, StringComparison.Ordinal)) return;
             _coverPath = value;
+            if (!string.IsNullOrWhiteSpace(value)) _coverState = "Available";
             Raise();
+            Raise(nameof(HasCover));
             Raise(nameof(HasNoCover));
+            Raise(nameof(IsCoverLoading));
+            Raise(nameof(HasCoverFailed));
         }
     }
 
