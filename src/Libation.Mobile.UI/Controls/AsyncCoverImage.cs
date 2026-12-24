@@ -1,7 +1,7 @@
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Shapes;
+using AvaloniaPath = Avalonia.Controls.Shapes.Path;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -49,6 +49,7 @@ public sealed class AsyncCoverImage : Panel
     private readonly RotateTransform _rotation = new();
     private CancellationTokenSource? _loadCancellation;
     private long _loadGeneration;
+    private bool _attached;
 
     public AsyncCoverImage()
     {
@@ -70,7 +71,7 @@ public sealed class AsyncCoverImage : Panel
                     Height = 32,
                     Children =
                     {
-                        new Path
+                        new AvaloniaPath
                         {
                             Data = Geometry.Parse("M 4 13 V 19 M 10 7 V 25 M 16 3 V 29 M 22 9 V 23 M 28 13 V 19"),
                             Stroke = Accent,
@@ -90,8 +91,8 @@ public sealed class AsyncCoverImage : Panel
             RenderTransform = _rotation,
             Children =
             {
-                new Path { Data = Geometry.Parse("M 12,2 A 10,10 0 1 1 11.99,2"), Stroke = Track, StrokeThickness = 2.5 },
-                new Path { Data = Geometry.Parse("M 12,2 A 10,10 0 0 1 22,12"), Stroke = Accent, StrokeThickness = 2.5, StrokeLineCap = PenLineCap.Round }
+                new AvaloniaPath { Data = Geometry.Parse("M 12,2 A 10,10 0 1 1 11.99,2"), Stroke = Track, StrokeThickness = 2.5 },
+                new AvaloniaPath { Data = Geometry.Parse("M 12,2 A 10,10 0 0 1 22,12"), Stroke = Accent, StrokeThickness = 2.5, StrokeLineCap = PenLineCap.Round }
             }
         };
         _loading = new Border
@@ -134,12 +135,14 @@ public sealed class AsyncCoverImage : Panel
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _attached = true;
         BeginLoad();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        _attached = false;
         var pending = Interlocked.Exchange(ref _loadCancellation, null);
         pending?.Cancel();
         StopSpinning();
@@ -170,7 +173,7 @@ public sealed class AsyncCoverImage : Panel
 
         _image.Source = null;
         var source = ResolveSource();
-        if (source is null || this.GetVisualRoot() is null)
+        if (source is null || !_attached)
         {
             ShowState(cover: false, loading: false);
             Interlocked.CompareExchange(ref _loadCancellation, null, cancellation);
