@@ -7,11 +7,13 @@ using Libation.Mobile.Core;
 namespace Libation.Mobile.UI.ViewModels;
 
 /// <summary>One message in a chat, drawn like a Telegram X bubble: text, photo, or an audio / zip file card.</summary>
-public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSender, string replyText = "", string replyTitle = "") : INotifyPropertyChanged
+public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSender, string replyText = "", string replyTitle = "", bool isSearchMatch = false) : INotifyPropertyChanged
 {
     private static readonly IBrush Mine = new SolidColorBrush(Color.Parse("#2B5278"));
     private static readonly IBrush Theirs = new SolidColorBrush(Color.Parse("#182533"));
     private static readonly IBrush PickedRow = new SolidColorBrush(Color.Parse("#553390EC"));
+    private static readonly IBrush SearchMatchBorder = new SolidColorBrush(Color.Parse("#A68CFF"));
+    private static readonly IBrush NormalBubbleBorder = new SolidColorBrush(Color.Parse("#304252"));
     private static readonly IBrush Clear = Brushes.Transparent;
     private static readonly string[] SenderColors = ["#FF8A80", "#A5D6A7", "#FFD180", "#80D8FF", "#CFB3FF", "#F48FB1", "#80CBC4", "#FFAB91"];
     private bool _isSelected, _selectMode, _showDate;
@@ -27,6 +29,9 @@ public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSen
 
     public TelegramChatMessage Message { get; } = message;
     public long MessageId => Message.Id;
+    public bool IsSearchMatch { get; } = isSearchMatch;
+    public IBrush BubbleBorderBrush => IsSearchMatch ? SearchMatchBorder : NormalBubbleBorder;
+    public Avalonia.Thickness BubbleBorderThickness => IsSearchMatch ? new Avalonia.Thickness(2) : new Avalonia.Thickness(1);
     public bool Outgoing => Message.Outgoing;
     public bool IsFile { get; } = message.File is not null;
     public bool IsPhoto { get; } = message.IsPhoto;

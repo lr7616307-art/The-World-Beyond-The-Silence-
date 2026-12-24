@@ -15,6 +15,8 @@ public sealed class ArchiveOrgCoverImage : Image
 {
     public static readonly StyledProperty<string?> IdentifierProperty =
         AvaloniaProperty.Register<ArchiveOrgCoverImage, string?>(nameof(Identifier));
+    public static readonly StyledProperty<bool> IsLoadingProperty =
+        AvaloniaProperty.Register<ArchiveOrgCoverImage, bool>(nameof(IsLoading));
 
     private const int DecodeWidth = 160;
     private const int MaximumDownloadBytes = 1024 * 1024;
@@ -53,6 +55,12 @@ public sealed class ArchiveOrgCoverImage : Image
         set => SetValue(IdentifierProperty, value);
     }
 
+    public bool IsLoading
+    {
+        get => GetValue(IsLoadingProperty);
+        private set => SetValue(IsLoadingProperty, value);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -65,6 +73,7 @@ public sealed class ArchiveOrgCoverImage : Image
         var pending = Interlocked.Exchange(ref cancellation, null);
         pending?.Cancel();
         pending?.Dispose();
+        IsLoading = false;
         Source = null;
     }
 
@@ -82,9 +91,11 @@ public sealed class ArchiveOrgCoverImage : Image
         old?.Cancel();
         old?.Dispose();
         Source = null;
+        IsLoading = !string.IsNullOrWhiteSpace(identifier);
 
         if (string.IsNullOrWhiteSpace(identifier))
         {
+            IsLoading = false;
             Interlocked.CompareExchange(ref cancellation, null, next);
             next.Dispose();
             return;
@@ -93,16 +104,34 @@ public sealed class ArchiveOrgCoverImage : Image
         try
         {
             var bitmap = await GetBitmapAsync(identifier, next.Token).ConfigureAwait(false);
-            if (bitmap is null || next.IsCancellationRequested) return;
+            if (bitmap is null || next.IsCancellationRequested)
+            {
+                if (!next.IsCancellationRequested)
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (current == Volatile.Read(ref generation)) IsLoading = false;
+                    }, DispatcherPriority.Background);
+                return;
+            }
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (current == Volatile.Read(ref generation) && !next.IsCancellationRequested)
+                {
                     Source = bitmap;
+                    IsLoading = false;
+                }
             }, DispatcherPriority.Background);
         }
         catch (OperationCanceledException) when (next.IsCancellationRequested) { }
-        catch (Exception) { /* Missing covers use the page's native fallback glyph. */ }
+        catch (Exception)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (current == Volatile.Read(ref generation)) IsLoading = false;
+            }, DispatcherPriority.Background);
+            /* Missing covers use the page's native fallback glyph. */
+        }
         finally
         {
             Interlocked.CompareExchange(ref cancellation, null, next);

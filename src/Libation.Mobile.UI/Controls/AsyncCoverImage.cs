@@ -1,6 +1,7 @@
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -45,6 +46,32 @@ public sealed class AsyncCoverImage : Image
             _cacheBytes = 0;
         }
     }
+    private static readonly IBrush FallbackBackground = new SolidColorBrush(Color.Parse("#171323"));
+    private static readonly IBrush FallbackAccent = new SolidColorBrush(Color.Parse("#A68CFF"));
+    private static readonly Pen FallbackPen = new(FallbackAccent, 2.2);
+
+    /// <summary>
+    /// Never leave a cover-sized black hole when a local cover path is missing, stale or corrupt.
+    /// The fallback is drawn by the shared image control so every consumer gets the same behavior.
+    /// </summary>
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        if (Source is not null || Bounds.Width <= 0 || Bounds.Height <= 0)
+            return;
+
+        context.FillRectangle(FallbackBackground, new Rect(Bounds.Size));
+        var scale = Math.Min(Bounds.Width, Bounds.Height) / 32d;
+        var centerX = Bounds.Width / 2d;
+        var centerY = Bounds.Height / 2d;
+        var pen = scale > 0 ? new Pen(FallbackAccent, Math.Max(1.4, scale * 2.2)) : FallbackPen;
+        context.DrawLine(pen, new Point(centerX - 10 * scale, centerY - 3 * scale), new Point(centerX - 10 * scale, centerY + 3 * scale));
+        context.DrawLine(pen, new Point(centerX - 5 * scale, centerY - 9 * scale), new Point(centerX - 5 * scale, centerY + 9 * scale));
+        context.DrawLine(pen, new Point(centerX, centerY - 13 * scale), new Point(centerX, centerY + 13 * scale));
+        context.DrawLine(pen, new Point(centerX + 5 * scale, centerY - 7 * scale), new Point(centerX + 5 * scale, centerY + 7 * scale));
+        context.DrawLine(pen, new Point(centerX + 10 * scale, centerY - 2 * scale), new Point(centerX + 10 * scale, centerY + 2 * scale));
+    }
+
     private static readonly SemaphoreSlim DecodeSlots = new(2, 2);
 
     private CancellationTokenSource? _loadCancellation;

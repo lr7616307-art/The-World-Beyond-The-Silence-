@@ -318,6 +318,22 @@ public partial class MainView
         return page;
     }
 
+    private static string ArchiveOrgAudioFormatSummary(string? formats)
+    {
+        if (string.IsNullOrWhiteSpace(formats)) return "Audio available";
+
+        string[] supported = ["MP3", "M4B", "M4A", "OGG", "VORBIS", "FLAC", "WAV", "AAC", "OPUS"];
+        var audioFormats = formats
+            .Split([',', ';', '|'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(value => supported.Any(format => value.Contains(format, StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (audioFormats.Length == 0) return "Audio available";
+        var visible = string.Join(", ", audioFormats.Take(3));
+        return audioFormats.Length > 3 ? visible + $" +{audioFormats.Length - 3} more" : visible;
+    }
+
     private async Task<IReadOnlyList<UniversalSearchResult>> SearchArchiveOrgUniversalAsync(string query, CancellationToken cancellationToken)
     {
         EnsureArchiveOrgServices();
@@ -335,8 +351,8 @@ public partial class MainView
             item.DisplayCreator,
             item.Narrator ?? string.Empty,
             string.Empty,
-            string.Join(" · ", new[] { item.Language, item.Format }.Where(value => !string.IsNullOrWhiteSpace(value))),
-            string.Empty,
+            ArchiveOrgAudioFormatSummary(item.Format),
+            item.Language ?? string.Empty,
             "https://archive.org/services/img/" + Uri.EscapeDataString(item.Identifier),
             new ArchiveOrgUniversalSearchContext(viewModel, item))).ToArray();
     }

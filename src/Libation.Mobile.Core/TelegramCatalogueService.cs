@@ -414,6 +414,41 @@ public sealed class TelegramCatalogueService(
         return page;
     }
 
+    /// <summary>Loads a bounded window around a search hit so the opened chat shows both earlier and later context.</summary>
+    public async Task<TelegramMessagePage> LoadChatMessagesAroundAsync(long chatId, string title, string kind, long messageId,
+        int messagesBefore = 8, int messagesAfter = 8, CancellationToken cancellationToken = default)
+    {
+        if (messageId <= 0)
+            return await LoadChatMessagesBackwardAsync(chatId, title, kind, 0, messagesBefore + messagesAfter + 1, cancellationToken);
+
+        var data = await store.LoadAsync(cancellationToken);
+        if (!data.Chats.TryGetValue(chatId, out var state)) data.Chats[chatId] = state = new TelegramChatState();
+        state.Title = title;
+        state.Kind = kind;
+
+        var afterId = Math.Max(0, messageId - Math.Max(0, messagesBefore) - 1);
+        TelegramMessagePage page;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                page = await source.ReadMessagesForwardAsync(chatId, afterId,
+                    Math.Clamp(messagesBefore + messagesAfter + 1, 1, 50), cancellationToken);
+                break;
+            }
+            catch (TelegramFloodWaitException flood) when (attempt < 3 && TimeSpan.FromSeconds(flood.Seconds) <= MaxInlineFloodWait)
+            {
+                await Delay(TimeSpan.FromSeconds(flood.Seconds + 1), cancellationToken);
+            }
+        }
+
+        var known = state.Items.Select(item => item.MessageId).ToHashSet();
+        state.Items.AddRange(page.Messages.Where(message => message.File is not null)
+            .Select(message => message.File!).Where(item => known.Add(item.MessageId)));
+        await store.SaveAsync(data, cancellationToken);
+        return page;
+    }
+
     /// <summary>Finds audio and archive files by name or caption across all chats.</summary>
     public async Task<IReadOnlyList<TelegramFileHit>> SearchFilesAsync(string query, int limit = 30, CancellationToken cancellationToken = default)
     {

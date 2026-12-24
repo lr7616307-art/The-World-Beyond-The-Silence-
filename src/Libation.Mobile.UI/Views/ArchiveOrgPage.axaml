@@ -6,6 +6,16 @@
     <Style Selector="Button.primary"><Setter Property="Background" Value="#6E55B8"/><Setter Property="BorderBrush" Value="#A68CFF"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
     <Style Selector="TextBox"><Setter Property="Background" Value="#11101A"/><Setter Property="Foreground" Value="#FFFFFF"/><Setter Property="BorderBrush" Value="#302B49"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="12,10"/></Style>
     <Style Selector="ComboBox"><Setter Property="Background" Value="#11101A"/><Setter Property="Foreground" Value="#E4E6F0"/><Setter Property="BorderBrush" Value="#302B49"/></Style>
+    <Style Selector="Path.cover-spinner">
+      <Setter Property="RenderTransformOrigin" Value="50%,50%"/>
+      <Setter Property="RenderTransform" Value="rotate(0deg)"/>
+      <Style.Animations>
+        <Animation Duration="0:0:0.9" IterationCount="Infinite">
+          <KeyFrame Cue="0%"><Setter Property="RenderTransform" Value="rotate(0deg)"/></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="RenderTransform" Value="rotate(360deg)"/></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,*" Margin="16,12">
     <Grid Grid.Row="0" Margin="0,0,0,14">
@@ -49,7 +59,11 @@
             <Button HorizontalContentAlignment="Stretch" Background="#0F0E18" Click="ResultClicked" Tag="{Binding}">
               <Grid ColumnDefinitions="68,*" ColumnSpacing="12">
                 <Border Width="64" Height="82" CornerRadius="8" Background="#211D35">
-                  <Grid><TextBlock Text="♫" FontSize="22" Foreground="#A68CFF" HorizontalAlignment="Center" VerticalAlignment="Center"/><ctl:ArchiveOrgCoverImage Identifier="{Binding Identifier}" Stretch="UniformToFill"/></Grid>
+                  <Grid>
+                    <Path Data="M 4 13 V 19 M 10 7 V 25 M 16 3 V 29 M 22 9 V 23 M 28 13 V 19" Width="32" Height="32" Stretch="Uniform" Stroke="#A68CFF" StrokeThickness="2.2" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <ctl:ArchiveOrgCoverImage x:Name="ArchiveRecentCoverImage" Identifier="{Binding Identifier}" Stretch="UniformToFill"/>
+                    <Path Classes="cover-spinner" Data="M 12,2 A 10,10 0 0 1 22,12" Width="22" Height="22" Stroke="#A68CFF" StrokeThickness="2.5" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding #ArchiveRecentCoverImage.IsLoading}"/>
+                  </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
                   <TextBlock Text="{Binding DisplayTitle}" FontSize="15" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2"/>
@@ -85,7 +99,11 @@
           <ItemsControl ItemsSource="{Binding Results}"><ItemsControl.ItemTemplate><DataTemplate>
             <Button HorizontalContentAlignment="Stretch" Background="#0F0E18" Margin="0,0,0,7" Click="ResultClicked" Tag="{Binding}">
               <Grid ColumnDefinitions="58,*" ColumnSpacing="12">
-                <Border Width="56" Height="72" CornerRadius="7" Background="#211D35"><ctl:ArchiveOrgCoverImage Identifier="{Binding Identifier}" Stretch="UniformToFill"/></Border>
+                <Border Width="56" Height="72" CornerRadius="7" Background="#211D35"><Grid>
+                  <Path Data="M 4 13 V 19 M 10 7 V 25 M 16 3 V 29 M 22 9 V 23 M 28 13 V 19" Width="26" Height="26" Stretch="Uniform" Stroke="#A68CFF" StrokeThickness="2" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  <ctl:ArchiveOrgCoverImage x:Name="ArchiveSearchCoverImage" Identifier="{Binding Identifier}" Stretch="UniformToFill"/>
+                  <Path Classes="cover-spinner" Data="M 12,2 A 10,10 0 0 1 22,12" Width="22" Height="22" Stroke="#A68CFF" StrokeThickness="2.5" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding #ArchiveSearchCoverImage.IsLoading}"/>
+                </Grid></Border>
                 <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                   <TextBlock Text="{Binding DisplayTitle}" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2"/>
                   <TextBlock Text="{Binding DisplayCreator}" FontSize="11" Opacity="0.72"/>
@@ -126,7 +144,11 @@
           <ItemsControl ItemsSource="{Binding Results}"><ItemsControl.ItemTemplate><DataTemplate>
             <Button HorizontalContentAlignment="Stretch" Background="#0F0E18" Margin="0,0,0,7" Click="ResultClicked" Tag="{Binding}">
               <Grid ColumnDefinitions="58,*" ColumnSpacing="12">
-                <Border Width="56" Height="72" CornerRadius="7" Background="#211D35"><ctl:ArchiveOrgCoverImage Identifier="{Binding Identifier}" Stretch="UniformToFill"/></Border>
+                <Border Width="56" Height="72" CornerRadius="7" Background="#211D35"><Grid>
+                  <Path Data="M 4 13 V 19 M 10 7 V 25 M 16 3 V 29 M 22 9 V 23 M 28 13 V 19" Width="26" Height="26" Stretch="Uniform" Stroke="#A68CFF" StrokeThickness="2" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  <ctl:ArchiveOrgCoverImage x:Name="ArchiveSearchCoverImage" Identifier="{Binding Identifier}" Stretch="UniformToFill"/>
+                  <Path Classes="cover-spinner" Data="M 12,2 A 10,10 0 0 1 22,12" Width="22" Height="22" Stroke="#A68CFF" StrokeThickness="2.5" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding #ArchiveSearchCoverImage.IsLoading}"/>
+                </Grid></Border>
                 <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                   <TextBlock Text="{Binding DisplayTitle}" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2"/>
                   <TextBlock Text="{Binding DisplayCreator}" FontSize="11" Opacity="0.72"/>
@@ -143,7 +165,11 @@
       </ScrollViewer>
       <ScrollViewer IsVisible="{Binding IsDetailsVisible}" ClipToBounds="True" HorizontalScrollBarVisibility="Disabled"><StackPanel Spacing="14">
         <Grid ColumnDefinitions="112,*" ColumnSpacing="14">
-          <Border Width="108" Height="144" CornerRadius="12" Background="#171526" BorderBrush="#302B49" BorderThickness="1"><ctl:ArchiveOrgCoverImage Identifier="{Binding ItemIdentifier}" Stretch="UniformToFill"/></Border>
+          <Border Width="108" Height="144" CornerRadius="12" Background="#171526" BorderBrush="#302B49" BorderThickness="1"><Grid>
+            <Path Data="M 4 13 V 19 M 10 7 V 25 M 16 3 V 29 M 22 9 V 23 M 28 13 V 19" Width="40" Height="40" Stretch="Uniform" Stroke="#A68CFF" StrokeThickness="2.4" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <ctl:ArchiveOrgCoverImage x:Name="ArchiveDetailCoverImage" Identifier="{Binding ItemIdentifier}" Stretch="UniformToFill"/>
+            <Path Classes="cover-spinner" Data="M 12,2 A 10,10 0 0 1 22,12" Width="22" Height="22" Stroke="#A68CFF" StrokeThickness="2.5" StrokeLineCap="Round" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding #ArchiveDetailCoverImage.IsLoading}"/>
+          </Grid></Border>
           <StackPanel Grid.Column="1" Spacing="7" VerticalAlignment="Center">
             <TextBlock Text="{Binding ItemTitle}" FontSize="20" FontWeight="Bold" TextWrapping="Wrap"/>
             <TextBlock Text="{Binding ItemAuthor}" Foreground="#A68CFF" TextWrapping="Wrap"/>

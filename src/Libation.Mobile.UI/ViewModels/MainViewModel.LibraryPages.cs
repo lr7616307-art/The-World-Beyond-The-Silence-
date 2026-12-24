@@ -292,6 +292,7 @@ public sealed partial class MainViewModel
         private set { if (_telegramSearchStatus == value) return; _telegramSearchStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasTelegramSearchStatus)); }
     }
     public bool HasTelegramSearchStatus => !string.IsNullOrWhiteSpace(_telegramSearchStatus);
+    private bool _telegramReturnToUniversalSearch;
     private TelegramFileHitRow? _focusedTelegramSearchHit;
     public TelegramFileHitRow? FocusedTelegramSearchHit
     {
@@ -347,6 +348,7 @@ public sealed partial class MainViewModel
     /// <summary>Opens the originating chat at the result's message location.</summary>
     public async Task OpenTelegramFileHitAsync(TelegramFileHitRow hit)
     {
+        _telegramReturnToUniversalSearch = _libraryPage == LibraryPage.UniversalSearch;
         var chat = TelegramChats.FirstOrDefault(c => c.Id == hit.ChatId)
                    ?? new TelegramChatItem(hit.ChatId, hit.ChatTitle, "Chat");
         await OpenTelegramChannelAsync(chat, hit);

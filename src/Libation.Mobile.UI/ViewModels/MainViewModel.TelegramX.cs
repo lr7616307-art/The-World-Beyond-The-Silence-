@@ -70,6 +70,7 @@ public sealed partial class MainViewModel
         CancelTgAvatarLoading();
         _tgAvatarAttempted.Clear();
         _tgAvatarLoadCts = new CancellationTokenSource();
+        _telegramReturnToUniversalSearch = false;
         _tgScreen = TgScreen.Chats;
         IsTgSearchOpen = false;
         RaiseTgScreen();
@@ -251,7 +252,16 @@ public sealed partial class MainViewModel
                 FocusedTelegramSearchHit = null;
                 _channelGeneration++;
                 _channelChat = null;
-                _tgScreen = _tgChatReturn;
+                if (_telegramReturnToUniversalSearch)
+                {
+                    _telegramReturnToUniversalSearch = false;
+                    CancelTgAvatarLoading();
+                    _tgScreen = TgScreen.None;
+                }
+                else
+                {
+                    _tgScreen = _tgChatReturn;
+                }
                 break;
             case TgScreen.Archive:
                 _tgScreen = TgScreen.Chats;
@@ -264,5 +274,6 @@ public sealed partial class MainViewModel
                 break;
         }
         RaiseTgScreen();
+        RaiseNavigationState();
     }
 }

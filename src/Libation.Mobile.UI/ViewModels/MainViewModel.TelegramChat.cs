@@ -209,8 +209,61 @@ public sealed partial class MainViewModel
         RaiseTgSelection();
         RaiseTgScreen();
         RaiseNavigationState();
-        var added = await LoadOlderTelegramAsync();
-        if (added > 0) TgScrollToBottomRequested?.Invoke();
+        if (focusedHit is { MessageId: > 0 })
+        {
+            var openGeneration = _channelGeneration;
+            _chatLoading = true;
+            OnPropertyChanged(nameof(IsTelegramChannelLoading));
+            TelegramChannelStatus = "Loading message context…";
+            try
+            {
+                var page = await Task.Run(() => _telegramCatalogue.LoadChatMessagesAroundAsync(
+                    chat.Id, chat.Title, chat.Kind, focusedHit.MessageId, 8, 8));
+                if (_channelGeneration != openGeneration || _channelChat?.Id != chat.Id) return;
+
+                _chatHasOlder = page.Messages.Count >= 17;
+                _chatOldestId = page.Messages.Count > 0 ? page.Messages.Min(message => message.Id) : focusedHit.MessageId;
+                var group = chat.Kind is not ("Chat" or "Saved Messages" or "Bot");
+                foreach (var message in page.Messages.OrderBy(message => message.Id))
+                {
+                    var row = new TelegramMessageRow(message, group, ReplyTextFor(message, page.Messages),
+                        ReplyTitleFor(message, page.Messages), message.Id == focusedHit.MessageId)
+                    {
+                        SelectMode = IsTgSelecting
+                    };
+                    TelegramChannelFiles.Add(row);
+                }
+                RecomputeDateHeaders();
+                TelegramChannelStatus = TelegramChannelFiles.Count == 0
+                    ? "The matching message is no longer available."
+                    : TelegramChannelFiles.Any(row => row.IsSearchMatch)
+                        ? string.Empty
+                        : "The matching message could not be loaded; showing nearby channel messages.";
+                _ = LoadTgPreviewsAsync(TelegramChannelFiles.ToList(), openGeneration);
+                OnPropertyChanged(nameof(HasMoreOlderMessages));
+                OnPropertyChanged(nameof(CanAddTelegramFiles));
+                if (TelegramChannelFiles.Count > 0) TgScrollToBottomRequested?.Invoke();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (_channelGeneration == openGeneration)
+                    TelegramChannelStatus = TelegramErrorMessages.Describe(ex.Message);
+            }
+            finally
+            {
+                if (_channelGeneration == openGeneration)
+                {
+                    _chatLoading = false;
+                    OnPropertyChanged(nameof(IsTelegramChannelLoading));
+                    OnPropertyChanged(nameof(HasMoreOlderMessages));
+                }
+            }
+        }
+        else
+        {
+            var added = await LoadOlderTelegramAsync();
+            if (added > 0) TgScrollToBottomRequested?.Invoke();
+        }
     }
 
     /// <summary>Loads the next older page above what is shown. Returns how many messages were added.</summary>
