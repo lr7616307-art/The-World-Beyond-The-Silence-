@@ -17,6 +17,14 @@ public sealed class LibriVoxCoverImage : Image
         AvaloniaProperty.Register<LibriVoxCoverImage, string?>(nameof(ImageUrl));
     public static readonly StyledProperty<int> DecodeWidthProperty =
         AvaloniaProperty.Register<LibriVoxCoverImage, int>(nameof(DecodeWidth), 180);
+    public static readonly StyledProperty<bool> IsLoadingProperty =
+        AvaloniaProperty.Register<LibriVoxCoverImage, bool>(nameof(IsLoading));
+    public static readonly StyledProperty<bool> HasCoverProperty =
+        AvaloniaProperty.Register<LibriVoxCoverImage, bool>(nameof(HasCover));
+    public static readonly StyledProperty<bool> HasFailedProperty =
+        AvaloniaProperty.Register<LibriVoxCoverImage, bool>(nameof(HasFailed));
+    public static readonly StyledProperty<bool> HasNoCoverProperty =
+        AvaloniaProperty.Register<LibriVoxCoverImage, bool>(nameof(HasNoCover));
 
     private const int MaximumDownloadBytes = 2 * 1024 * 1024;
     private const long MaximumCacheBytes = 12L * 1024 * 1024;
@@ -47,6 +55,10 @@ public sealed class LibriVoxCoverImage : Image
         get => GetValue(DecodeWidthProperty);
         set => SetValue(DecodeWidthProperty, value);
     }
+    public bool IsLoading { get => GetValue(IsLoadingProperty); private set => SetValue(IsLoadingProperty, value); }
+    public bool HasCover { get => GetValue(HasCoverProperty); private set => SetValue(HasCoverProperty, value); }
+    public bool HasFailed { get => GetValue(HasFailedProperty); private set => SetValue(HasFailedProperty, value); }
+    public bool HasNoCover { get => GetValue(HasNoCoverProperty); private set => SetValue(HasNoCoverProperty, value); }
 
     public static void ReleaseCache()
     {
@@ -86,6 +98,10 @@ public sealed class LibriVoxCoverImage : Image
         var previous = Interlocked.Exchange(ref _loadCancellation, owner);
         previous?.Cancel();
         Source = null;
+        HasCover = false;
+        HasFailed = false;
+        IsLoading = false;
+        HasNoCover = true;
 
         if (!Uri.TryCreate(ImageUrl, UriKind.Absolute, out var uri)
             || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
@@ -95,6 +111,8 @@ public sealed class LibriVoxCoverImage : Image
             return;
         }
 
+        HasNoCover = false;
+        IsLoading = true;
         _ = LoadAndApplyAsync(uri, Math.Clamp(DecodeWidth, 64, 640), generation, owner);
     }
 
@@ -104,20 +122,42 @@ public sealed class LibriVoxCoverImage : Image
         try
         {
             var bitmap = await GetBitmapAsync(uri, width, token).ConfigureAwait(false);
-            if (bitmap is null || token.IsCancellationRequested) return;
+            if (bitmap is null || token.IsCancellationRequested)
+            {
+                if (!token.IsCancellationRequested)
+                    Dispatcher.UIThread.Post(() => MarkFailed(generation, token), DispatcherPriority.Background);
+                return;
+            }
             Dispatcher.UIThread.Post(() =>
             {
-                if (generation == Volatile.Read(ref _loadGeneration) && !token.IsCancellationRequested)
-                    Source = bitmap;
+                if (generation != Volatile.Read(ref _loadGeneration) || token.IsCancellationRequested) return;
+                Source = bitmap;
+                HasCover = true;
+                IsLoading = false;
+                HasFailed = false;
+                HasNoCover = false;
             }, DispatcherPriority.Background);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception) { /* The XAML fallback remains visible when cover art is unavailable. */ }
+        catch (Exception)
+        {
+            Dispatcher.UIThread.Post(() => MarkFailed(generation, token), DispatcherPriority.Background);
+        }
         finally
         {
             Interlocked.CompareExchange(ref _loadCancellation, null, owner);
             owner.Dispose();
         }
+    }
+
+    private void MarkFailed(long generation, CancellationToken token)
+    {
+        if (generation != Volatile.Read(ref _loadGeneration) || token.IsCancellationRequested) return;
+        Source = null;
+        HasCover = false;
+        IsLoading = false;
+        HasFailed = true;
+        HasNoCover = false;
     }
 
     private static async Task<Bitmap?> GetBitmapAsync(Uri uri, int width, CancellationToken token)

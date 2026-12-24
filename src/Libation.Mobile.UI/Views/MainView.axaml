@@ -1026,13 +1026,22 @@
                           <Border Grid.Column="0" Width="88" Height="112" CornerRadius="8" ClipToBounds="True"
                                   Background="#171323" BorderBrush="#262338" BorderThickness="1" VerticalAlignment="Center">
                             <Grid>
-                              <Border Background="#171323">
-                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4">
-                                  <TextBlock Text="♬" FontSize="28" Foreground="#A68CFF" HorizontalAlignment="Center"/>
-                                  <TextBlock Text="LIBRIVOX" FontSize="8" FontWeight="Bold" Foreground="#BDA2FF"/>
+                              <Border Background="#171323" IsVisible="{Binding #LibriVoxResultCoverImage.HasNoCover}">
+                                <Path Data="{StaticResource AudiobookWaveformIconGeometry}" Width="38" Height="38" Stretch="Uniform"
+                                      Stroke="#FF9900" StrokeThickness="2.2" StrokeLineCap="Round"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                              </Border>
+                              <ctl:LibriVoxCoverImage x:Name="LibriVoxResultCoverImage" ImageUrl="{Binding CoverImageUrl}" DecodeWidth="220" Stretch="UniformToFill"/>
+                              <Border Background="#990A0912" IsVisible="{Binding #LibriVoxResultCoverImage.IsLoading}">
+                                <ProgressBar Width="32" Height="4" IsIndeterminate="True" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                              </Border>
+                              <Border Background="#211B35" IsVisible="{Binding #LibriVoxResultCoverImage.HasFailed}">
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="5">
+                                  <Path Data="{StaticResource NoCoverIconGeometry}" Width="25" Height="25" Stretch="Uniform"
+                                        Stroke="#B58AFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                                  <TextBlock Text="No Cover Available" FontSize="8" Foreground="#D4C9E8" TextAlignment="Center"/>
                                 </StackPanel>
                               </Border>
-                              <ctl:LibriVoxCoverImage ImageUrl="{Binding CoverImageUrl}" DecodeWidth="220" Stretch="UniformToFill"/>
                             </Grid>
                           </Border>
                           <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
@@ -1063,13 +1072,22 @@
                       <StackPanel Spacing="4">
                         <Border Height="116" CornerRadius="8" ClipToBounds="True" Background="#171323" BorderBrush="#262338" BorderThickness="1">
                           <Grid>
-                            <Border Background="#171323">
-                              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4">
-                                <TextBlock Text="♬" FontSize="28" Foreground="#A68CFF" HorizontalAlignment="Center"/>
-                                <TextBlock Text="LIBRIVOX" FontSize="8" FontWeight="Bold" Foreground="#BDA2FF"/>
+                            <Border Background="#171323" IsVisible="{Binding #LibriVoxCatalogCoverImage.HasNoCover}">
+                              <Path Data="{StaticResource AudiobookWaveformIconGeometry}" Width="38" Height="38" Stretch="Uniform"
+                                    Stroke="#FF9900" StrokeThickness="2.2" StrokeLineCap="Round"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ctl:LibriVoxCoverImage x:Name="LibriVoxCatalogCoverImage" ImageUrl="{Binding CoverImageUrl}" DecodeWidth="240" Stretch="UniformToFill"/>
+                            <Border Background="#990A0912" IsVisible="{Binding #LibriVoxCatalogCoverImage.IsLoading}">
+                              <ProgressBar Width="32" Height="4" IsIndeterminate="True" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <Border Background="#211B35" IsVisible="{Binding #LibriVoxCatalogCoverImage.HasFailed}">
+                              <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="5">
+                                <Path Data="{StaticResource NoCoverIconGeometry}" Width="25" Height="25" Stretch="Uniform"
+                                      Stroke="#B58AFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                                <TextBlock Text="No Cover Available" FontSize="8" Foreground="#D4C9E8" TextAlignment="Center"/>
                               </StackPanel>
                             </Border>
-                            <ctl:LibriVoxCoverImage ImageUrl="{Binding CoverImageUrl}" DecodeWidth="240" Stretch="UniformToFill"/>
                           </Grid>
                         </Border>
                         <TextBlock Text="{Binding Title}" FontSize="11" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
@@ -1112,13 +1130,22 @@
               <Border Grid.Column="0" Width="116" Height="140" CornerRadius="10" ClipToBounds="True"
                       Background="#171323" BorderBrush="#51436F" BorderThickness="1" VerticalAlignment="Top">
                 <Grid>
-                  <Border Background="#171323">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4">
-                      <TextBlock Text="♬" FontSize="32" Foreground="#A68CFF" HorizontalAlignment="Center"/>
-                      <TextBlock Text="LIBRIVOX" FontSize="9" FontWeight="Bold" Foreground="#BDA2FF"/>
+                  <Border Background="#171323" IsVisible="{Binding #SelectedLibriVoxCoverImage.HasNoCover}">
+                    <Path Data="{StaticResource AudiobookWaveformIconGeometry}" Width="42" Height="42" Stretch="Uniform"
+                          Stroke="#FF9900" StrokeThickness="2.4" StrokeLineCap="Round"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <ctl:LibriVoxCoverImage x:Name="SelectedLibriVoxCoverImage" ImageUrl="{Binding SelectedLibriVoxBook.CoverImageUrl}" DecodeWidth="360" Stretch="UniformToFill"/>
+                  <Border Background="#990A0912" IsVisible="{Binding #SelectedLibriVoxCoverImage.IsLoading}">
+                    <ProgressBar Width="36" Height="4" IsIndeterminate="True" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <Border Background="#211B35" IsVisible="{Binding #SelectedLibriVoxCoverImage.HasFailed}">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
+                      <Path Data="{StaticResource NoCoverIconGeometry}" Width="30" Height="30" Stretch="Uniform"
+                            Stroke="#B58AFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                      <TextBlock Text="No Cover Available" FontSize="9" Foreground="#D4C9E8" TextAlignment="Center"/>
                     </StackPanel>
                   </Border>
-                  <ctl:LibriVoxCoverImage ImageUrl="{Binding SelectedLibriVoxBook.CoverImageUrl}" DecodeWidth="360" Stretch="UniformToFill"/>
                 </Grid>
               </Border>
               <StackPanel Grid.Column="1" Spacing="5" VerticalAlignment="Center">
