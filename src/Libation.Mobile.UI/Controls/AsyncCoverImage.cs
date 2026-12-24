@@ -29,12 +29,23 @@ public sealed class AsyncCoverImage : Panel
     public static readonly StyledProperty<int> DecodeWidthProperty =
         AvaloniaProperty.Register<AsyncCoverImage, int>(nameof(DecodeWidth), 160);
 
+    /// <summary>Lets a host that downloads the cover itself keep the spinner showing until its file arrives.</summary>
+    public static readonly StyledProperty<bool> IsLoadingHintProperty =
+        AvaloniaProperty.Register<AsyncCoverImage, bool>(nameof(IsLoadingHint));
+
     public static readonly StyledProperty<Stretch> StretchProperty =
         Image.StretchProperty.AddOwner<AsyncCoverImage>();
 
     public static void ReleaseCache() => CoverLoader.ReleaseCache();
 
-    private static readonly IBrush PlaceholderBackground = new SolidColorBrush(Color.Parse("#171323"));
+    private static readonly IBrush PlaceholderBackground = new SolidColorBrush(Color.Parse("#2A2545"));
+    private static readonly IBrush LoadingBackground = new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+        GradientStops = { new GradientStop(Color.Parse("#3B2A8F"), 0), new GradientStop(Color.Parse("#17102F"), 1) }
+    };
+    private static readonly IBrush IconStroke = new SolidColorBrush(Color.Parse("#D8CCF2"));
     private static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#A68CFF"));
     private static readonly IBrush Track = new SolidColorBrush(Color.Parse("#332A52"));
 
@@ -45,6 +56,7 @@ public sealed class AsyncCoverImage : Panel
 
     private readonly Image _image = new() { IsVisible = false };
     private readonly Border _placeholder;
+    private readonly TextBlock _caption;
     private readonly Control _loading;
     private readonly RotateTransform _rotation = new();
     private CancellationTokenSource? _loadCancellation;
@@ -54,31 +66,58 @@ public sealed class AsyncCoverImage : Panel
     public AsyncCoverImage()
     {
         ClipToBounds = true;
+        _caption = new TextBlock
+        {
+            Text = "No Cover Available",
+            FontSize = 9,
+            Foreground = IconStroke,
+            TextAlignment = TextAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
         _placeholder = new Border
         {
             Background = PlaceholderBackground,
             IsVisible = true,
-            Child = new Viewbox
+            Child = new StackPanel
             {
-                MaxWidth = 44,
-                MaxHeight = 44,
+                Spacing = 5,
                 Margin = new Thickness(6),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
-                Child = new Canvas
+                Children =
                 {
-                    Width = 32,
-                    Height = 32,
-                    Children =
+                    new Viewbox
                     {
-                        new AvaloniaPath
+                        MaxWidth = 42,
+                        MaxHeight = 42,
+                        Child = new Canvas
                         {
-                            Data = Geometry.Parse("M 4 13 V 19 M 10 7 V 25 M 16 3 V 29 M 22 9 V 23 M 28 13 V 19"),
-                            Stroke = Accent,
-                            StrokeThickness = 2.4,
-                            StrokeLineCap = PenLineCap.Round
+                            Width = 24,
+                            Height = 24,
+                            Children =
+                            {
+                                new AvaloniaPath
+                                {
+                                    Data = Geometry.Parse("M 2.5,5 C 6,4 9.5,4.5 12,6.5 C 14.5,4.5 18,4 21.5,5 V 18.5 C 18,17.5 14.5,18 12,20 C 9.5,18 6,17.5 2.5,18.5 Z M 12,6.5 V 20"),
+                                    Stroke = IconStroke,
+                                    StrokeThickness = 1.5,
+                                    StrokeLineCap = PenLineCap.Round,
+                                    StrokeJoin = PenLineJoin.Round
+                                },
+                                new AvaloniaPath
+                                {
+                                    Data = Geometry.Parse("M 9,14.5 V 10 L 15,9 V 13.5 M 9,14.5 A 1.3,1.3 0 1 1 8.99,14.5 M 15,13.5 A 1.3,1.3 0 1 1 14.99,13.5"),
+                                    Stroke = IconStroke,
+                                    StrokeThickness = 1.3,
+                                    StrokeLineCap = PenLineCap.Round,
+                                    StrokeJoin = PenLineJoin.Round
+                                }
+                            }
                         }
-                    }
+                    },
+                    _caption
                 }
             }
         };
@@ -97,7 +136,7 @@ public sealed class AsyncCoverImage : Panel
         };
         _loading = new Border
         {
-            Background = PlaceholderBackground,
+            Background = LoadingBackground,
             IsVisible = false,
             Child = new Viewbox
             {
@@ -119,6 +158,7 @@ public sealed class AsyncCoverImage : Panel
     public string? CoverPath { get => GetValue(CoverPathProperty); set => SetValue(CoverPathProperty, value); }
     public string? ArchiveIdentifier { get => GetValue(ArchiveIdentifierProperty); set => SetValue(ArchiveIdentifierProperty, value); }
     public int DecodeWidth { get => GetValue(DecodeWidthProperty); set => SetValue(DecodeWidthProperty, value); }
+    public bool IsLoadingHint { get => GetValue(IsLoadingHintProperty); set => SetValue(IsLoadingHintProperty, value); }
     public Stretch Stretch { get => GetValue(StretchProperty); set => SetValue(StretchProperty, value); }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -128,8 +168,11 @@ public sealed class AsyncCoverImage : Panel
             _image.Stretch = Stretch;
         else if (change.Property == CoverPathProperty
             || change.Property == ArchiveIdentifierProperty
-            || change.Property == DecodeWidthProperty)
+            || change.Property == DecodeWidthProperty
+            || change.Property == IsLoadingHintProperty)
             BeginLoad();
+        else if (change.Property == BoundsProperty && _caption is not null)
+            _caption.IsVisible = Bounds.Height >= 90;
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -175,7 +218,7 @@ public sealed class AsyncCoverImage : Panel
         var source = ResolveSource();
         if (source is null || !_attached)
         {
-            ShowState(cover: false, loading: false);
+            ShowState(cover: false, loading: source is null && _attached && IsLoadingHint);
             Interlocked.CompareExchange(ref _loadCancellation, null, cancellation);
             return;
         }

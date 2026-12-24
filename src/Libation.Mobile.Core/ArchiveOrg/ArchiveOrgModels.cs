@@ -24,9 +24,29 @@ public sealed record ArchiveOrgSearchItem(
         ? Title.Trim() : "Untitled audiobook";
     public string DisplayCreator => Creators?.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "Author not listed";
     public string DisplayNarrator => string.IsNullOrWhiteSpace(Narrator) ? string.Empty : "Narrator · " + Narrator;
-    public string DisplayLanguageFormat => string.Join(" · ", new[] { Language, Format }
+    public string DisplayLanguageFormat => string.Join(" · ", new[] { Language }.Concat(AudioFormats(Format))
         .Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!.Trim())
         .Distinct(StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Archive.org lists every derivative file type; only real audio formats are shown to the user.</summary>
+    public static IEnumerable<string> AudioFormats(string? formats)
+    {
+        if (string.IsNullOrWhiteSpace(formats)) yield break;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in formats.Split(','))
+        {
+            var value = raw.Trim().ToLowerInvariant();
+            string? label =
+                value.Contains("m4b") ? "M4B" :
+                value.Contains("mp3") ? "MP3" :
+                value.Contains("m4a") ? "M4A" :
+                value.Contains("ogg") ? "Ogg" :
+                value.Contains("flac") ? "FLAC" :
+                value.Contains("wav") ? "WAV" :
+                value.Contains("aac") ? "AAC" : null;
+            if (label is not null && seen.Add(label)) yield return label;
+        }
+    }
     public string? Narrator { get; init; }
     public string? Language { get; init; }
     public string? Format { get; init; }
