@@ -85,7 +85,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private float _playbackSpeed = 1f;
     private Handler? _checkpointHandler;
     private Java.Lang.Runnable? _checkpointRunnable;
-    private Java.Lang.Runnable? _notificationRunnable;
+    private Java.Lang.Runnable? _pauseGraceRunnable;
     private Java.Lang.Runnable? _sleepTimerRunnable;
     private long? _sleepDeadlineUtcTicks;
     private long? _sleepChapterPositionMilliseconds;
@@ -173,6 +173,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         CreateNotificationChannel();
         _checkpointHandler = new Handler(Looper.MainLooper!);
         RestorePauseTimestamp();
+        if (IsPauseGracePeriod()) SchedulePauseGraceExpiration();
         _mediaSession = new NativeMediaSession(this, "VORATH-Audiobook");
         _mediaSessionCallback = new PlaybackSessionCallback(this);
         _mediaSession.SetCallback(_mediaSessionCallback, _checkpointHandler);
@@ -183,13 +184,6 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                 _checkpointHandler?.PostDelayed(_checkpointRunnable, 5_000);
         });
         _checkpointHandler.PostDelayed(_checkpointRunnable, 5_000);
-        _notificationRunnable = new Java.Lang.Runnable(() =>
-        {
-            UpdateNotification();
-            if (_notificationRunnable is not null)
-                _checkpointHandler?.PostDelayed(_notificationRunnable, 500);
-        });
-        _checkpointHandler.PostDelayed(_notificationRunnable, 500);
         Libation.Mobile.Core.PlayerSettingsStore.Changed += OnPlayerSettingsChanged;
         RestoreSleepTimer();
         _sleepTimerRunnable = new Java.Lang.Runnable(CheckSleepTimer);
@@ -661,14 +655,13 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             return;
         }
 
-        UpdateNotification();
+        if (playbackState != 2) UpdateNotification();
         PublishPlaybackState();
     }
 
     public void OnIsPlayingChanged(bool isPlaying)
     {
         SavePlaybackSnapshot();
-        UpdateNotification();
         PublishPlaybackState();
     }
 
@@ -778,6 +771,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public void OnPositionDiscontinuity(PlayerPositionInfo? oldPosition, PlayerPositionInfo? newPosition, int reason)
     {
         SavePlaybackSnapshot();
+        UpdateNotification();
         PublishPlaybackState();
     }
     public void OnPlaybackParametersChanged(PlaybackParameters? parameters)
@@ -1260,7 +1254,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             .SetContentText(chapter.Title)
             .SetContentIntent(contentPendingIntent)
             .SetDeleteIntent(dismissPendingIntent)
-            .SetOngoing(_player?.IsPlaying == true || IsPauseGracePeriod())
+            .SetOngoing(_player?.PlayWhenReady == true || IsPauseGracePeriod())
             .SetOnlyAlertOnce(true)
             .SetVisibility(NotificationVisibility.Public)
             .SetCategory(Notification.CategoryTransport)
@@ -1380,9 +1374,9 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         var state = new NativePlaybackState.Builder()
             .SetActions(actions)
             .SetState(
-                player.IsPlaying ? NativePlaybackStateCode.Playing : NativePlaybackStateCode.Paused,
+                player.PlayWhenReady ? NativePlaybackStateCode.Playing : NativePlaybackStateCode.Paused,
                 Math.Max(0, chapter.ElapsedMilliseconds),
-                player.IsPlaying ? _playbackSpeed : 0f)
+                player.PlayWhenReady ? _playbackSpeed : 0f)
             .Build();
 
         session.SetPlaybackState(state);
@@ -1503,7 +1497,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
         var notification = BuildNotification();
         var manager = (NotificationManager?)GetSystemService(NotificationService);
-        if (_player.IsPlaying)
+        if (_player.PlayWhenReady)
         {
             if (!_isForeground) PromoteToForeground(notification);
             else manager?.Notify(NotificationId, notification);
@@ -1541,14 +1535,50 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private void MarkPlaybackPaused()
     {
         if (_player is null) return;
-        // Pause callbacks can arrive before ExoPlayer's IsPlaying flag settles.
-        // The caller only invokes this for an explicit pause/non-playing state.
+        // The grace period starts on the explicit pause, not on transient decoder buffering.
         _pausedAtUtcTicks ??= DateTime.UtcNow.Ticks;
         PersistPauseTimestamp();
+        SchedulePauseGraceExpiration();
+    }
+
+    private void SchedulePauseGraceExpiration()
+    {
+        var handler = _checkpointHandler;
+        if (handler is null || _pausedAtUtcTicks is not { } pausedAt) return;
+        StopPauseGraceTimer();
+
+        var graceTicks = TimeSpan.FromSeconds(5).Ticks;
+        var elapsedTicks = Math.Max(0L, DateTime.UtcNow.Ticks - pausedAt);
+        var remainingMilliseconds = Math.Max(0L,
+            (long)Math.Ceiling(Math.Max(0L, graceTicks - elapsedTicks) / (double)TimeSpan.TicksPerMillisecond));
+        Java.Lang.Runnable? runnable = null;
+        runnable = new Java.Lang.Runnable(() =>
+        {
+            if (ReferenceEquals(_pauseGraceRunnable, runnable))
+            {
+                _pauseGraceRunnable?.Dispose();
+                _pauseGraceRunnable = null;
+            }
+
+            // A resume cancels this callback; buffering never starts a pause grace timer.
+            if (_player is null || _player.PlayWhenReady) return;
+            UpdateNotification();
+        });
+        _pauseGraceRunnable = runnable;
+        handler.PostDelayed(runnable, remainingMilliseconds);
+    }
+
+    private void StopPauseGraceTimer()
+    {
+        if (_pauseGraceRunnable is null) return;
+        _checkpointHandler?.RemoveCallbacks(_pauseGraceRunnable);
+        _pauseGraceRunnable.Dispose();
+        _pauseGraceRunnable = null;
     }
 
     private void ClearPlaybackPausedTimestamp()
     {
+        StopPauseGraceTimer();
         _pausedAtUtcTicks = null;
         PersistPauseTimestamp();
     }
@@ -1680,12 +1710,6 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     public override IBinder? OnBind(Intent? intent) => null;
 
-    private void StopNotificationTicker()
-    {
-        if (_notificationRunnable is not null)
-            _checkpointHandler?.RemoveCallbacks(_notificationRunnable);
-    }
-
     private void RemoveNotificationNow()
     {
         _notificationDismissed = true;
@@ -1697,7 +1721,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public override void OnTaskRemoved(Intent? rootIntent)
     {
         SavePlaybackSnapshot();
-        StopNotificationTicker();
+        StopPauseGraceTimer();
         RemoveNotificationNow();
         base.OnTaskRemoved(rootIntent);
         StopSelf();
@@ -1708,16 +1732,13 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         Libation.Mobile.Core.PlayerSettingsStore.Changed -= OnPlayerSettingsChanged;
         CancelFade();
         SavePlaybackSnapshot();
+        StopPauseGraceTimer();
         if (_checkpointRunnable is not null)
             _checkpointHandler?.RemoveCallbacks(_checkpointRunnable);
-        if (_notificationRunnable is not null)
-            _checkpointHandler?.RemoveCallbacks(_notificationRunnable);
         if (_sleepTimerRunnable is not null)
             _checkpointHandler?.RemoveCallbacks(_sleepTimerRunnable);
         _checkpointRunnable?.Dispose();
         _checkpointRunnable = null;
-        _notificationRunnable?.Dispose();
-        _notificationRunnable = null;
         _sleepTimerRunnable?.Dispose();
         _sleepTimerRunnable = null;
         _checkpointHandler = null;

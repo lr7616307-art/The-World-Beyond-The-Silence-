@@ -132,6 +132,8 @@ internal static class AndroidFileTransfers
             if (open is not null) builder.SetContentIntent(open);
             if (ongoing) { EnsureReceiver(context); builder.AddAction(ActionButton(context, id, "pause", "Pause")); builder.AddAction(ActionButton(context, id, "remove", "Remove")); }
             else if (text == "Paused") { EnsureReceiver(context); builder.AddAction(ActionButton(context, id, "resume", "Resume")); builder.AddAction(ActionButton(context, id, "remove", "Remove")); }
+            else if (Build.VERSION.SdkInt >= BuildVersionCodes.O)
+                builder.SetTimeoutAfter(10_000);
             manager.Notify(id, builder.Build());
         }
         catch (Exception) { }

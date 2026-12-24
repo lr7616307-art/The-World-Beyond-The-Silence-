@@ -9,6 +9,16 @@ internal static class AndroidUploadNotifier
 {
     private const string ChannelId = "vorath_uploads";
 
+    public static void Cancel(int id)
+    {
+        try
+        {
+            var context = Application.Context;
+            (context.GetSystemService(Context.NotificationService) as NotificationManager)?.Cancel(id);
+        }
+        catch (Exception) { }
+    }
+
     public static void Notify(int id, string title, string text, bool ongoing)
     {
         try
@@ -39,6 +49,8 @@ internal static class AndroidUploadNotifier
                 else builder.SetProgress(0, 0, true);
             }
             if (open is not null) builder.SetContentIntent(open);
+            if (!ongoing && Build.VERSION.SdkInt >= BuildVersionCodes.O)
+                builder.SetTimeoutAfter(10_000);
             manager.Notify(id, builder.Build());
         }
         catch (Exception) { }
