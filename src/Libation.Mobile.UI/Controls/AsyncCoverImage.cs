@@ -46,30 +46,30 @@ public sealed class AsyncCoverImage : Image
             _cacheBytes = 0;
         }
     }
-    private static readonly IBrush FallbackBackground = new SolidColorBrush(Color.Parse("#171323"));
-    private static readonly IBrush FallbackAccent = new SolidColorBrush(Color.Parse("#A68CFF"));
-    private static readonly Pen FallbackPen = new(FallbackAccent, 2.2);
+    private static readonly Lazy<Bitmap> FallbackBitmap = new(CreateFallbackBitmap, LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>
-    /// Never leave a cover-sized black hole when a local cover path is missing, stale or corrupt.
-    /// The fallback is drawn by the shared image control so every consumer gets the same behavior.
+    /// Creates one lightweight, reusable placeholder for every missing, stale or corrupt cover.
+    /// Image.Render is sealed in the Avalonia version used by this app, so the fallback is supplied
+    /// as an ordinary image source instead of overriding the framework renderer.
     /// </summary>
-    public override void Render(DrawingContext context)
+    private static Bitmap CreateFallbackBitmap()
     {
-        base.Render(context);
-        if (Source is not null || Bounds.Width <= 0 || Bounds.Height <= 0)
-            return;
-
-        context.FillRectangle(FallbackBackground, new Rect(Bounds.Size));
-        var scale = Math.Min(Bounds.Width, Bounds.Height) / 32d;
-        var centerX = Bounds.Width / 2d;
-        var centerY = Bounds.Height / 2d;
-        var pen = scale > 0 ? new Pen(FallbackAccent, Math.Max(1.4, scale * 2.2)) : FallbackPen;
-        context.DrawLine(pen, new Point(centerX - 10 * scale, centerY - 3 * scale), new Point(centerX - 10 * scale, centerY + 3 * scale));
-        context.DrawLine(pen, new Point(centerX - 5 * scale, centerY - 9 * scale), new Point(centerX - 5 * scale, centerY + 9 * scale));
-        context.DrawLine(pen, new Point(centerX, centerY - 13 * scale), new Point(centerX, centerY + 13 * scale));
-        context.DrawLine(pen, new Point(centerX + 5 * scale, centerY - 7 * scale), new Point(centerX + 5 * scale, centerY + 7 * scale));
-        context.DrawLine(pen, new Point(centerX + 10 * scale, centerY - 2 * scale), new Point(centerX + 10 * scale, centerY + 2 * scale));
+        const double size = 64;
+        var bitmap = new RenderTargetBitmap(new PixelSize((int)size, (int)size), new Vector(96, 96));
+        using (var context = bitmap.CreateDrawingContext())
+        {
+            var background = new SolidColorBrush(Color.Parse("#171323"));
+            var accent = new SolidColorBrush(Color.Parse("#A68CFF"));
+            var pen = new Pen(accent, 3.2);
+            context.FillRectangle(background, new Rect(0, 0, size, size));
+            context.DrawLine(pen, new Point(12, 29), new Point(12, 35));
+            context.DrawLine(pen, new Point(22, 20), new Point(22, 44));
+            context.DrawLine(pen, new Point(32, 12), new Point(32, 52));
+            context.DrawLine(pen, new Point(42, 22), new Point(42, 42));
+            context.DrawLine(pen, new Point(52, 29), new Point(52, 35));
+        }
+        return bitmap;
     }
 
     private static readonly SemaphoreSlim DecodeSlots = new(2, 2);
@@ -117,7 +117,7 @@ public sealed class AsyncCoverImage : Image
         var previous = Interlocked.Exchange(ref _loadCancellation, cancellation);
         previous?.Cancel();
 
-        Source = null;
+        Source = FallbackBitmap.Value;
         var path = CoverPath;
         if (string.IsNullOrWhiteSpace(path))
         {
