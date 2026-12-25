@@ -124,9 +124,7 @@ public partial class MainView : UserControl
 
         accountStack.Children.Insert(
             Math.Min(1, accountStack.Children.Count),
-            AudibleSignInPanel.Create(
-                signInViewModel,
-                () => AudibleSignInClicked(null, new Avalonia.Interactivity.RoutedEventArgs())));
+            AudibleSignInPanel.Create(signInViewModel));
         _audibleSignInPanelAttached = true;
         DiagnosticLog.Write("startup step 'Audible sign-in panel attached' completed");
     }
@@ -3131,7 +3129,14 @@ public partial class MainView : UserControl
     }
 
     private void AddAccountClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => AudibleSignInClicked(sender, e); // straight to the Audible marketplace list
+        => _viewModel.OpenAddAccountSheet();
+
+    private void TelegramAddAccountClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _viewModel.CloseAddAccountSheet();
+        if (this.FindControl<StackPanel>("TelegramLoginPanel") is { } panel)
+            panel.IsVisible = true;
+    }
 
     private void CloseAddAccountSheetClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.CloseAddAccountSheet();

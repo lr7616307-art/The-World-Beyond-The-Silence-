@@ -107,22 +107,6 @@ internal static class AudibleSignInPanel
             Child = new StackPanel { Spacing = 12 }
         };
 
-        var add = new Button
-        {
-            Content = "Add your Audible account",
-            MinHeight = 56,
-            FontSize = 17,
-            FontWeight = FontWeight.SemiBold,
-            CornerRadius = new CornerRadius(16),
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            Background = Brush("#8B5CF6"),
-            Foreground = Brushes.White
-        };
-        add.Bind(Button.IsEnabledProperty, new Binding(nameof(viewModel.CanAddAccount)));
-        add.Bind(Button.IsVisibleProperty, new Binding(nameof(viewModel.NoAccountConnected)));
-        add.Click += (_, _) => addAccount();
-
         var refreshRegistration = new Button
         {
             Content = "Refresh Android registration",
@@ -226,7 +210,7 @@ internal static class AudibleSignInPanel
             Child = new StackPanel
             {
                 Spacing = 12,
-                Children = { card, detailButton, detailPanel, add, refreshRegistration, refreshRegistrationNote, status }
+                Children = { card, detailButton, detailPanel, refreshRegistration, refreshRegistrationNote, status }
             },
             DataContext = viewModel
         };

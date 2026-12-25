@@ -1276,6 +1276,9 @@
 
           <StackPanel x:Name="AccountContentPanel" IsVisible="{Binding IsAudibleAccountTab}" Spacing="16">
             <TextBlock Text="Accounts" FontSize="30" FontWeight="Bold"/>
+            <Button Content="＋  Add Account" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    MinHeight="48" CornerRadius="14" Background="#8B5CF6" Foreground="White"
+                    FontWeight="SemiBold" Click="AddAccountClicked"/>
             <Border x:Name="TelegramAccountCard" CornerRadius="20" Padding="16" Background="#11101B" BorderBrush="#39304F" BorderThickness="1">
               <StackPanel Spacing="12">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
@@ -1296,8 +1299,8 @@
                     <TextBlock Text="Connected" FontSize="10" FontWeight="SemiBold" Foreground="#8EE3A8"/>
                   </Border>
                 </Grid>
-                <Button Content="Add Telegram account" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                        MinHeight="48" CornerRadius="14" Background="#29203D" BorderBrush="#7250A8"
+                <Button Content="Connect Telegram" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        MinHeight="44" CornerRadius="14" Background="#29203D" BorderBrush="#7250A8"
                         IsVisible="{Binding IsTelegramSignedOut}" Click="ToggleTelegramLoginClicked"/>
                 <Button Content="View account details" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                         MinHeight="44" Background="Transparent" BorderBrush="#51416B"
@@ -2495,63 +2498,51 @@
 
     <Border Grid.Row="0" IsVisible="{Binding IsAddAccountSheetVisible}"
             Background="#99000000" ZIndex="31">
-      <Border VerticalAlignment="Bottom" Background="#242A35" CornerRadius="26,26,0,0"
-              Padding="24,28,24,30" BorderBrush="#343B49" BorderThickness="1,1,0,0">
+      <Border VerticalAlignment="Bottom" Background="#171321" CornerRadius="26,26,0,0"
+              Padding="22,26,22,30" BorderBrush="#493A61" BorderThickness="1,1,0,0">
         <StackPanel Spacing="14">
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Text="Add Account" FontSize="24" FontWeight="Bold"/>
             <Button Grid.Column="1" Content="✕" Background="Transparent" BorderThickness="0"
                     FontSize="22" Click="CloseAddAccountSheetClicked"/>
           </Grid>
-          <TextBlock Text="Choose an audiobook source to connect." FontSize="14" Opacity="0.72"/>
-          <Button MinHeight="104" Padding="16" Background="#2B313D" BorderBrush="#3B4351"
+          <TextBlock Text="Choose which service you want to connect to VØRATH."
+                     FontSize="13" Opacity="0.72" TextWrapping="Wrap"/>
+          <Button MinHeight="88" Padding="14" Background="#211B31" BorderBrush="#69568D"
                   BorderThickness="1" CornerRadius="16" Click="AudibleAddAccountClicked">
-            <Grid ColumnDefinitions="76,*,Auto" ColumnSpacing="12">
-              <Border Grid.Column="0" Width="64" Height="64" CornerRadius="14" Background="#182E37"
+            <Grid ColumnDefinitions="58,*,Auto" ColumnSpacing="12">
+              <Border Grid.Column="0" Width="52" Height="52" CornerRadius="14" Background="#30233F"
                       VerticalAlignment="Center">
-                <TextBlock Text="◉" FontSize="34" Foreground="#78B9C6"
+                <TextBlock Text="A" FontSize="28" FontWeight="Bold" Foreground="#D7B5FF"
                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
-              <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                <TextBlock Text="Audible" FontSize="18" FontWeight="Bold"/>
-                <TextBlock Text="Sign in to sync and download your Audible library."
-                           FontSize="13" Opacity="0.75" TextWrapping="Wrap"/>
+              <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="Audible" FontSize="17" FontWeight="Bold"/>
+                <TextBlock Text="Connect your Audible library and device."
+                           FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
               </StackPanel>
-              <TextBlock Grid.Column="2" Text="›" FontSize="30" VerticalAlignment="Center" Opacity="0.8"/>
+              <TextBlock Grid.Column="2" Text="›" FontSize="28" VerticalAlignment="Center" Opacity="0.8"/>
             </Grid>
           </Button>
-          <Border MinHeight="104" Padding="16" Background="#2B313D" BorderBrush="#3B4351"
-                  BorderThickness="1" CornerRadius="16" Opacity="0.58">
-            <Grid ColumnDefinitions="76,*,Auto" ColumnSpacing="12">
-              <Border Grid.Column="0" Width="64" Height="64" CornerRadius="14" Background="#253640"
+          <Button MinHeight="88" Padding="14" Background="#18243A" BorderBrush="#355A83"
+                  BorderThickness="1" CornerRadius="16" Click="TelegramAddAccountClicked">
+            <Grid ColumnDefinitions="58,*,Auto" ColumnSpacing="12">
+              <Border Grid.Column="0" Width="52" Height="52" CornerRadius="26" Background="#173B63"
                       VerticalAlignment="Center">
-                <TextBlock Text="▤" FontSize="30" Foreground="#78B9C6"
-                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Path Data="{StaticResource TelegramSendIconGeometry}" Width="25" Height="25" Stretch="Uniform"
+                      Stroke="#FFFFFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
-              <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                <TextBlock Text="Libro.fm" FontSize="18" FontWeight="Bold"/>
-                <TextBlock Text="DRM-free audiobook accounts are not connected in this build."
-                           FontSize="13" Opacity="0.75" TextWrapping="Wrap"/>
+              <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="Telegram" FontSize="17" FontWeight="Bold"/>
+                <TextBlock Text="Connect with your phone number and verification code."
+                           FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
               </StackPanel>
-              <TextBlock Grid.Column="2" Text="›" FontSize="30" VerticalAlignment="Center" Opacity="0.8"/>
+              <TextBlock Grid.Column="2" Text="›" FontSize="28" VerticalAlignment="Center" Opacity="0.8"/>
             </Grid>
-          </Border>
-          <Border MinHeight="104" Padding="16" Background="#2B313D" BorderBrush="#3B4351"
-                  BorderThickness="1" CornerRadius="16" Opacity="0.58">
-            <Grid ColumnDefinitions="76,*,Auto" ColumnSpacing="12">
-              <Border Grid.Column="0" Width="64" Height="64" CornerRadius="14" Background="#253640"
-                      VerticalAlignment="Center">
-                <TextBlock Text="C" FontSize="32" FontWeight="Bold" Foreground="#78B9C6"
-                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
-              </Border>
-              <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                <TextBlock Text="Chirp" FontSize="18" FontWeight="Bold"/>
-                <TextBlock Text="Chirp account connection is not available in this build."
-                           FontSize="13" Opacity="0.75" TextWrapping="Wrap"/>
-              </StackPanel>
-              <TextBlock Grid.Column="2" Text="›" FontSize="30" VerticalAlignment="Center" Opacity="0.8"/>
-            </Grid>
-          </Border>
+          </Button>
+          <TextBlock Text="Each account connects independently. Connecting one will not change the other."
+                     FontSize="11" Opacity="0.62" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
     </Border>
