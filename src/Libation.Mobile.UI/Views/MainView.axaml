@@ -1331,18 +1331,28 @@
                 <StackPanel x:Name="TelegramLoginPanel" Spacing="10" IsVisible="False">
                   <Border CornerRadius="16" Padding="14" Background="#0B0A12" BorderBrush="#302840" BorderThickness="1">
                     <StackPanel Spacing="10">
-                      <TextBlock Text="Connect Telegram" FontSize="20" FontWeight="Bold"/>
-                      <TextBlock Text="Sign in with your phone number to access your Telegram files and chats."
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <StackPanel Spacing="3">
+                          <TextBlock Text="Connect Telegram" FontSize="20" FontWeight="Bold"/>
+                          <TextBlock Text="Secure account connection" FontSize="11" Foreground="#8FA9D2"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Close" MinWidth="64" MinHeight="34"
+                                Background="#211B31" BorderBrush="#51416B" CornerRadius="10"
+                                VerticalAlignment="Center" Click="ToggleTelegramLoginClicked"/>
+                      </Grid>
+                      <TextBlock Text="Sign in with your phone number to access your Telegram files and chats. Your verification code and two-step password are handled by Telegram's sign-in flow."
                                  FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
                       <StackPanel Spacing="8" IsVisible="{Binding IsTelegramSignedOut}">
-                        <TextBox PlaceholderText="Phone number with country code (e.g. +91 98765 43210)"
+                        <TextBlock Text="Phone number" FontSize="12" FontWeight="SemiBold" Opacity="0.82"/>
+                        <TextBox PlaceholderText="Country code + phone number (e.g. +91 98765 43210)"
                                  Text="{Binding TelegramPhoneInput}" TextInputOptions.ContentType="Digits"/>
                         <Button Content="Send code" MinHeight="48" CornerRadius="14" Background="#8B5CF6"
                                 Foreground="White" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                                 IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramSendCodeClicked"/>
                       </StackPanel>
                       <StackPanel Spacing="8" IsVisible="{Binding IsTelegramAwaitingCode}">
-                        <TextBox PlaceholderText="Verification code" Text="{Binding TelegramCodeInput}"
+                        <TextBlock Text="Verification code" FontSize="12" FontWeight="SemiBold" Opacity="0.82"/>
+                        <TextBox PlaceholderText="Enter the code sent by Telegram" Text="{Binding TelegramCodeInput}"
                                  TextInputOptions.ContentType="Digits"/>
                         <Button Content="Verify code" MinHeight="46" CornerRadius="14" Background="#8B5CF6"
                                 Foreground="White" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -1353,7 +1363,8 @@
                                 IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramCancelLoginClicked"/>
                       </StackPanel>
                       <StackPanel Spacing="8" IsVisible="{Binding IsTelegramAwaitingPassword}">
-                        <TextBox PlaceholderText="Telegram two-step verification password"
+                        <TextBlock Text="Two-step verification" FontSize="12" FontWeight="SemiBold" Opacity="0.82"/>
+                        <TextBox PlaceholderText="Enter your Telegram password"
                                  Text="{Binding TelegramPasswordInput}" PasswordChar="●"/>
                         <Button Content="Verify password" MinHeight="46" CornerRadius="14" Background="#8B5CF6"
                                 Foreground="White" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
