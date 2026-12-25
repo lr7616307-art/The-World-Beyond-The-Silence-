@@ -60,16 +60,19 @@ internal static class AudibleSignInPanel
         var lastSync = new TextBlock { FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
         lastSync.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.LastLibrarySyncLabel)));
 
-        var details = new StackPanel
+        // Keep the overview card compact: show only the two useful at-a-glance
+        // facts here. The expanded details panel below remains the single place
+        // for the full marketplace, account identifier, library and sync details.
+        var overview = new StackPanel
         {
             Spacing = 6,
             Children =
             {
                 new Border { Height = 1, Background = Brush("#40324F"), Margin = new Thickness(0, 4) },
-                marketplace, accountId, count, lastSync
+                marketplace, count
             }
         };
-        details.Bind(StackPanel.IsVisibleProperty, new Binding(nameof(viewModel.HasConnectedAccount)));
+        overview.Bind(StackPanel.IsVisibleProperty, new Binding(nameof(viewModel.HasConnectedAccount)));
 
         var header = new Grid
         {
@@ -197,7 +200,7 @@ internal static class AudibleSignInPanel
         status.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.Status)));
 
         ((StackPanel)card.Child!).Children.Add(header);
-        ((StackPanel)card.Child!).Children.Add(details);
+        ((StackPanel)card.Child!).Children.Add(overview);
         ((StackPanel)card.Child!).Children.Add(disconnect);
         status.Bind(TextBlock.IsVisibleProperty, new Binding(nameof(viewModel.NoAccountConnected)));
 
