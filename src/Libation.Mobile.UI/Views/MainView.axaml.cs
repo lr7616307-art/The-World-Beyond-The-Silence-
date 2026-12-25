@@ -2888,6 +2888,12 @@ public partial class MainView : UserControl
         if (sender is Button { DataContext: TelegramChatItem chat }) await _viewModel.UploadToTelegramAsync(chat);
     }
 
+    private void ToggleTelegramLoginClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (this.FindControl<StackPanel>("TelegramLoginPanel") is { } panel)
+            panel.IsVisible = !panel.IsVisible;
+    }
+
     private async void TelegramSendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramStartLoginAsync();
     private async void TelegramVerifyCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSubmitCodeAsync();
     private async void TelegramResendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramResendCodeAsync();
