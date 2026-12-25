@@ -12,12 +12,9 @@ namespace Libation.Mobile.UI.Views;
 /// </summary>
 internal static class AudibleSignInPanel
 {
-    public static Control Create(
-        AudibleSignInViewModel viewModel,
-        Action addAccount)
+    public static Control Create(AudibleSignInViewModel viewModel)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
-        ArgumentNullException.ThrowIfNull(addAccount);
 
         static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 
