@@ -1299,7 +1299,33 @@
                 <Button Content="Add Telegram account" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                         MinHeight="48" CornerRadius="14" Background="#29203D" BorderBrush="#7250A8"
                         IsVisible="{Binding IsTelegramSignedOut}" Click="ToggleTelegramLoginClicked"/>
-                <TextBlock Text="{Binding TelegramAccountStatus}" FontSize="12" Foreground="#A68CFF"
+                <Button Content="View account details" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        MinHeight="44" Background="Transparent" BorderBrush="#51416B"
+                        IsVisible="{Binding IsTelegramSignedIn}" Click="ToggleTelegramDetailsClicked"/>
+                <Border x:Name="TelegramAccountDetailsPanel" CornerRadius="16" Padding="14" Background="#0B0A12"
+                        BorderBrush="#302840" BorderThickness="1" IsVisible="False">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="Telegram account details" FontSize="17" FontWeight="Bold"/>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                      <icon-placeholder/>
+                      <StackPanel Grid.Column="1" Spacing="2">
+                        <TextBlock Text="Profile" FontSize="11" Opacity="0.65"/>
+                        <TextBlock Text="{Binding TelegramProfileName}" FontSize="14" FontWeight="SemiBold"/>
+                      </StackPanel>
+                    </Grid>
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="Username" FontSize="11" Opacity="0.65"/>
+                      <TextBlock Text="{Binding TelegramUsernameLabel}" FontSize="14"/>
+                    </StackPanel>
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="Session status" FontSize="11" Opacity="0.65"/>
+                      <TextBlock Text="{Binding TelegramAccountStatus}" FontSize="14" Foreground="#8EE3A8"/>
+                    </StackPanel>
+                    <TextBlock Text="Your Telegram session is managed independently from Audible. VØRATH does not display or expose session credentials."
+                               FontSize="11" Opacity="0.72" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Border>
+                                <TextBlock Text="{Binding TelegramAccountStatus}" FontSize="12" Foreground="#A68CFF"
                            TextWrapping="Wrap" IsVisible="{Binding IsTelegramNotConfigured}"/>
                 <StackPanel x:Name="TelegramLoginPanel" Spacing="10" IsVisible="False">
                   <Border CornerRadius="16" Padding="14" Background="#0B0A12" BorderBrush="#302840" BorderThickness="1">

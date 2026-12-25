@@ -147,6 +147,46 @@ internal static class AudibleSignInPanel
         refreshRegistrationNote.Bind(TextBlock.IsVisibleProperty,
             new Binding(nameof(viewModel.RequiresAndroidRegistrationRefresh)));
 
+        var detailContent = new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                new TextBlock { Text = "Audible account details", FontSize = 17, FontWeight = FontWeight.Bold },
+                new TextBlock { Text = "Marketplace", FontSize = 11, Opacity = 0.65 },
+                marketplace,
+                new TextBlock { Text = "Account identifier", FontSize = 11, Opacity = 0.65 },
+                accountId,
+                new TextBlock { Text = "Library", FontSize = 11, Opacity = 0.65 },
+                count,
+                lastSync
+            }
+        };
+        var detailPanel = new Border
+        {
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(14),
+            Background = Brush("#0B0A12"),
+            BorderBrush = Brush("#302840"),
+            BorderThickness = new Thickness(1),
+            IsVisible = false,
+            Child = detailContent
+        };
+        detailPanel.Bind(Border.IsVisibleProperty, new Binding(nameof(viewModel.HasConnectedAccount)) { Mode = BindingMode.OneWay });
+        detailPanel.IsVisible = false;
+        var detailButton = new Button
+        {
+            Content = "View account details",
+            MinHeight = 44,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            Background = Brushes.Transparent,
+            BorderBrush = Brush("#51416B"),
+            BorderThickness = new Thickness(1)
+        };
+        detailButton.Bind(Button.IsVisibleProperty, new Binding(nameof(viewModel.HasConnectedAccount)));
+        detailButton.Click += (_, _) => detailPanel.IsVisible = !detailPanel.IsVisible;
+
         var disconnect = new Button
         {
             Content = "Sign out of this account",
@@ -179,7 +219,7 @@ internal static class AudibleSignInPanel
             Child = new StackPanel
             {
                 Spacing = 12,
-                Children = { card, add, refreshRegistration, refreshRegistrationNote, status }
+                Children = { card, detailButton, detailPanel, add, refreshRegistration, refreshRegistrationNote, status }
             },
             DataContext = viewModel
         };

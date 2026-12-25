@@ -2894,6 +2894,12 @@ public partial class MainView : UserControl
             panel.IsVisible = !panel.IsVisible;
     }
 
+    private void ToggleTelegramDetailsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (this.FindControl<Border>("TelegramAccountDetailsPanel") is { } panel)
+            panel.IsVisible = !panel.IsVisible;
+    }
+
     private async void TelegramSendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramStartLoginAsync();
     private async void TelegramVerifyCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSubmitCodeAsync();
     private async void TelegramResendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramResendCodeAsync();
