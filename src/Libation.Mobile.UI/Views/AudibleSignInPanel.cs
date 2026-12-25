@@ -147,6 +147,14 @@ internal static class AudibleSignInPanel
         refreshRegistrationNote.Bind(TextBlock.IsVisibleProperty,
             new Binding(nameof(viewModel.RequiresAndroidRegistrationRefresh)));
 
+        var detailMarketplace = new TextBlock { FontSize = 13, Opacity = 0.85, TextWrapping = TextWrapping.Wrap };
+        detailMarketplace.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.MarketplaceLabel)));
+        var detailAccountId = new TextBlock { FontSize = 12, Opacity = 0.7 };
+        detailAccountId.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.AccountIdLabel)));
+        var detailCount = new TextBlock { FontSize = 15, FontWeight = FontWeight.SemiBold };
+        detailCount.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.SyncedAudiobookCountLabel)));
+        var detailLastSync = new TextBlock { FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
+        detailLastSync.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.LastLibrarySyncLabel)));
         var detailContent = new StackPanel
         {
             Spacing = 8,
@@ -154,12 +162,12 @@ internal static class AudibleSignInPanel
             {
                 new TextBlock { Text = "Audible account details", FontSize = 17, FontWeight = FontWeight.Bold },
                 new TextBlock { Text = "Marketplace", FontSize = 11, Opacity = 0.65 },
-                marketplace,
+                detailMarketplace,
                 new TextBlock { Text = "Account identifier", FontSize = 11, Opacity = 0.65 },
-                accountId,
+                detailAccountId,
                 new TextBlock { Text = "Library", FontSize = 11, Opacity = 0.65 },
-                count,
-                lastSync
+                detailCount,
+                detailLastSync
             }
         };
         var detailPanel = new Border
