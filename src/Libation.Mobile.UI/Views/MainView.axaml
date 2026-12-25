@@ -1308,12 +1308,12 @@
 
                 <Grid ColumnDefinitions="*,1,*" ColumnSpacing="12" IsVisible="{Binding IsTelegramSignedIn}">
                   <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Path Width="20" Height="19" Data="M 3,5 H 21 M 3,12 H 21 M 3,19 H 21 M 6,3 V 7 M 18,10 V 14 M 8,17 V 21" Stroke="#E2D4F4" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+                    <Path Width="20" Height="19" Data="M 3,5 H 21 M 3,12 H 21 M 3,19 H 21 M 6,3 V 7 M 18,10 V 14 M 8,17 V 21" Stroke="#E2D4F4" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/>
                     <TextBlock Text="{Binding TelegramServerSummary}" FontSize="12" TextWrapping="Wrap"/>
                   </StackPanel>
                   <Border Grid.Column="1" Width="1" Background="#44304F"/>
                   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Path Width="20" Height="20" Data="M 12,22 C 12,22 4,13 4,9 A 8,8 0 1 1 20,9 C 20,13 12,22 12,22 Z M 12,12 A 3,3 0 1 0 12,6 A 3,3 0 0 0 12,12 Z" Fill="Transparent" Stroke="#E2D4F4" StrokeThickness="1.5" StrokeLineJoin="Round"/>
+                    <Path Width="20" Height="20" Data="M 12,22 C 12,22 4,13 4,9 A 8,8 0 1 1 20,9 C 20,13 12,22 12,22 Z M 12,12 A 3,3 0 1 0 12,6 A 3,3 0 0 0 12,12 Z" Fill="Transparent" Stroke="#E2D4F4" StrokeThickness="1.5" StrokeJoin="Round"/>
                     <TextBlock Text="{Binding TelegramLoginLocationSummary}" FontSize="12" TextWrapping="Wrap"/>
                   </StackPanel>
                 </Grid>
@@ -1376,7 +1376,7 @@
 
             <Border CornerRadius="16" Padding="14" Background="#100D18" BorderBrush="#49345F" BorderThickness="1">
               <Grid ColumnDefinitions="30,*" ColumnSpacing="12">
-                <Path Width="22" Height="22" Data="M 12,2 A 10,10 0 1 0 12,22 A 10,10 0 0 0 12,2 Z M 12,10 V 16 M 12,7 V 7.2" Fill="Transparent" Stroke="#D9C4F1" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                <Path Width="22" Height="22" Data="M 12,2 A 10,10 0 1 0 12,22 A 10,10 0 0 0 12,2 Z M 12,10 V 16 M 12,7 V 7.2" Fill="Transparent" Stroke="#D9C4F1" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1"
                            Text="Each account works independently. Connecting one will not affect the other."
                            FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
@@ -1423,7 +1423,7 @@
                 <Button Grid.Column="1" MinHeight="52" CornerRadius="13" Background="#171020"
                         BorderBrush="#9A49D4" BorderThickness="1" Click="OpenTelegramSavedMessagesClicked">
                   <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
-                    <Path Width="18" Height="20" Data="M 5,3 H 19 V 21 L 12,16.5 L 5,21 Z" Fill="Transparent" Stroke="#DAB7FF" StrokeThickness="1.8" StrokeLineJoin="Round"/>
+                    <Path Width="18" Height="20" Data="M 5,3 H 19 V 21 L 12,16.5 L 5,21 Z" Fill="Transparent" Stroke="#DAB7FF" StrokeThickness="1.8" StrokeJoin="Round"/>
                     <TextBlock Text="Saved Messages" FontSize="13" FontWeight="SemiBold"/>
                   </StackPanel>
                 </Button>
@@ -1432,25 +1432,25 @@
               <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
                 <StackPanel Grid.Column="0" HorizontalAlignment="Center" Spacing="5">
                   <Border Width="48" Height="42" CornerRadius="16" Background="#171020" BorderBrush="#38264D" BorderThickness="1">
-                    <Path Width="20" Height="20" Data="M 7,3 L 10,7 L 8,10 C 9.5,13 12,15.5 15,17 L 18,15 L 21,19 L 18,22 C 11,21.5 3,13.5 2.5,6 Z" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Path Width="20" Height="20" Data="M 7,3 L 10,7 L 8,10 C 9.5,13 12,15.5 15,17 L 18,15 L 21,19 L 18,22 C 11,21.5 3,13.5 2.5,6 Z" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
                   <TextBlock Text="Messages" FontSize="10"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="5">
                   <Border Width="48" Height="42" CornerRadius="16" Background="#171020" BorderBrush="#38264D" BorderThickness="1">
-                    <Path Width="20" Height="18" Data="M 4,3 H 14 L 20,9 V 21 H 4 Z M 14,3 V 9 H 20" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.6" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Path Width="20" Height="18" Data="M 4,3 H 14 L 20,9 V 21 H 4 Z M 14,3 V 9 H 20" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.6" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
                   <TextBlock Text="Files" FontSize="10"/>
                 </StackPanel>
                 <StackPanel Grid.Column="2" HorizontalAlignment="Center" Spacing="5">
                   <Border Width="48" Height="42" CornerRadius="16" Background="#171020" BorderBrush="#38264D" BorderThickness="1">
-                    <Path Width="20" Height="20" Data="M 4,21 V 3 M 5,4 C 10,1 14,8 20,4 V 16 C 14,20 10,13 5,16 Z" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Path Width="20" Height="20" Data="M 4,21 V 3 M 5,4 C 10,1 14,8 20,4 V 16 C 14,20 10,13 5,16 Z" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
                   <TextBlock Text="Channels" FontSize="10"/>
                 </StackPanel>
                 <StackPanel Grid.Column="3" HorizontalAlignment="Center" Spacing="5">
                   <Border Width="48" Height="42" CornerRadius="16" Background="#171020" BorderBrush="#38264D" BorderThickness="1">
-                    <Path Width="22" Height="19" Data="M 8,11 A 3,3 0 1 0 8,5 A 3,3 0 0 0 8,11 M 17,10 A 2.5,2.5 0 1 0 17,5 M 2,19 C 2,15 5,13 8,13 C 11,13 14,15 14,19 M 14,14 C 18,12 22,15 22,19" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.5" StrokeLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Path Width="22" Height="19" Data="M 8,11 A 3,3 0 1 0 8,5 A 3,3 0 0 0 8,11 M 17,10 A 2.5,2.5 0 1 0 17,5 M 2,19 C 2,15 5,13 8,13 C 11,13 14,15 14,19 M 14,14 C 18,12 22,15 22,19" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
                   <TextBlock Text="Groups" FontSize="10"/>
                 </StackPanel>
@@ -1459,43 +1459,43 @@
               <Border CornerRadius="16" Padding="4" Background="#0B0910" BorderBrush="#49345F" BorderThickness="1">
                 <StackPanel Spacing="0">
                   <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
-                    <Path Width="19" Height="19" Data="M 6,2 L 10,6 L 8,9 C 9,12 12,15 15,16 L 18,14 L 22,18 L 19,22 C 11,21 3,13 2,5 Z" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <Path Width="19" Height="19" Data="M 6,2 L 10,6 L 8,9 C 9,12 12,15 15,16 L 18,14 L 22,18 L 19,22 C 11,21 3,13 2,5 Z" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="Phone" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="2" Text="{Binding TelegramPhoneLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
                   </Grid>
                   <Border Height="1" Background="#292132"/>
                   <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
-                    <Path Width="18" Height="18" Data="M 10,4 C 5,4 3,7 3,11 C 3,15 6,16 9,14 L 11,10 L 8,10 C 8,8 9,7 11,7 Z M 20,4 C 15,4 13,7 13,11 C 13,15 16,16 19,14 L 21,10 L 18,10 C 18,8 19,7 21,7 Z" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <Path Width="18" Height="18" Data="M 10,4 C 5,4 3,7 3,11 C 3,15 6,16 9,14 L 11,10 L 8,10 C 8,8 9,7 11,7 Z M 20,4 C 15,4 13,7 13,11 C 13,15 16,16 19,14 L 21,10 L 18,10 C 18,8 19,7 21,7 Z" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeJoin="Round" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="Bio" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="2" Text="{Binding TelegramBioLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
                   </Grid>
                   <Border Height="1" Background="#292132"/>
                   <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
-                    <Path Width="19" Height="19" Data="M 3,6 H 21 V 21 H 3 Z M 3,10 H 21 M 7,3 V 8 M 17,3 V 8" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <Path Width="19" Height="19" Data="M 3,6 H 21 V 21 H 3 Z M 3,10 H 21 M 7,3 V 8 M 17,3 V 8" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="Birthday" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="2" Text="{Binding TelegramBirthdayLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
                   </Grid>
                   <Border Height="1" Background="#292132"/>
                   <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
-                    <Path Width="19" Height="19" Data="M 3,4 H 21 V 10 H 3 Z M 3,14 H 21 V 20 H 3 Z M 6,7 H 8 M 6,17 H 8" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <Path Width="19" Height="19" Data="M 3,4 H 21 V 10 H 3 Z M 3,14 H 21 V 20 H 3 Z M 6,7 H 8 M 6,17 H 8" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="Server IP" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="2" Text="{Binding TelegramServerLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
                   </Grid>
                   <Border Height="1" Background="#292132"/>
                   <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
-                    <Path Width="20" Height="20" Data="M 12,22 C 12,22 4,13 4,9 A 8,8 0 1 1 20,9 C 20,13 12,22 12,22 Z M 12,12 A 3,3 0 1 0 12,6 A 3,3 0 0 0 12,12 Z" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <Path Width="20" Height="20" Data="M 12,22 C 12,22 4,13 4,9 A 8,8 0 1 1 20,9 C 20,13 12,22 12,22 Z M 12,12 A 3,3 0 1 0 12,6 A 3,3 0 0 0 12,12 Z" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeJoin="Round" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="Logged in from" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="2" Text="{Binding TelegramLoginLocationLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
                   </Grid>
                   <Border Height="1" Background="#292132"/>
                   <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
-                    <Path Width="19" Height="19" Data="M 12,3 A 9,9 0 1 0 12,21 A 9,9 0 0 0 12,3 Z M 12,7 V 12 L 16,14" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <Path Width="19" Height="19" Data="M 12,3 A 9,9 0 1 0 12,21 A 9,9 0 0 0 12,3 Z M 12,7 V 12 L 16,14" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="Logged in on" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="2" Text="{Binding TelegramLoggedInLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
                   </Grid>
                   <Border Height="1" Background="#292132"/>
                   <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
-                    <Path Width="20" Height="17" Data="M 2,3 H 22 V 17 H 2 Z M 8,21 H 16 M 12,17 V 21" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <Path Width="20" Height="17" Data="M 2,3 H 22 V 17 H 2 Z M 8,21 H 16 M 12,17 V 21" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="Session" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="2" Text="{Binding TelegramSessionDeviceLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
                   </Grid>
@@ -2345,7 +2345,7 @@
           <Button Grid.Column="0" Width="24" MinWidth="24" Padding="0" Background="Transparent"
                   BorderThickness="0" Click="OpenFullPlayerClicked">
             <Path Width="16" Height="16" Data="M 4,14 L 12,6 L 20,14" Stroke="#B98AEF"
-                  StrokeThickness="2" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+                  StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
           </Button>
           <Button Grid.Column="1" Padding="0" Background="Transparent" BorderThickness="0"
                   Click="OpenFullPlayerClicked">
