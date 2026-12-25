@@ -43,6 +43,14 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
             _marketplace = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(MarketplaceLabel));
+            OnPropertyChanged(nameof(MarketplaceValueLabel));
+            OnPropertyChanged(nameof(MarketplaceRegionLabel));
+        OnPropertyChanged(nameof(MarketplaceRegionLabel));
+        OnPropertyChanged(nameof(AccessTokenStatusLabel));
+        OnPropertyChanged(nameof(AccessTokenExpiresLabel));
+        OnPropertyChanged(nameof(AccessTokenRemainingLabel));
+        OnPropertyChanged(nameof(LibraryCountValueLabel));
+        OnPropertyChanged(nameof(LastSyncValueLabel));
         }
     }
     public string Status
@@ -82,7 +90,8 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
         AccountConnectionStatus.ReauthenticationRequired => "Sign-in required",
         _ => "Not connected"
     };
-    public string AccountDisplayName => HasConnectedAccount ? "Audible account" : "No account connected";
+    public string AccountDisplayName => HasConnectedAccount ? "Audible" : "No account connected";
+    public string AccountOwnerLabel => "Name not supplied by Audible";
     public string AccountIdLabel
     {
         get
@@ -90,10 +99,12 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
             var accountId = _lastState?.AccountId;
             if (!HasConnectedAccount || string.IsNullOrWhiteSpace(accountId) || accountId == "audible-account")
                 return "Amazon account ID not supplied";
-            var suffix = accountId.Length <= 4 ? accountId : accountId[^4..];
-            return $"Amazon account ID ····{suffix}";
+            return accountId.Length > 28 ? accountId[..28] + "…" : accountId;
         }
     }
+    public string MarketplaceValueLabel => MarketplaceLabel.StartsWith("Marketplace · ", StringComparison.Ordinal)
+        ? MarketplaceLabel["Marketplace · ".Length..]
+        : MarketplaceLabel;
     public string MarketplaceLabel
     {
         get
@@ -124,6 +135,51 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
         ? "No successful sync yet"
         : $"Last synced · {_lastLibrarySync.Value.ToLocalTime():g}";
 
+    public string MarketplaceRegionLabel => Marketplace.ToLowerInvariant() switch
+    {
+        "in" => "India (IN)",
+        "us" => "United States (US)",
+        "uk" => "United Kingdom (UK)",
+        "de" => "Germany (DE)",
+        "fr" => "France (FR)",
+        "ca" => "Canada (CA)",
+        "au" => "Australia (AU)",
+        "it" => "Italy (IT)",
+        "es" => "Spain (ES)",
+        "jp" => "Japan (JP)",
+        "br" => "Brazil (BR)",
+        _ => Marketplace.ToUpperInvariant()
+    };
+    public string AccessTokenStatusLabel => _lastState?.Status switch
+    {
+        AccountConnectionStatus.Connected => "Active",
+        AccountConnectionStatus.Expired => "Expired",
+        AccountConnectionStatus.ReauthenticationRequired => "Sign-in required",
+        _ => "Unavailable"
+    };
+    public string AccessTokenExpiresLabel => _lastState?.ExpiresAtUtc is { } expiry
+        ? "Expires: " + expiry.ToLocalTime().ToString("dd MMM yyyy, h:mm tt", System.Globalization.CultureInfo.InvariantCulture)
+        : "Expiry unavailable";
+    public string AccessTokenRemainingLabel
+    {
+        get
+        {
+            if (_lastState?.ExpiresAtUtc is not { } expiry) return string.Empty;
+            var remaining = expiry - DateTimeOffset.UtcNow;
+            if (remaining <= TimeSpan.Zero) return "Expired";
+            var minutes = Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes));
+            return minutes >= 60
+                ? $"Time remaining: {minutes / 60}h {minutes % 60}m"
+                : $"Time remaining: {minutes}m";
+        }
+    }
+    public string LibraryCountValueLabel => _lastLibrarySync is null
+        ? "Not synced yet"
+        : $"{_syncedAudiobookCount:N0} audiobooks";
+    public string LastSyncValueLabel => _lastLibrarySync is null
+        ? "No successful sync yet"
+        : _lastLibrarySync.Value.ToLocalTime().ToString("dd MMM yyyy, h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+
     public void UpdateLibrarySummary(int count, DateTimeOffset? lastSync, string status)
     {
         _syncedAudiobookCount = Math.Max(0, count);
@@ -132,6 +188,8 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(SyncedAudiobookCountLabel));
         OnPropertyChanged(nameof(LibrarySyncStatusLabel));
         OnPropertyChanged(nameof(LastLibrarySyncLabel));
+        OnPropertyChanged(nameof(LibraryCountValueLabel));
+        OnPropertyChanged(nameof(LastSyncValueLabel));
     }
 
     /// <summary>
@@ -152,6 +210,8 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(AccountBadge));
         OnPropertyChanged(nameof(ConnectionStatusLabel));
         OnPropertyChanged(nameof(AccountDisplayName));
+        OnPropertyChanged(nameof(AccountOwnerLabel));
+        OnPropertyChanged(nameof(MarketplaceValueLabel));
         OnPropertyChanged(nameof(AccountIdLabel));
         OnPropertyChanged(nameof(MarketplaceLabel));
     }
@@ -189,6 +249,20 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
     {
         await LoadStatusAsync();
         return Status;
+    }
+
+    public async Task RefreshAccessTokenAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsBusy || !HasConnectedAccount) return;
+        try
+        {
+            IsBusy = true;
+            await LoadStatusAsync(cancellationToken);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     public async Task LoadStatusAsync(CancellationToken cancellationToken = default)

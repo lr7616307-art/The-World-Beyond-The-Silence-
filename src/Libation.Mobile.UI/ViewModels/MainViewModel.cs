@@ -94,6 +94,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     // Only a small batch is attached to the Home visual tree; more rows are added as the user scrolls.
     public ObservableCollection<Audiobook> VisibleLocalAudioBooks { get; } = new RangeObservableCollection<Audiobook>();
     public ObservableCollection<Audiobook> AudibleBooks { get; } = new RangeObservableCollection<Audiobook>();
+    public ObservableCollection<Audiobook> VisibleAudibleBooks { get; } = new RangeObservableCollection<Audiobook>();
+    private const int AudiblePageSize = 30;
+    private const int AudiblePageIncrement = 24;
+    private int _audibleShown = AudiblePageSize;
     public ObservableCollection<Audiobook> RecentlyPlayedBooks { get; } = new RangeObservableCollection<Audiobook>();
     public bool HasAudibleBooks => AudibleBooks.Count > 0;
     public bool HasNoAudibleBooks => !HasAudibleBooks;
@@ -1336,6 +1340,83 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool NoTelegramPhoto => !HasTelegramPhoto;
     public string TelegramConnectedSummary => HasTelegramUsername ? $"{TelegramProfileName} · {TelegramUsernameLabel}" : TelegramProfileName;
 
+    private TelegramAccountDetails? _telegramAccountDetails;
+    private bool _telegramAccountDetailsLoaded;
+    private readonly SemaphoreSlim _telegramAccountDetailsLoadGate = new(1, 1);
+    public long TelegramAccountUserId => _telegramAccountDetails?.UserId ?? 0;
+    public string TelegramPhoneLabel => string.IsNullOrWhiteSpace(_telegramAccountDetails?.PhoneNumber) ? "Not provided by Telegram" : _telegramAccountDetails.PhoneNumber!;
+    public string TelegramBioLabel => string.IsNullOrWhiteSpace(_telegramAccountDetails?.Bio) ? "No bio set" : _telegramAccountDetails.Bio!;
+    public string TelegramBirthdayLabel => string.IsNullOrWhiteSpace(_telegramAccountDetails?.Birthday) ? "Not provided" : _telegramAccountDetails.Birthday!;
+    public string TelegramServerLabel => string.IsNullOrWhiteSpace(_telegramAccountDetails?.ServerIpAddress)
+        ? "Server information unavailable"
+        : MaskTelegramIpAddress(_telegramAccountDetails.ServerIpAddress!);
+    public string TelegramServerSummary => string.IsNullOrWhiteSpace(_telegramAccountDetails?.ServerIpAddress)
+        ? "Server IP: Unavailable"
+        : "Server IP: " + MaskTelegramIpAddress(_telegramAccountDetails.ServerIpAddress!);
+    public string TelegramLoginLocationLabel => string.IsNullOrWhiteSpace(_telegramAccountDetails?.LoginLocation)
+        ? "Location unavailable"
+        : _telegramAccountDetails.LoginLocation!;
+    public string TelegramLoginLocationSummary => string.IsNullOrWhiteSpace(_telegramAccountDetails?.LoginLocation)
+        ? "Location unavailable"
+        : _telegramAccountDetails.LoginLocation!;
+    public string TelegramLoggedInLabel => _telegramAccountDetails?.LoggedInAt is { } loggedIn
+        ? loggedIn.ToLocalTime().ToString("dd MMM yyyy, h:mm tt", System.Globalization.CultureInfo.InvariantCulture)
+        : "Login time unavailable";
+    public string TelegramSessionDeviceLabel
+    {
+        get
+        {
+            var details = _telegramAccountDetails;
+            var operatingSystem = string.Join(" ", new[] { details?.Platform, details?.SystemVersion }
+                .Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase));
+            var device = string.Join(" · ", new[] { operatingSystem, details?.DeviceModel }
+                .Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase));
+            return string.IsNullOrWhiteSpace(device) ? "Device information unavailable" : device;
+        }
+    }
+    public string TelegramOnlineLabel => IsTelegramConnectionOnline ? "online" : IsTelegramSignedIn ? "connected" : "offline";
+
+    private static string MaskTelegramIpAddress(string ip)
+    {
+        var parts = ip.Split('.');
+        if (parts.Length == 4) return string.Join('.', parts.Take(3)) + ".xxx";
+        var colon = ip.IndexOf(':');
+        return colon >= 0 ? ip[..Math.Min(ip.Length, Math.Max(4, colon + 5))] + "…" : "Server information available";
+    }
+
+    public async Task LoadTelegramAccountDetailsAsync(CancellationToken cancellationToken = default)
+    {
+        if (_telegramAccount is null || !IsTelegramSignedIn) return;
+        await _telegramAccountDetailsLoadGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_telegramAccountDetailsLoaded || !IsTelegramSignedIn) return;
+            var details = await _telegramAccount.GetAccountDetailsAsync(cancellationToken);
+            if (!IsTelegramSignedIn) return;
+            _telegramAccountDetails = details;
+            _telegramAccountDetailsLoaded = true;
+            OnUi(() =>
+            {
+                foreach (var property in new[]
+                {
+                    nameof(TelegramAccountUserId), nameof(TelegramPhoneLabel), nameof(TelegramBioLabel),
+                    nameof(TelegramBirthdayLabel), nameof(TelegramServerLabel), nameof(TelegramServerSummary),
+                    nameof(TelegramLoginLocationLabel), nameof(TelegramLoginLocationSummary), nameof(TelegramLoggedInLabel),
+                    nameof(TelegramSessionDeviceLabel), nameof(TelegramOnlineLabel)
+                }) OnPropertyChanged(property);
+            });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("telegram account details load failed: " + ex.GetType().Name);
+        }
+        finally
+        {
+            _telegramAccountDetailsLoadGate.Release();
+        }
+    }
+
     private async Task LoadTelegramPhotoAsync()
     {
         if (_telegramAccount is null) return;
@@ -1364,7 +1445,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _telegramConnectionOnline = false;
             _telegramConnectionStatus = state.Step == TelegramLoginStep.NotConfigured ? "Not configured" : "Disconnected";
         }
-        if (state.AccountChanged) _ = ForgetPreviousTelegramAccountAsync();
+        if (state.AccountChanged)
+        {
+            _telegramAccountDetails = null;
+            _telegramAccountDetailsLoaded = false;
+            _ = ForgetPreviousTelegramAccountAsync();
+        }
         if (state.Step == TelegramLoginStep.SignedIn)
         {
             if (_telegramConnectionOnline == false && state.Message is null) _telegramConnectionOnline = null;
@@ -1381,10 +1467,18 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             nameof(HasTelegramMessage), nameof(TelegramMessage), nameof(TelegramAccountStatus), nameof(TelegramLibraryEmptyMessage),
             nameof(CanChooseTelegramChats), nameof(CanScanTelegram), nameof(CanSyncActiveSource),
             nameof(TelegramProfileName), nameof(HasTelegramUsername), nameof(TelegramUsernameLabel), nameof(TelegramInitial),
-            nameof(TelegramConnectedSummary)
+            nameof(TelegramConnectedSummary), nameof(TelegramAccountUserId), nameof(TelegramPhoneLabel),
+            nameof(TelegramBioLabel), nameof(TelegramBirthdayLabel), nameof(TelegramServerLabel),
+            nameof(TelegramServerSummary), nameof(TelegramLoginLocationLabel), nameof(TelegramLoginLocationSummary),
+            nameof(TelegramLoggedInLabel), nameof(TelegramSessionDeviceLabel), nameof(TelegramOnlineLabel)
         }) OnPropertyChanged(name);
         if (state.Step == TelegramLoginStep.SignedIn) _ = LoadTelegramPhotoAsync();
-        else TelegramPhotoPath = null;
+        else
+        {
+            _telegramAccountDetails = null;
+            _telegramAccountDetailsLoaded = false;
+            TelegramPhotoPath = null;
+        }
     }
 
     private async Task RunTelegramAsync(Func<ITelegramAccountService, Task<TelegramAccountState>> action)
@@ -1418,7 +1512,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (_telegramAccount is null) return;
         try
         {
-            ApplyTelegramState(await Task.Run(() => _telegramAccount.GetStateAsync(cancellationToken), cancellationToken));
+            var state = await Task.Run(() => _telegramAccount.GetStateAsync(cancellationToken), cancellationToken);
+            ApplyTelegramState(state);
+            if (state.Step == TelegramLoginStep.SignedIn)
+                await LoadTelegramAccountDetailsAsync(cancellationToken);
             if (_telegramCatalogue is not null)
             {
                 _telegramSelectedCount = await _telegramCatalogue.SelectedCountAsync(cancellationToken);
@@ -4207,29 +4304,30 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (activeChanged) RefreshAudibleBooks(_allBooks);
     }
 
-    private const int AudiblePageSize = 30;
     private Audiobook[] _audibleMatches = [];
-    private int _audibleShown = AudiblePageSize;
     private string _lastAudibleQuery = string.Empty;
-
-    public bool HasMoreAudibleBooks => _audibleMatches.Length > AudibleBooks.Count;
-    public string ShowMoreAudibleLabel => $"Show more ({Math.Max(0, _audibleMatches.Length - AudibleBooks.Count)} left)";
-
-    public void ShowMoreAudibleBooks()
-    {
-        _audibleShown += AudiblePageSize;
-        FillAudibleBooks();
-        OnPropertyChanged(nameof(HasAudibleBooks));
-        OnPropertyChanged(nameof(HasNoAudibleBooks));
-    }
 
     private void FillAudibleBooks()
     {
-        var wanted = _audibleMatches.Take(_audibleShown).ToArray();
-        // Add or remove only what changed so the list does not rebuild (and flash) on each refresh.
-        ReconcileAudiobookCollection(AudibleBooks, wanted);
-        OnPropertyChanged(nameof(HasMoreAudibleBooks));
-        OnPropertyChanged(nameof(ShowMoreAudibleLabel));
+        // Keep the entire catalogue and its count in memory, but attach a bounded
+        // batch of cards to the visual tree. The scroll handler appends more
+        // automatically as the reader approaches the bottom of the list.
+        ReconcileAudiobookCollection(AudibleBooks, _audibleMatches);
+        ReconcileAudiobookCollection(
+            VisibleAudibleBooks,
+            _audibleMatches.Take(Math.Min(_audibleShown, _audibleMatches.Length)).ToArray());
+    }
+
+    public void LoadMoreAudibleBooks()
+    {
+        var start = VisibleAudibleBooks.Count;
+        if (start >= AudibleBooks.Count) return;
+        var next = AudibleBooks.Skip(start).Take(AudiblePageIncrement).ToArray();
+        if (next.Length == 0) return;
+        if (VisibleAudibleBooks is RangeObservableCollection<Audiobook> batched)
+            batched.AddRange(next);
+        else
+            foreach (var book in next) VisibleAudibleBooks.Add(book);
     }
 
     private void RefreshAudibleCatalogueBooks(IReadOnlyList<Audiobook> source)
@@ -4243,10 +4341,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        var searchChanged = !string.Equals(_lastAudibleQuery, query, StringComparison.Ordinal);
+        if (!string.Equals(_lastAudibleQuery, query, StringComparison.Ordinal))
+            _audibleShown = AudiblePageSize;
         _lastAudibleQuery = query;
         _audibleMatches = books;
-        if (searchChanged || _audibleShown < AudiblePageSize) _audibleShown = AudiblePageSize;
         FillAudibleBooks();
         OnPropertyChanged(nameof(HasAudibleBooks));
         OnPropertyChanged(nameof(HasNoAudibleBooks));

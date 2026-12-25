@@ -28,6 +28,9 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     private readonly TelegramAppKeys? _keys;
     private readonly string _dataDirectory;
     private readonly string _filesDirectory;
+    private readonly string _deviceModel;
+    private readonly string _platform;
+    private readonly string _systemVersion;
     private readonly object _gate = new();
     private readonly SemaphoreSlim _call = new(1, 1);
     private readonly List<(Func<string, bool> Test, TaskCompletionSource<string> Done)> _waiters = [];
@@ -42,7 +45,8 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
     private long _myId;
 
     public TelegramAccountService(
-        ISecretStore secrets, TelegramAppKeys? keys, string? dataDirectory = null, string? filesDirectory = null)
+        ISecretStore secrets, TelegramAppKeys? keys, string? dataDirectory = null, string? filesDirectory = null,
+        string? deviceModel = null, string? platform = null, string? systemVersion = null)
     {
         _secrets = secrets ?? throw new ArgumentNullException(nameof(secrets));
         _keys = keys;
@@ -50,6 +54,9 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         _filesDirectory = string.IsNullOrWhiteSpace(filesDirectory)
             ? Path.Combine(_dataDirectory, "tdlib-files")
             : Path.GetFullPath(filesDirectory);
+        _deviceModel = string.IsNullOrWhiteSpace(deviceModel) ? "Android" : deviceModel.Trim();
+        _platform = string.IsNullOrWhiteSpace(platform) ? "Android" : platform.Trim();
+        _systemVersion = string.IsNullOrWhiteSpace(systemVersion) ? string.Empty : systemVersion.Trim();
     }
 
     public bool IsConfigured => _keys is not null;
@@ -142,8 +149,8 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
                 ("api_id", _keys.ApiId),
                 ("api_hash", _keys.ApiHash),
                 ("system_language_code", "en"),
-                ("device_model", "Android"),
-                ("system_version", string.Empty),
+                ("device_model", _deviceModel),
+                ("system_version", _systemVersion),
                 ("application_version", "1.0"),
                 // Partial files are resumable user downloads; do not age them out automatically.
                 ("enable_storage_optimizer", false)));
@@ -240,6 +247,79 @@ public sealed class TelegramAccountService : ITelegramAccountService, IDisposabl
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { DiagnosticLog.Write("telegram profile failed: " + ex.Message); }
     }
+
+    /// <summary>Returns only user-visible profile and current-session information; no auth keys or TDLib credentials.</summary>
+    public async Task<TelegramAccountDetails?> GetAccountDetailsAsync(CancellationToken cancellationToken = default)
+    {
+        var client = await GetReadyClientAsync(cancellationToken);
+        var me = await client.SendAsync(Td.Request("getMe"), cancellationToken);
+        var userId = Td.Long(me, "id");
+        var phone = Td.Str(me, "phone_number");
+
+        string? bio = null;
+        string? birthday = null;
+        if (userId > 0)
+        {
+            try
+            {
+                var fullInfo = await client.SendAsync(Td.Request("getUserFullInfo", ("user_id", userId)), cancellationToken);
+                var bioText = Td.Str(Td.Get(fullInfo, "bio"), "text").Trim();
+                if (!string.IsNullOrWhiteSpace(bioText)) bio = bioText;
+                var birth = Td.Get(fullInfo, "birthdate");
+                var day = Td.Int(birth, "day");
+                var month = Td.Int(birth, "month");
+                var year = Td.Int(birth, "year");
+                if (day is >= 1 and <= 31 && month is >= 1 and <= 12)
+                {
+                    var date = new DateTime(year is >= 1 and <= 9999 ? year : 2000, month, day);
+                    birthday = year > 0
+                        ? date.ToString("dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)
+                        : date.ToString("dd MMM", System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                DiagnosticLog.Write("telegram full profile details unavailable: " + ex.GetType().Name);
+            }
+        }
+
+        string? ip = null;
+        string? location = null;
+        DateTimeOffset? loggedInAt = null;
+        string? deviceModel = null;
+        string? platform = null;
+        string? systemVersion = null;
+        try
+        {
+            var sessions = await client.SendAsync(Td.Request("getActiveSessions"), cancellationToken);
+            var current = Td.Items(sessions, "sessions").FirstOrDefault(s => Td.Bool(s, "is_current"));
+            if (current.ValueKind == JsonValueKind.Object)
+            {
+                ip = Td.Str(current, "ip_address");
+                location = Td.Str(current, "location");
+                var loginUnix = Td.Long(current, "log_in_date");
+                if (loginUnix > 0)
+                {
+                    try { loggedInAt = DateTimeOffset.FromUnixTimeSeconds(loginUnix); }
+                    catch (ArgumentOutOfRangeException) { }
+                }
+                deviceModel = Td.Str(current, "device_model");
+                platform = Td.Str(current, "platform");
+                systemVersion = Td.Str(current, "system_version");
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            DiagnosticLog.Write("telegram active session details unavailable: " + ex.GetType().Name);
+        }
+
+        return new TelegramAccountDetails(
+            userId, NullIfBlank(phone), NullIfBlank(bio), NullIfBlank(birthday), NullIfBlank(ip),
+            NullIfBlank(location), loggedInAt, NullIfBlank(deviceModel), NullIfBlank(platform), NullIfBlank(systemVersion));
+    }
+
+    private static string? NullIfBlank(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     public async Task<string?> GetProfilePhotoPathAsync(CancellationToken cancellationToken = default)
     {

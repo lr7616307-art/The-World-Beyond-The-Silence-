@@ -38,6 +38,7 @@ public sealed partial class MainViewModel
                         OnPropertyChanged(nameof(IsTelegramConnectionOnline));
                         OnPropertyChanged(nameof(TelegramConnectionStatus));
                         OnPropertyChanged(nameof(TelegramAccountStatus));
+                        OnPropertyChanged(nameof(TelegramOnlineLabel));
                     });
                 }
             }

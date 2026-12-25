@@ -23,6 +23,19 @@ public sealed record TelegramAccountState(
 }
 
 /// <summary>The user's own Telegram account. Independent of the Audible account.</summary>
+/// <summary>Non-secret profile and current-session details reported by Telegram/TDLib.</summary>
+public sealed record TelegramAccountDetails(
+    long UserId,
+    string? PhoneNumber = null,
+    string? Bio = null,
+    string? Birthday = null,
+    string? ServerIpAddress = null,
+    string? LoginLocation = null,
+    DateTimeOffset? LoggedInAt = null,
+    string? DeviceModel = null,
+    string? Platform = null,
+    string? SystemVersion = null);
+
 public interface ITelegramAccountService
 {
     bool IsConfigured { get; }
@@ -43,6 +56,10 @@ public interface ITelegramAccountService
 
     /// <summary>The account's profile picture saved on this device (downloaded once), or null.</summary>
     Task<string?> GetProfilePhotoPathAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+
+    /// <summary>Reads Telegram profile and current-session metadata. Sensitive session credentials are never returned.</summary>
+    Task<TelegramAccountDetails?> GetAccountDetailsAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult<TelegramAccountDetails?>(null);
 
     /// <summary>Logs out on Telegram (best effort) and deletes the saved session from this device.</summary>
     Task<TelegramAccountState> SignOutAsync(CancellationToken cancellationToken = default);

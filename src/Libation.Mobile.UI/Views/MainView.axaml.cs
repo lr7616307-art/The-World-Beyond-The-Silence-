@@ -48,6 +48,11 @@ public partial class MainView : UserControl
     public static bool TryHandleSystemBack()
     {
         if (_activeView is null || !_activeView.TryGetTarget(out var view)) return false;
+        if (view._isAccountDetailPageOpen)
+        {
+            view.CloseAccountDetailPage();
+            return true;
+        }
         // Back first dismisses the speed panel; it must not close the player underneath it.
         if (view.ResolveControl(view.SpeedSheet, "SpeedSheet") is { IsVisible: true } speedSheet)
         {
@@ -97,6 +102,7 @@ public partial class MainView : UserControl
     private bool _isUpdatingPlaybackSlider;
     private bool _isSeekingPlaybackSlider;
     private bool _audibleSignInPanelAttached;
+    private bool _isAccountDetailPageOpen;
     private StackPanel? _observedAccountPanel;
     private CancellationTokenSource? _chapterMetadataLoadCts;
     private string? _chapterMetadataLoadBookId;
@@ -124,7 +130,23 @@ public partial class MainView : UserControl
 
         accountStack.Children.Insert(
             Math.Min(1, accountStack.Children.Count),
-            AudibleSignInPanel.Create(signInViewModel, () => DisconnectAudibleAccountAsync(signInViewModel)));
+            AudibleSignInPanel.Create(
+                signInViewModel,
+                OpenAudibleAccountDetailsPage,
+                () => _ = BeginAudibleSignInAsync()));
+
+        if (this.FindControl<ContentControl>("AudibleAccountDetailContent") is { } audibleDetails)
+            audibleDetails.Content = AudibleSignInPanel.CreateDetailsPage(
+                signInViewModel,
+                CloseAccountDetailPage,
+                SyncLibraryAndUpdateAccountAsync,
+                async () =>
+                {
+                    await DisconnectAudibleAccountAsync(signInViewModel);
+                    if (!signInViewModel.HasConnectedAccount)
+                        CloseAccountDetailPage();
+                });
+
         _audibleSignInPanelAttached = true;
         DiagnosticLog.Write("startup step 'Audible sign-in panel attached' completed");
     }
@@ -332,6 +354,7 @@ public partial class MainView : UserControl
         {
             AttachAudibleSignInPanel();
             RefreshTelegramXAddon();
+            _ = _viewModel.LoadTelegramAccountDetailsAsync();
         }, DispatcherPriority.Background);
     }
 
@@ -379,6 +402,7 @@ public partial class MainView : UserControl
                 {
                     AttachAudibleSignInPanel();
                     RefreshTelegramXAddon();
+                    _ = _viewModel.LoadTelegramAccountDetailsAsync();
                 }, DispatcherPriority.Background);
         }
         _playbackProgressTimer.Tick -= PlaybackProgressTimerTick;
@@ -1130,6 +1154,7 @@ public partial class MainView : UserControl
         // keeps elapsed/remaining time fresh between transitions.
         var playPauseButton = ResolveControl(PlayPauseButton, "PlayPauseButton");
         var miniPlayPauseButton = ResolveControl(MiniPlayPauseButton, "MiniPlayPauseButton");
+        var miniProgressBar = ResolveControl(MiniPlayerProgress, "MiniPlayerProgress");
         var seekSlider = ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider");
         var positionLabel = ResolveControl(PlaybackPositionLabel, "PlaybackPositionLabel");
         var durationLabel = ResolveControl(PlaybackDurationLabel, "PlaybackDurationLabel");
@@ -1160,6 +1185,11 @@ public partial class MainView : UserControl
                 miniPlayPauseIcon.Stroke = Avalonia.Media.Brushes.White;
             }
         }
+        if (miniProgressBar is not null)
+            miniProgressBar.Value = duration > 0
+                ? Math.Clamp(position * 100d / duration, 0d, 100d)
+                : 0d;
+
         UpdateCurrentChapterUi(position, duration);
 
         // The main timeline represents the entire audiobook, not the current chapter.
@@ -1647,6 +1677,10 @@ public partial class MainView : UserControl
                 }
 
                 var remaining = scroller.Extent.Height - (y + scroller.Viewport.Height);
+                if (_viewModel.IsLibraryRootVisible && _viewModel.IsAudibleSourceSelected
+                    && remaining < Math.Max(720, scroller.Viewport.Height * 1.25))
+                    _viewModel.LoadMoreAudibleBooks();
+
                 if (_viewModel.IsAudibleSearchPage && remaining < 1200)
                     _ = _viewModel.LoadMoreAudibleResultsAsync();
 
@@ -2892,17 +2926,126 @@ public partial class MainView : UserControl
             panel.IsVisible = !panel.IsVisible;
     }
 
-    private void ToggleTelegramDetailsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void TelegramAccountDetailsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => OpenTelegramAccountDetailsPage();
+
+    private void OpenTelegramAccountDetailsPage()
     {
-        if (this.FindControl<Border>("TelegramAccountDetailsPanel") is { } panel)
-            panel.IsVisible = !panel.IsVisible;
+        ShowAccountDetailPage(audible: false);
+        _ = _viewModel.LoadTelegramAccountDetailsAsync();
     }
 
-    private async void TelegramSendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramStartLoginAsync();
-    private async void TelegramVerifyCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSubmitCodeAsync();
-    private async void TelegramResendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramResendCodeAsync();
-    private async void TelegramVerifyPasswordClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSubmitPasswordAsync();
-    private async void TelegramDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.TelegramSignOutAsync();
+    private void OpenAudibleAccountDetailsPage()
+        => ShowAccountDetailPage(audible: true);
+
+    private void ShowAccountDetailPage(bool audible)
+    {
+        if (this.FindControl<StackPanel>("AccountContentPanel") is not { } overview
+            || this.FindControl<StackPanel>("AccountDetailHost") is not { } detailHost)
+            return;
+
+        _isAccountDetailPageOpen = true;
+        overview.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, false);
+        detailHost.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, true);
+
+        if (this.FindControl<StackPanel>("TelegramAccountDetailPage") is { } telegramPage)
+            telegramPage.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, !audible);
+        if (this.FindControl<ContentControl>("AudibleAccountDetailContent") is { } audiblePage)
+            audiblePage.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, audible);
+        if (this.FindControl<Border>("MiniPlayerBar") is { } miniPlayer)
+            miniPlayer.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, false);
+        if (this.FindControl<Border>("MainNavigationBar") is { } navigation)
+            navigation.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, false);
+        if (this.FindControl<ScrollViewer>("MainScrollViewer") is { } scrollViewer)
+            scrollViewer.Offset = new Vector(0, 0);
+    }
+
+    private void CloseAccountDetailPage()
+    {
+        if (!_isAccountDetailPageOpen) return;
+        _isAccountDetailPageOpen = false;
+
+        if (this.FindControl<StackPanel>("AccountContentPanel") is { } overview)
+            overview.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, true);
+        if (this.FindControl<StackPanel>("AccountDetailHost") is { } detailHost)
+            detailHost.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, false);
+        if (this.FindControl<StackPanel>("TelegramAccountDetailPage") is { } telegramPage)
+            telegramPage.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, false);
+        if (this.FindControl<ContentControl>("AudibleAccountDetailContent") is { } audiblePage)
+            audiblePage.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, false);
+        if (this.FindControl<Border>("MiniPlayerBar") is { } miniPlayer)
+            miniPlayer.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, _viewModel.HasMiniPlayer);
+        if (this.FindControl<Border>("MainNavigationBar") is { } navigation)
+            navigation.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, true);
+        if (this.FindControl<ScrollViewer>("MainScrollViewer") is { } scrollViewer)
+            scrollViewer.Offset = new Vector(0, 0);
+    }
+
+    private void CloseAccountDetailPageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => CloseAccountDetailPage();
+
+    private async Task<bool> LaunchTelegramUriAsync(string uriText)
+    {
+        try
+        {
+            var topLevel = TopLevel.GetTopLevel(this);
+            if (topLevel is null || !Uri.TryCreate(uriText, UriKind.Absolute, out var uri))
+                return false;
+            return await topLevel.Launcher.LaunchUriAsync(uri);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Write("Telegram external launch failed: " + ex.GetType().Name);
+            return false;
+        }
+    }
+
+    private async void OpenTelegramAppClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (await LaunchTelegramUriAsync("tg://")) return;
+        if (await LaunchTelegramUriAsync("https://telegram.org/apps")) return;
+        _viewModel.ReportAudioStatus("Could not open Telegram. Check that Telegram is installed.");
+    }
+
+    private async void OpenTelegramSavedMessagesClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        await _viewModel.LoadTelegramAccountDetailsAsync();
+        var userId = _viewModel.TelegramAccountUserId;
+        if (userId <= 0)
+        {
+            _viewModel.ReportAudioStatus("Telegram did not provide the signed-in account ID. Reopen this page and try again.");
+            return;
+        }
+
+        // Telegram defines Saved Messages as the private chat with the current user (inputPeerSelf).
+        // The deep link uses TDLib's own user ID; no account identifier is guessed or hard-coded.
+        if (await LaunchTelegramUriAsync($"tg://openmessage?user_id={userId}")) return;
+        if (await LaunchTelegramUriAsync("tg://")) return;
+        _viewModel.ReportAudioStatus("Could not open Telegram Saved Messages. Check that Telegram is installed.");
+    }
+
+    private async Task CompleteTelegramLoginStepAsync(Task loginStep)
+    {
+        await loginStep;
+        if (!_viewModel.IsTelegramSignedIn) return;
+        if (this.FindControl<StackPanel>("TelegramLoginPanel") is { } panel)
+            panel.SetCurrentValue(Avalonia.Visual.IsVisibleProperty, false);
+        _ = _viewModel.LoadTelegramAccountDetailsAsync();
+    }
+
+    private async void TelegramSendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await CompleteTelegramLoginStepAsync(_viewModel.TelegramStartLoginAsync());
+    private async void TelegramVerifyCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await CompleteTelegramLoginStepAsync(_viewModel.TelegramSubmitCodeAsync());
+    private async void TelegramResendCodeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await _viewModel.TelegramResendCodeAsync();
+    private async void TelegramVerifyPasswordClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await CompleteTelegramLoginStepAsync(_viewModel.TelegramSubmitPasswordAsync());
+    private async void TelegramDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        await _viewModel.TelegramSignOutAsync();
+        if (!_viewModel.IsTelegramSignedIn) CloseAccountDetailPage();
+    }
     private void TelegramCancelLoginClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.TelegramCancelLogin();
     private void ConnectTelegramClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectTab(2);
 
@@ -3148,6 +3291,9 @@ public partial class MainView : UserControl
     }
 
     private async void AudibleSignInClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => await BeginAudibleSignInAsync();
+
+    private async Task BeginAudibleSignInAsync()
     {
         try
         {
@@ -4133,9 +4279,6 @@ public partial class MainView : UserControl
         // Other paused books are left alone.
         await ResumeItemAsync(currentItem.AudiobookId);
     }
-
-    private void ShowMoreAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => _viewModel.ShowMoreAudibleBooks();
 
     private void ShowMoreSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.LoadMoreSearchBooks();

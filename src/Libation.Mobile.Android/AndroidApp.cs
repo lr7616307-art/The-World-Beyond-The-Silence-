@@ -197,7 +197,13 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         var telegramKeys = Libation.Mobile.Telegram.TelegramAppKeys.TryCreate(
             assemblyMetadata.GetValueOrDefault("TelegramApiId"), assemblyMetadata.GetValueOrDefault("TelegramApiHash"));
         var telegramAccount = new Libation.Mobile.Telegram.TelegramAccountService(
-            secrets, telegramKeys, Path.Combine(localDataDirectory, "telegram"), filesDirectory: persistentDownloadDirectory);
+            secrets,
+            telegramKeys,
+            Path.Combine(localDataDirectory, "telegram"),
+            filesDirectory: persistentDownloadDirectory,
+            deviceModel: $"{Build.Manufacturer} {Build.Model}".Trim(),
+            platform: "Android",
+            systemVersion: Build.VERSION.Release ?? string.Empty);
         MainView.PlatformTelegramAccountServiceFactory = () => telegramAccount;
         var telegramSource = new Libation.Mobile.Telegram.TelegramMessageSource(telegramAccount);
         MainView.PlatformTelegramMessageSourceFactory = () => telegramSource;

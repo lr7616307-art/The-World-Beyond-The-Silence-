@@ -2,221 +2,456 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Libation.Mobile.UI.ViewModels;
 
 namespace Libation.Mobile.UI.Views;
 
 /// <summary>
-/// Renders the account card: avatar with the marketplace, connection state, library summary,
-/// and the add or sign-out action.
+/// Compact Audible overview card and the dedicated Audible account details page.
+/// The sign-in view model and its authentication pipeline remain the single source of truth.
 /// </summary>
 internal static class AudibleSignInPanel
 {
-    public static Control Create(AudibleSignInViewModel viewModel, Func<Task> disconnectAccount)
-    {
-        ArgumentNullException.ThrowIfNull(viewModel);
-        ArgumentNullException.ThrowIfNull(disconnectAccount);
+    private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 
-        static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
-
-        var badge = new TextBlock
+    private static Control Icon(string geometry, double size = 20)
+        => new Avalonia.Controls.Shapes.Path
         {
-            FontSize = 24,
-            FontWeight = FontWeight.Bold,
-            Foreground = Brushes.White,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            Data = Geometry.Parse(geometry),
+            Width = size,
+            Height = size,
+            Stretch = Avalonia.Media.Stretch.Uniform,
+            Stroke = Brush("#D7C5EA"),
+            Fill = Brushes.Transparent,
+            StrokeThickness = 1.7,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center
+        };
+
+    private static TextBlock BoundText(AudibleSignInViewModel viewModel, string property,
+        double size, FontWeight weight = FontWeight.Normal, string? foreground = null)
+    {
+        var text = new TextBlock
+        {
+            FontSize = size,
+            FontWeight = weight,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = foreground is null ? Brushes.White : Brush(foreground)
+        };
+        text.Bind(TextBlock.TextProperty, new Binding(property) { Source = viewModel });
+        return text;
+    }
+
+    private static Control CreateLogo(double size)
+    {
+        try
+        {
+            using var stream = AssetLoader.Open(new Uri("avares://Libation.Mobile.UI/Assets/VorathAudibleIcon.png"));
+            return new Image { Source = new Bitmap(stream), Width = size, Height = size, Stretch = Avalonia.Media.Stretch.Uniform };
+        }
+        catch
+        {
+            return new Border
+            {
+                Width = size,
+                Height = size,
+                CornerRadius = new CornerRadius(size / 2),
+                Background = Brush("#3A2107"),
+                Child = new TextBlock
+                {
+                    Text = "A",
+                    FontSize = size * 0.58,
+                    FontWeight = FontWeight.Bold,
+                    Foreground = Brush("#FF9900"),
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                }
+            };
+        }
+    }
+
+    private static Border StatusBadge(AudibleSignInViewModel viewModel)
+    {
+        var label = BoundText(viewModel, nameof(viewModel.ConnectionStatusLabel), 11, FontWeight.SemiBold, "#8EE3A8");
+        return new Border
+        {
+            CornerRadius = new CornerRadius(14),
+            Padding = new Thickness(10, 5),
+            Background = Brush("#173A28"),
+            Child = label,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
         };
-        badge.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.AccountBadge)));
+    }
 
-        var avatar = new Border
+    /// <summary>Overview card matching the reference: concise, tappable, and without inline details.</summary>
+    public static Control Create(AudibleSignInViewModel viewModel, Action openDetails, Action connect)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        ArgumentNullException.ThrowIfNull(openDetails);
+        ArgumentNullException.ThrowIfNull(connect);
+
+        var title = BoundText(viewModel, nameof(viewModel.AccountDisplayName), 18, FontWeight.Bold);
+        var marketplace = BoundText(viewModel, nameof(viewModel.MarketplaceValueLabel), 12, foreground: "#D3C4E8");
+        var count = BoundText(viewModel, nameof(viewModel.LibraryCountValueLabel), 13, FontWeight.SemiBold);
+        var lastSync = BoundText(viewModel, nameof(viewModel.LastSyncValueLabel), 12, foreground: "#D3C4E8");
+
+        var top = new Grid
         {
-            Width = 72,
-            Height = 72,
-            CornerRadius = new CornerRadius(36),
+            ColumnDefinitions = new ColumnDefinitions("54,*,Auto,Auto"),
+            ColumnSpacing = 10,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        };
+        top.Children.Add(CreateLogo(50));
+        top.Children.Add(new StackPanel
+        {
+            [Grid.ColumnProperty] = 1,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Spacing = 3,
+            Children = { title, marketplace }
+        });
+        top.Children.Add(new Border
+        {
+            [Grid.ColumnProperty] = 2,
+            Child = StatusBadge(viewModel),
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        });
+        top.Children.Add(new TextBlock
+        {
+            [Grid.ColumnProperty] = 3,
+            Text = "›",
+            FontSize = 28,
+            Foreground = Brush("#E9DDF6"),
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 0, 0)
+        });
+
+        var facts = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,1,Auto"),
+            ColumnSpacing = 12,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        facts.Children.Add(new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 8,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = "▤", FontSize = 19, Foreground = Brush("#E8DDF6") },
+                count
+            }
+        });
+        facts.Children.Add(new Border { [Grid.ColumnProperty] = 1, Width = 1, Background = Brush("#40304F") });
+        facts.Children.Add(new StackPanel
+        {
+            [Grid.ColumnProperty] = 2,
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 7,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = "↻", FontSize = 21, Foreground = Brush("#E8DDF6") },
+                lastSync
+            }
+        });
+
+        var card = new Border
+        {
+            CornerRadius = new CornerRadius(18),
+            Padding = new Thickness(14, 15),
             Background = new LinearGradientBrush
             {
                 StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
                 EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-                GradientStops = { new GradientStop { Color = Color.Parse("#8B5CF6"), Offset = 0 }, new GradientStop { Color = Color.Parse("#4C2F8F"), Offset = 1 } }
+                GradientStops =
+                {
+                    new GradientStop { Color = Color.Parse("#171021"), Offset = 0 },
+                    new GradientStop { Color = Color.Parse("#0D0A14"), Offset = 1 }
+                }
             },
-            Child = badge
+            BorderBrush = Brush("#5B3B78"),
+            BorderThickness = new Thickness(1),
+            Child = new StackPanel { Spacing = 0, Children = { top, new Border { Height = 1, Background = Brush("#3D2D4C"), Margin = new Thickness(0, 12, 0, 0) }, facts } }
         };
-
-        var name = new TextBlock { FontSize = 22, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap };
-        name.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.AccountDisplayName)));
-
-        var connection = new TextBlock { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Brush("#7EE0A3") };
-        connection.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.ConnectionStatusLabel)));
-
-        var marketplace = new TextBlock { FontSize = 13, Opacity = 0.85, TextWrapping = TextWrapping.Wrap };
-        marketplace.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.MarketplaceLabel)));
-
-        var accountId = new TextBlock { FontSize = 12, Opacity = 0.7 };
-        accountId.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.AccountIdLabel)));
-
-        var count = new TextBlock { FontSize = 15, FontWeight = FontWeight.SemiBold };
-        count.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.SyncedAudiobookCountLabel)));
-
-        var lastSync = new TextBlock { FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
-        lastSync.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.LastLibrarySyncLabel)));
-
-        // Keep the overview card compact: show only the two useful at-a-glance
-        // facts here. The expanded details panel below remains the single place
-        // for the full marketplace, account identifier, library and sync details.
-        var overview = new StackPanel
+        var button = new Button
         {
-            Spacing = 6,
-            Children =
-            {
-                new Border { Height = 1, Background = Brush("#40324F"), Margin = new Thickness(0, 4) },
-                marketplace, count
-            }
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            Content = card,
+            DataContext = viewModel
         };
-        overview.Bind(StackPanel.IsVisibleProperty, new Binding(nameof(viewModel.HasConnectedAccount)));
+        button.Click += (_, _) =>
+        {
+            if (viewModel.HasConnectedAccount) openDetails();
+            else connect();
+        };
+        return button;
+    }
+
+    /// <summary>Dedicated details view; all values are bound to the live Audible account state.</summary>
+    public static Control CreateDetailsPage(
+        AudibleSignInViewModel viewModel,
+        Action back,
+        Func<Task> syncLibrary,
+        Func<Task> disconnect)
+    {
+        ArgumentNullException.ThrowIfNull(viewModel);
+        ArgumentNullException.ThrowIfNull(back);
+        ArgumentNullException.ThrowIfNull(syncLibrary);
+        ArgumentNullException.ThrowIfNull(disconnect);
+
+        static Border Row(string geometry, string heading, Control value)
+        {
+            var icon = Icon(geometry, 21);
+            var content = new StackPanel
+            {
+                Spacing = 2,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                Children =
+                {
+                    new TextBlock { Text = heading, FontSize = 11, Foreground = Brush("#BBAFC8") },
+                    value
+                }
+            };
+            return new Border
+            {
+                Padding = new Thickness(12, 11),
+                BorderBrush = Brush("#33263F"),
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Child = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("34,*"),
+                    ColumnSpacing = 10,
+                    Children =
+                    {
+                        icon,
+                        new StackPanel { [Grid.ColumnProperty] = 1, Children = { content } }
+                    }
+                }
+            };
+        }
+
+        var backButton = new Button
+        {
+            Content = "‹",
+            Width = 42,
+            Height = 42,
+            MinWidth = 42,
+            MinHeight = 42,
+            FontSize = 32,
+            Padding = new Thickness(0, 0, 0, 5),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Foreground = Brushes.White
+        };
+        backButton.Click += (_, _) => back();
 
         var header = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-            ColumnSpacing = 16,
+            ColumnSpacing = 10,
             Children =
             {
-                avatar,
-                new StackPanel
+                backButton,
+                new TextBlock
                 {
                     [Grid.ColumnProperty] = 1,
-                    Spacing = 4,
-                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                    Children = { name, connection }
+                    Text = "Audible",
+                    FontSize = 24,
+                    FontWeight = FontWeight.Bold,
+                    VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
                 }
             }
         };
 
-        var card = new Border
+        var hero = new Border
         {
-            CornerRadius = new CornerRadius(24),
-            Padding = new Thickness(22),
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            CornerRadius = new CornerRadius(18),
+            Padding = new Thickness(16),
+            BorderBrush = Brush("#6B431D"),
+            BorderThickness = new Thickness(1),
             Background = new LinearGradientBrush
             {
                 StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
                 EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-                GradientStops = { new GradientStop { Color = Color.Parse("#2A1F45"), Offset = 0 }, new GradientStop { Color = Color.Parse("#171321"), Offset = 1 } }
+                GradientStops =
+                {
+                    new GradientStop { Color = Color.Parse("#21150C"), Offset = 0 },
+                    new GradientStop { Color = Color.Parse("#0E0A12"), Offset = 1 }
+                }
             },
-            BorderBrush = Brush("#69568D"),
-            BorderThickness = new Thickness(1),
-            Child = new StackPanel { Spacing = 12 }
+            Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("64,*,Auto"),
+                ColumnSpacing = 12,
+                Children =
+                {
+                    new Avalonia.Controls.Shapes.Path
+                    {
+                        [Grid.ColumnSpanProperty] = 3,
+                        Data = Geometry.Parse("M 0,62 C 55,8 110,78 170,42 S 260,18 320,58"),
+                        Stroke = Brush("#E18A2E"),
+                        StrokeThickness = 2.2,
+                        Opacity = 0.42,
+                        Stretch = Avalonia.Media.Stretch.Fill,
+                        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom,
+                        Height = 74
+                    },
+                    CreateLogo(60),
+                    new StackPanel
+                    {
+                        [Grid.ColumnProperty] = 1,
+                        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                        Spacing = 5,
+                        Children =
+                        {
+                            new TextBlock { Text = "Audible", FontSize = 20, FontWeight = FontWeight.Bold },
+                            StatusBadge(viewModel),
+                            BoundText(viewModel, nameof(viewModel.MarketplaceValueLabel), 12, foreground: "#D8C3A8")
+                        }
+                    }
+                }
+            }
         };
+
+        var tokenDetails = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 8,
+            Children =
+            {
+                new StackPanel
+                {
+                    [Grid.ColumnProperty] = 0,
+                    Spacing = 2,
+                    Children =
+                    {
+                        BoundText(viewModel, nameof(viewModel.AccessTokenStatusLabel), 14, FontWeight.SemiBold, "#62DF83"),
+                        BoundText(viewModel, nameof(viewModel.AccessTokenExpiresLabel), 11, foreground: "#D8CFE3"),
+                        BoundText(viewModel, nameof(viewModel.AccessTokenRemainingLabel), 11, foreground: "#D8CFE3")
+                    }
+                }
+            }
+        };
+        var refreshToken = new Button
+        {
+            [Grid.ColumnProperty] = 1,
+            Content = Icon("M 20,7 A 9,9 0 1 0 21,13 M 20,3 V 8 H 15", 20),
+            Width = 36,
+            Height = 36,
+            MinWidth = 36,
+            MinHeight = 36,
+            Padding = new Thickness(6),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        };
+        refreshToken.Bind(Button.IsEnabledProperty, new Binding(nameof(viewModel.CanBegin)) { Source = viewModel });
+        refreshToken.Click += async (_, _) => await viewModel.RefreshAccessTokenAsync();
+        tokenDetails.Children.Add(refreshToken);
+
+        var details = new Border
+        {
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(2),
+            Background = Brush("#0D0A14"),
+            BorderBrush = Brush("#4A315F"),
+            BorderThickness = new Thickness(1),
+            Child = new StackPanel
+            {
+                Spacing = 0,
+                Children =
+                {
+                    Row("M 12,12 A 4,4 0 1 0 12,4 A 4,4 0 0 0 12,12 Z M 4,21 C 4,16 7,14 12,14 C 17,14 20,16 20,21", "Name", BoundText(viewModel, nameof(viewModel.AccountOwnerLabel), 14, FontWeight.SemiBold)),
+                    Row("M 3,5 H 21 V 19 H 3 Z M 7,9 H 17 M 7,13 H 13", "Account ID", BoundText(viewModel, nameof(viewModel.AccountIdLabel), 13)),
+                    Row("M 12,2 A 10,10 0 1 0 12,22 A 10,10 0 0 0 12,2 Z M 2,12 H 22 M 12,2 C 7,6 7,18 12,22 M 12,2 C 17,6 17,18 12,22", "Marketplace", BoundText(viewModel, nameof(viewModel.MarketplaceValueLabel), 14)),
+                    Row("M 12,22 C 12,22 4,13 4,9 A 8,8 0 1 1 20,9 C 20,13 12,22 12,22 Z M 12,12 A 3,3 0 1 0 12,6 A 3,3 0 0 0 12,12 Z", "Region", BoundText(viewModel, nameof(viewModel.MarketplaceRegionLabel), 14)),
+                    Row("M 7,14 A 5,5 0 1 1 12,19 L 15,16 H 18 V 13 H 21 V 16 H 19 V 19 H 14", "Access Token", tokenDetails),
+                    Row("M 3,4 H 9 C 11,4 12,5 12,7 V 20 C 12,18 10,17 8,17 H 3 Z M 21,4 H 15 C 13,4 12,5 12,7 V 20 C 12,18 14,17 16,17 H 21 Z", "Library", BoundText(viewModel, nameof(viewModel.LibraryCountValueLabel), 15, FontWeight.SemiBold)),
+                    Row("M 20,7 A 9,9 0 1 0 21,13 M 20,3 V 8 H 15", "Last Synced", BoundText(viewModel, nameof(viewModel.LastSyncValueLabel), 13))
+                }
+            }
+        };
+
+        var sync = new Button
+        {
+            Content = "↻   Sync Library",
+            MinHeight = 52,
+            FontSize = 15,
+            FontWeight = FontWeight.SemiBold,
+            CornerRadius = new CornerRadius(14),
+            Background = Brush("#21122D"),
+            BorderBrush = Brush("#B85CFF"),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center
+        };
+        sync.Bind(Button.IsEnabledProperty, new Binding(nameof(viewModel.CanSyncLibrary)) { Source = viewModel });
+        sync.Click += async (_, _) => await syncLibrary();
+
+        var signOut = new Button
+        {
+            Content = "⇥   Log Out",
+            MinHeight = 52,
+            FontSize = 15,
+            FontWeight = FontWeight.SemiBold,
+            CornerRadius = new CornerRadius(14),
+            Background = Brushes.Transparent,
+            BorderBrush = Brush("#E24C63"),
+            BorderThickness = new Thickness(1),
+            Foreground = Brush("#FF7886"),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center
+        };
+        signOut.Bind(Button.IsEnabledProperty, new Binding(nameof(viewModel.CanBegin)) { Source = viewModel });
+        signOut.Click += async (_, _) => await disconnect();
 
         var refreshRegistration = new Button
         {
             Content = "Refresh Android registration",
-            MinHeight = 46,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            Background = Brush("#174B55")
+            MinHeight = 44,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
         };
         refreshRegistration.Bind(Button.IsVisibleProperty,
-            new Binding(nameof(viewModel.RequiresAndroidRegistrationRefresh)));
+            new Binding(nameof(viewModel.RequiresAndroidRegistrationRefresh)) { Source = viewModel });
         refreshRegistration.Bind(Button.IsEnabledProperty,
-            new Binding(nameof(viewModel.CanRefreshAndroidRegistration)));
+            new Binding(nameof(viewModel.CanRefreshAndroidRegistration)) { Source = viewModel });
         refreshRegistration.Click += async (_, _) => await viewModel.BeginSignInAsync();
 
-        var refreshRegistrationNote = new TextBlock
+        var refreshNote = new TextBlock
         {
-            Text = "Use this once when VØRATH reports an outdated Audible device profile. It refreshes the account registration; it is not an approval request for each audiobook.",
+            Text = "Use this when VØRATH reports an outdated Audible device profile.",
             FontSize = 11,
-            Opacity = 0.75,
+            Opacity = 0.7,
             TextWrapping = TextWrapping.Wrap
         };
-        refreshRegistrationNote.Bind(TextBlock.IsVisibleProperty,
-            new Binding(nameof(viewModel.RequiresAndroidRegistrationRefresh)));
+        refreshNote.Bind(TextBlock.IsVisibleProperty,
+            new Binding(nameof(viewModel.RequiresAndroidRegistrationRefresh)) { Source = viewModel });
 
-        var detailMarketplace = new TextBlock { FontSize = 13, Opacity = 0.85, TextWrapping = TextWrapping.Wrap };
-        detailMarketplace.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.MarketplaceLabel)));
-        var detailAccountId = new TextBlock { FontSize = 12, Opacity = 0.7 };
-        detailAccountId.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.AccountIdLabel)));
-        var detailCount = new TextBlock { FontSize = 15, FontWeight = FontWeight.SemiBold };
-        detailCount.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.SyncedAudiobookCountLabel)));
-        var detailLastSync = new TextBlock { FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
-        detailLastSync.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.LastLibrarySyncLabel)));
-        var detailContent = new StackPanel
+        var status = BoundText(viewModel, nameof(viewModel.Status), 12, foreground: "#C7B5DC");
+
+        return new StackPanel
         {
-            Spacing = 8,
+            Spacing = 14,
+            DataContext = viewModel,
             Children =
             {
-                new TextBlock { Text = "Audible account details", FontSize = 17, FontWeight = FontWeight.Bold },
-                new TextBlock { Text = "Marketplace", FontSize = 11, Opacity = 0.65 },
-                detailMarketplace,
-                new TextBlock { Text = "Account identifier", FontSize = 11, Opacity = 0.65 },
-                detailAccountId,
-                new TextBlock { Text = "Library", FontSize = 11, Opacity = 0.65 },
-                detailCount,
-                detailLastSync
+                header,
+                hero,
+                details,
+                sync,
+                signOut,
+                refreshRegistration,
+                refreshNote,
+                status
             }
         };
-        var detailPanel = new Border
-        {
-            CornerRadius = new CornerRadius(16),
-            Padding = new Thickness(14),
-            Background = Brush("#0B0A12"),
-            BorderBrush = Brush("#302840"),
-            BorderThickness = new Thickness(1),
-            IsVisible = false,
-            Child = detailContent
-        };
-        detailPanel.IsVisible = false;
-        var detailButton = new Button
-        {
-            Content = "View account details",
-            MinHeight = 44,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            Background = Brushes.Transparent,
-            BorderBrush = Brush("#51416B"),
-            BorderThickness = new Thickness(1)
-        };
-        detailButton.Bind(Button.IsVisibleProperty, new Binding(nameof(viewModel.HasConnectedAccount)));
-        detailButton.Click += (_, _) => detailPanel.IsVisible = !detailPanel.IsVisible;
-
-        var disconnect = new Button
-        {
-            Content = "Sign out of this account",
-            MinHeight = 52,
-            FontSize = 15,
-            FontWeight = FontWeight.SemiBold,
-            CornerRadius = new CornerRadius(16),
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            Background = Brushes.Transparent,
-            BorderBrush = Brush("#B04A5A"),
-            BorderThickness = new Thickness(1),
-            Foreground = Brush("#F2A0AA")
-        };
-        disconnect.Bind(Button.IsEnabledProperty, new Binding(nameof(viewModel.CanBegin)));
-        disconnect.Bind(Button.IsVisibleProperty, new Binding(nameof(viewModel.HasConnectedAccount)));
-        disconnect.Click += async (_, _) => await disconnectAccount();
-
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.8 };
-        status.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.Status)));
-
-        ((StackPanel)card.Child!).Children.Add(header);
-        ((StackPanel)card.Child!).Children.Add(overview);
-        ((StackPanel)card.Child!).Children.Add(disconnect);
-        status.Bind(TextBlock.IsVisibleProperty, new Binding(nameof(viewModel.NoAccountConnected)));
-
-        var panel = new Border
-        {
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            Child = new StackPanel
-            {
-                Spacing = 12,
-                Children = { card, detailButton, detailPanel, refreshRegistration, refreshRegistrationNote, status }
-            },
-            DataContext = viewModel
-        };
-
-        _ = viewModel.LoadStatusAsync();
-        return panel;
     }
 }

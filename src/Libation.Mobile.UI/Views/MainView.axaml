@@ -505,10 +505,7 @@
             <StackPanel IsVisible="{Binding IsAudibleSourceSelected}" Spacing="8">
               <TextBlock Text="{Binding SyncStatus}" FontSize="12" TextWrapping="Wrap" Opacity="0.8" IsVisible="{Binding HasSyncStatus}"/>
               <TextBlock Text="{Binding AudibleLibraryEmptyMessage}" FontSize="14" Opacity="0.7" IsVisible="{Binding HasNoAudibleBooks}"/>
-              <ItemsControl ItemsSource="{Binding AudibleBooks}" ItemTemplate="{StaticResource LibraryBookCard}"/>
-              <Button Content="{Binding ShowMoreAudibleLabel}" HorizontalAlignment="Stretch"
-                      HorizontalContentAlignment="Center" Padding="14,12"
-                      IsVisible="{Binding HasMoreAudibleBooks}" Click="ShowMoreAudibleClicked"/>
+              <ItemsControl ItemsSource="{Binding VisibleAudibleBooks}" ItemTemplate="{StaticResource LibraryBookCard}"/>
             </StackPanel>
 
             <StackPanel IsVisible="{Binding IsFreeLibrarySourceSelected}" Spacing="8">
@@ -1276,150 +1273,243 @@
 
           <StackPanel x:Name="AccountContentPanel" IsVisible="{Binding IsAudibleAccountTab}" Spacing="16">
             <TextBlock Text="Accounts" FontSize="30" FontWeight="Bold"/>
+            <TextBlock Text="Manage your connected services" FontSize="13" Foreground="#C8B1DF"
+                       Margin="0,-8,0,4"/>
 
-            <Border x:Name="TelegramAccountCard" CornerRadius="20" Padding="16" Background="#11101B" BorderBrush="#39304F" BorderThickness="1">
+            <Border x:Name="TelegramAccountCard" CornerRadius="18" Padding="14,15" Background="#100D18"
+                    BorderBrush="#56366F" BorderThickness="1">
               <StackPanel Spacing="12">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                  <Border Width="48" Height="48" CornerRadius="24" Background="#173B63" VerticalAlignment="Center">
-                    <Path Data="{StaticResource TelegramSendIconGeometry}" Width="23" Height="23" Stretch="Uniform"
-                          Stroke="#FFFFFF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
-                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                    <TextBlock Text="Telegram" FontSize="17" FontWeight="Bold"/>
-                    <TextBlock Text="{Binding TelegramConnectedSummary}" FontSize="12" Foreground="#A68CFF"
-                               IsVisible="{Binding IsTelegramSignedIn}" TextWrapping="Wrap"/>
-                    <TextBlock Text="Not connected" FontSize="12" Foreground="#A68CFF"
-                               IsVisible="{Binding !IsTelegramSignedIn}"/>
-                  </StackPanel>
-                  <Border Grid.Column="2" CornerRadius="10" Padding="8,4" Background="#1F3B2D"
-                          VerticalAlignment="Center" IsVisible="{Binding IsTelegramSignedIn}">
-                    <TextBlock Text="Connected" FontSize="10" FontWeight="SemiBold" Foreground="#8EE3A8"/>
-                  </Border>
-                </Grid>
-                <Button Content="Connect Telegram" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                        MinHeight="44" CornerRadius="14" Background="#29203D" BorderBrush="#7250A8"
+                <Button Background="Transparent" BorderThickness="0" Padding="0"
+                        HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch"
+                        IsVisible="{Binding IsTelegramSignedIn}" Click="TelegramAccountDetailsClicked">
+                  <Grid ColumnDefinitions="56,*,Auto,Auto" ColumnSpacing="10">
+                    <Border Width="54" Height="54" CornerRadius="27" Background="#087FCE"
+                            VerticalAlignment="Center">
+                      <Path Data="{StaticResource TelegramSendIconGeometry}" Width="28" Height="28" Stretch="Uniform"
+                            Stroke="White" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                      <TextBlock Text="Telegram" FontSize="18" FontWeight="Bold"/>
+                      <TextBlock Text="{Binding TelegramProfileName}" FontSize="13" Foreground="#D0B0F2"/>
+                    </StackPanel>
+                    <Border Grid.Column="2" CornerRadius="14" Padding="10,5" Background="#123D28"
+                            VerticalAlignment="Center">
+                      <TextBlock Text="Connected" FontSize="11" FontWeight="SemiBold" Foreground="#7FE5A1"/>
+                    </Border>
+                    <TextBlock Grid.Column="3" Text="›" FontSize="28" Foreground="#F0E8F8"
+                               VerticalAlignment="Center"/>
+                  </Grid>
+                </Button>
+
+                <Button Content="Connect Telegram" MinHeight="50" CornerRadius="12"
+                        Background="#21142F" BorderBrush="#A94CF4" BorderThickness="1"
                         IsVisible="{Binding IsTelegramSignedOut}" Click="ToggleTelegramLoginClicked"/>
-                <Button Content="View account details" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                        MinHeight="44" Background="Transparent" BorderBrush="#51416B"
-                        IsVisible="{Binding IsTelegramSignedIn}" Click="ToggleTelegramDetailsClicked"/>
-                <Border x:Name="TelegramAccountDetailsPanel" CornerRadius="16" Padding="14" Background="#0B0A12"
-                        BorderBrush="#302840" BorderThickness="1" IsVisible="False">
-                  <StackPanel Spacing="10">
-                    <TextBlock Text="Telegram account details" FontSize="17" FontWeight="Bold"/>
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                      <Border Width="44" Height="44" CornerRadius="22" Background="#29203D" Grid.Column="0" VerticalAlignment="Center" ClipToBounds="True">
-                        <Grid>
-                          <TextBlock Text="{Binding TelegramInitial}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                     FontWeight="Bold" Foreground="#DCCBFF" IsVisible="{Binding NoTelegramPhoto}"/>
-                          <ctl:AsyncCoverImage CoverPath="{Binding TelegramPhotoPath}" Stretch="UniformToFill"
-                                               IsVisible="{Binding HasTelegramPhoto}"/>
-                        </Grid>
-                      </Border>
-                      <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="Profile" FontSize="11" Opacity="0.65"/>
-                        <TextBlock Text="{Binding TelegramProfileName}" FontSize="14" FontWeight="SemiBold"/>
-                      </StackPanel>
-                    </Grid>
-                    <StackPanel Spacing="2" IsVisible="{Binding HasTelegramUsername}">
-                      <TextBlock Text="Username" FontSize="11" Opacity="0.65"/>
-                      <TextBlock Text="{Binding TelegramUsernameLabel}" FontSize="14"/>
-                    </StackPanel>
-                    <StackPanel Spacing="2">
-                      <TextBlock Text="Session status" FontSize="11" Opacity="0.65"/>
-                      <TextBlock Text="{Binding TelegramAccountStatus}" FontSize="14" Foreground="#8EE3A8"/>
-                    </StackPanel>
-                    <TextBlock Text="Your Telegram session is managed independently from Audible. VØRATH does not display or expose session credentials."
-                               FontSize="11" Opacity="0.72" TextWrapping="Wrap"/>
+
+                <Grid ColumnDefinitions="*,1,*" ColumnSpacing="12" IsVisible="{Binding IsTelegramSignedIn}">
+                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Path Width="20" Height="19" Data="M 3,5 H 21 M 3,12 H 21 M 3,19 H 21 M 6,3 V 7 M 18,10 V 14 M 8,17 V 21" Stroke="#E2D4F4" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round"/>
+                    <TextBlock Text="{Binding TelegramServerSummary}" FontSize="12" TextWrapping="Wrap"/>
                   </StackPanel>
-                </Border>
-                                <TextBlock Text="{Binding TelegramAccountStatus}" FontSize="12" Foreground="#A68CFF"
-                           TextWrapping="Wrap" IsVisible="{Binding IsTelegramNotConfigured}"/>
-                <StackPanel x:Name="TelegramLoginPanel" Spacing="10" IsVisible="False">
-                  <Border CornerRadius="16" Padding="14" Background="#0B0A12" BorderBrush="#302840" BorderThickness="1">
-                    <StackPanel Spacing="10">
-                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <StackPanel Spacing="3">
-                          <TextBlock Text="Connect Telegram" FontSize="20" FontWeight="Bold"/>
-                          <TextBlock Text="Secure account connection" FontSize="11" Foreground="#8FA9D2"/>
-                        </StackPanel>
-                        <Button Grid.Column="1" Content="Close" MinWidth="64" MinHeight="34"
-                                Background="#211B31" BorderBrush="#51416B" CornerRadius="10"
-                                VerticalAlignment="Center" Click="ToggleTelegramLoginClicked"/>
-                      </Grid>
-                      <TextBlock Text="Sign in with your phone number to access your Telegram files and chats. Your verification code and two-step password are handled by Telegram's sign-in flow."
-                                 FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
-                      <StackPanel Spacing="8" IsVisible="{Binding IsTelegramSignedOut}">
-                        <TextBlock Text="Phone number" FontSize="12" FontWeight="SemiBold" Opacity="0.82"/>
-                        <TextBox PlaceholderText="Country code + phone number (e.g. +91 98765 43210)"
-                                 Text="{Binding TelegramPhoneInput}" TextInputOptions.ContentType="Digits"/>
-                        <Button Content="Send code" MinHeight="48" CornerRadius="14" Background="#8B5CF6"
-                                Foreground="White" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramSendCodeClicked"/>
-                      </StackPanel>
-                      <StackPanel Spacing="8" IsVisible="{Binding IsTelegramAwaitingCode}">
-                        <TextBlock Text="Verification code" FontSize="12" FontWeight="SemiBold" Opacity="0.82"/>
-                        <TextBox PlaceholderText="Enter the code sent by Telegram" Text="{Binding TelegramCodeInput}"
-                                 TextInputOptions.ContentType="Digits"/>
-                        <Button Content="Verify code" MinHeight="46" CornerRadius="14" Background="#8B5CF6"
-                                Foreground="White" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramVerifyCodeClicked"/>
-                        <Button Content="Resend code" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramResendCodeClicked"/>
-                        <Button Content="Use a different number" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramCancelLoginClicked"/>
-                      </StackPanel>
-                      <StackPanel Spacing="8" IsVisible="{Binding IsTelegramAwaitingPassword}">
-                        <TextBlock Text="Two-step verification" FontSize="12" FontWeight="SemiBold" Opacity="0.82"/>
-                        <TextBox PlaceholderText="Enter your Telegram password"
-                                 Text="{Binding TelegramPasswordInput}" PasswordChar="●"/>
-                        <Button Content="Verify password" MinHeight="46" CornerRadius="14" Background="#8B5CF6"
-                                Foreground="White" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramVerifyPasswordClicked"/>
-                        <Button Content="Cancel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramCancelLoginClicked"/>
-                      </StackPanel>
-                    </StackPanel>
-                  </Border>
-                </StackPanel>
-                <TextBlock Text="{Binding TelegramMessage}" IsVisible="{Binding HasTelegramMessage}"
-                           FontSize="12" Foreground="#E7A5B1" TextWrapping="Wrap"/>
-                <Button Content="Disconnect Telegram" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                        MinHeight="44" Background="Transparent" BorderBrush="#75414B" Foreground="#F2A0AA"
-                        IsVisible="{Binding IsTelegramSignedIn}" IsEnabled="{Binding TelegramControlsEnabled}"
-                        Click="TelegramDisconnectClicked"/>
-              </StackPanel>
-            </Border>
-            <Button Content="＋  Add Account" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    MinHeight="48" CornerRadius="14" Background="#8B5CF6" Foreground="White"
-                    FontWeight="SemiBold" Click="AddAccountClicked"/>
-            
-            <Border x:Name="AudiobookBayAccountCard" IsVisible="{Binding ShowAudiobookBayAccountCard}" CornerRadius="16" Padding="14,10" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
-              <StackPanel Spacing="8">
-                <Grid ColumnDefinitions="*,Auto">
-                  <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
-                    <TextBlock Text="Audiobook Bay" FontSize="18" FontWeight="Bold"/>
-                    <TextBlock Text="{Binding AudiobookBayAccountStatus}" FontSize="13" Foreground="#86E0A8" TextWrapping="Wrap" IsVisible="{Binding IsAudiobookBayConnected}"/>
-                    <TextBlock Text="{Binding AudiobookBayAccountStatus}" FontSize="13" Foreground="#A68CFF" TextWrapping="Wrap" IsVisible="{Binding IsAudiobookBayNotConnected}"/>
+                  <Border Grid.Column="1" Width="1" Background="#44304F"/>
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Path Width="20" Height="20" Data="M 12,22 C 12,22 4,13 4,9 A 8,8 0 1 1 20,9 C 20,13 12,22 12,22 Z M 12,12 A 3,3 0 1 0 12,6 A 3,3 0 0 0 12,12 Z" Fill="Transparent" Stroke="#E2D4F4" StrokeThickness="1.5" StrokeLineJoin="Round"/>
+                    <TextBlock Text="{Binding TelegramLoginLocationSummary}" FontSize="12" TextWrapping="Wrap"/>
                   </StackPanel>
-                  <Button Grid.Column="1" Background="Transparent" BorderThickness="0" Padding="10" ToolTip.Tip="Sync Audiobook Bay"
-                          IsEnabled="{Binding AudiobookBayControlsEnabled}" Click="AudiobookBaySyncClicked">
-                    <Path Width="22" Height="22" Stretch="Uniform" Data="M 20,12 A 8,8 0 1 1 17.6,6.3 M 20,3 V 8 H 15" Stroke="#A68CFF" StrokeThickness="2.2" StrokeLineCap="Round" StrokeJoin="Round"/>
-                  </Button>
                 </Grid>
-                <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding IsAudiobookBayBusy}"/>
-                <StackPanel Spacing="8" IsVisible="{Binding ShowAudiobookBaySignIn}">
-                  <TextBox PlaceholderText="Username" Text="{Binding AudiobookBayUsername}"/>
-                  <TextBox PlaceholderText="Password" Text="{Binding AudiobookBayPassword}" PasswordChar="●"/>
-                  <Button Content="{Binding AudiobookBayConnectButtonText}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsEnabled="{Binding CanConnectAudiobookBay}" Click="AudiobookBayConnectClicked"/>
-                </StackPanel>
-                <Button Content="Sign in" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                        IsVisible="{Binding CanOfferAudiobookBaySignIn}" Click="AudiobookBayShowSignInClicked"/>
-                <Button Content="Disconnect" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsVisible="{Binding IsAudiobookBayConnected}" Click="AudiobookBayDisconnectClicked"/>
               </StackPanel>
             </Border>
+
+            <StackPanel x:Name="TelegramLoginPanel" Spacing="10" IsVisible="False">
+              <Border CornerRadius="16" Padding="14" Background="#0B0A12" BorderBrush="#49345F" BorderThickness="1">
+                <StackPanel Spacing="10">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <StackPanel Spacing="3">
+                      <TextBlock Text="Connect Telegram" FontSize="20" FontWeight="Bold"/>
+                      <TextBlock Text="Secure account connection" FontSize="11" Foreground="#BFA3E6"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Close" MinWidth="64" MinHeight="34"
+                            Background="#211B31" BorderBrush="#51416B" CornerRadius="10"
+                            VerticalAlignment="Center" Click="ToggleTelegramLoginClicked"/>
+                  </Grid>
+                  <TextBlock Text="Sign in with your phone number. Telegram handles the verification code and two-step verification password."
+                             FontSize="12" Opacity="0.72" TextWrapping="Wrap"/>
+                  <StackPanel Spacing="8" IsVisible="{Binding IsTelegramSignedOut}">
+                    <TextBlock Text="Phone number" FontSize="12" FontWeight="SemiBold" Opacity="0.82"/>
+                    <TextBox PlaceholderText="Country code + phone number (e.g. +91 98765 43210)"
+                             Text="{Binding TelegramPhoneInput}" TextInputOptions.ContentType="Digits"/>
+                    <Button Content="Send code" MinHeight="48" CornerRadius="14" Background="#8B5CF6"
+                            Foreground="White" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramSendCodeClicked"/>
+                  </StackPanel>
+                  <StackPanel Spacing="8" IsVisible="{Binding IsTelegramAwaitingCode}">
+                    <TextBlock Text="Verification code" FontSize="12" FontWeight="SemiBold" Opacity="0.82"/>
+                    <TextBox PlaceholderText="Enter the code sent by Telegram" Text="{Binding TelegramCodeInput}"
+                             TextInputOptions.ContentType="Digits"/>
+                    <Button Content="Verify code" MinHeight="46" CornerRadius="14" Background="#8B5CF6"
+                            Foreground="White" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramVerifyCodeClicked"/>
+                    <Button Content="Resend code" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramResendCodeClicked"/>
+                    <Button Content="Use a different number" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramCancelLoginClicked"/>
+                  </StackPanel>
+                  <StackPanel Spacing="8" IsVisible="{Binding IsTelegramAwaitingPassword}">
+                    <TextBlock Text="Two-step verification" FontSize="12" FontWeight="SemiBold" Opacity="0.82"/>
+                    <TextBox PlaceholderText="Enter your Telegram password"
+                             Text="{Binding TelegramPasswordInput}" PasswordChar="●"/>
+                    <Button Content="Verify password" MinHeight="46" CornerRadius="14" Background="#8B5CF6"
+                            Foreground="White" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramVerifyPasswordClicked"/>
+                    <Button Content="Cancel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            IsEnabled="{Binding TelegramControlsEnabled}" Click="TelegramCancelLoginClicked"/>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+              <TextBlock Text="{Binding TelegramMessage}" IsVisible="{Binding HasTelegramMessage}"
+                         FontSize="12" Foreground="#E7A5B1" TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <Button Content="＋  Add Account" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    MinHeight="52" CornerRadius="14" Background="#241333" BorderBrush="#B85CFF"
+                    BorderThickness="1" Foreground="White" FontWeight="SemiBold" Click="AddAccountClicked"/>
+
+            <Border CornerRadius="16" Padding="14" Background="#100D18" BorderBrush="#49345F" BorderThickness="1">
+              <Grid ColumnDefinitions="30,*" ColumnSpacing="12">
+                <Path Width="22" Height="22" Data="M 12,2 A 10,10 0 1 0 12,22 A 10,10 0 0 0 12,2 Z M 12,10 V 16 M 12,7 V 7.2" Fill="Transparent" Stroke="#D9C4F1" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1"
+                           Text="Each account works independently. Connecting one will not affect the other."
+                           FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+
           </StackPanel>
 
+          <StackPanel x:Name="AccountDetailHost" IsVisible="False" Spacing="14">
+            <StackPanel x:Name="TelegramAccountDetailPage" IsVisible="False" Spacing="14">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Button Content="‹" Width="42" Height="42" MinWidth="42" MinHeight="42"
+                        FontSize="32" Padding="0,0,0,5" Background="Transparent" BorderThickness="0"
+                        Click="CloseAccountDetailPageClicked"/>
+                <TextBlock Grid.Column="1" Text="Telegram" FontSize="24" FontWeight="Bold"
+                           VerticalAlignment="Center"/>
+              </Grid>
+
+              <Grid ColumnDefinitions="80,*" ColumnSpacing="14">
+                <Border Width="76" Height="76" CornerRadius="38" Background="#113C63"
+                        ClipToBounds="True" VerticalAlignment="Center">
+                  <Grid>
+                    <TextBlock Text="{Binding TelegramInitial}" FontSize="28" FontWeight="Bold"
+                               Foreground="#E8D8FF" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               IsVisible="{Binding NoTelegramPhoto}"/>
+                    <ctl:AsyncCoverImage CoverPath="{Binding TelegramPhotoPath}" Stretch="UniformToFill"
+                                         IsVisible="{Binding HasTelegramPhoto}"/>
+                  </Grid>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                  <TextBlock Text="{Binding TelegramProfileName}" FontSize="22" FontWeight="Bold"/>
+                  <TextBlock Text="{Binding TelegramOnlineLabel}" FontSize="13" Foreground="#65DD88"/>
+                </StackPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <Button Grid.Column="0" MinHeight="52" CornerRadius="13" Background="#171020"
+                        BorderBrush="#9A49D4" BorderThickness="1" Click="OpenTelegramAppClicked">
+                  <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                    <Path Width="19" Height="19" Data="{StaticResource TelegramSendIconGeometry}" Stroke="#DAB7FF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                    <TextBlock Text="Open Telegram" FontSize="13" FontWeight="SemiBold"/>
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="1" MinHeight="52" CornerRadius="13" Background="#171020"
+                        BorderBrush="#9A49D4" BorderThickness="1" Click="OpenTelegramSavedMessagesClicked">
+                  <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                    <Path Width="18" Height="20" Data="M 5,3 H 19 V 21 L 12,16.5 L 5,21 Z" Fill="Transparent" Stroke="#DAB7FF" StrokeThickness="1.8" StrokeLineJoin="Round"/>
+                    <TextBlock Text="Saved Messages" FontSize="13" FontWeight="SemiBold"/>
+                  </StackPanel>
+                </Button>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
+                <StackPanel Grid.Column="0" HorizontalAlignment="Center" Spacing="5">
+                  <Border Width="48" Height="42" CornerRadius="16" Background="#171020" BorderBrush="#38264D" BorderThickness="1">
+                    <Path Width="20" Height="20" Data="M 7,3 L 10,7 L 8,10 C 9.5,13 12,15.5 15,17 L 18,15 L 21,19 L 18,22 C 11,21.5 3,13.5 2.5,6 Z" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <TextBlock Text="Messages" FontSize="10"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="5">
+                  <Border Width="48" Height="42" CornerRadius="16" Background="#171020" BorderBrush="#38264D" BorderThickness="1">
+                    <Path Width="20" Height="18" Data="M 4,3 H 14 L 20,9 V 21 H 4 Z M 14,3 V 9 H 20" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.6" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <TextBlock Text="Files" FontSize="10"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" HorizontalAlignment="Center" Spacing="5">
+                  <Border Width="48" Height="42" CornerRadius="16" Background="#171020" BorderBrush="#38264D" BorderThickness="1">
+                    <Path Width="20" Height="20" Data="M 4,21 V 3 M 5,4 C 10,1 14,8 20,4 V 16 C 14,20 10,13 5,16 Z" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <TextBlock Text="Channels" FontSize="10"/>
+                </StackPanel>
+                <StackPanel Grid.Column="3" HorizontalAlignment="Center" Spacing="5">
+                  <Border Width="48" Height="42" CornerRadius="16" Background="#171020" BorderBrush="#38264D" BorderThickness="1">
+                    <Path Width="22" Height="19" Data="M 8,11 A 3,3 0 1 0 8,5 A 3,3 0 0 0 8,11 M 17,10 A 2.5,2.5 0 1 0 17,5 M 2,19 C 2,15 5,13 8,13 C 11,13 14,15 14,19 M 14,14 C 18,12 22,15 22,19" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.5" StrokeLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <TextBlock Text="Groups" FontSize="10"/>
+                </StackPanel>
+              </Grid>
+
+              <Border CornerRadius="16" Padding="4" Background="#0B0910" BorderBrush="#49345F" BorderThickness="1">
+                <StackPanel Spacing="0">
+                  <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
+                    <Path Width="19" Height="19" Data="M 6,2 L 10,6 L 8,9 C 9,12 12,15 15,16 L 18,14 L 22,18 L 19,22 C 11,21 3,13 2,5 Z" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Phone" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding TelegramPhoneLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Border Height="1" Background="#292132"/>
+                  <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
+                    <Path Width="18" Height="18" Data="M 10,4 C 5,4 3,7 3,11 C 3,15 6,16 9,14 L 11,10 L 8,10 C 8,8 9,7 11,7 Z M 20,4 C 15,4 13,7 13,11 C 13,15 16,16 19,14 L 21,10 L 18,10 C 18,8 19,7 21,7 Z" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Bio" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding TelegramBioLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Border Height="1" Background="#292132"/>
+                  <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
+                    <Path Width="19" Height="19" Data="M 3,6 H 21 V 21 H 3 Z M 3,10 H 21 M 7,3 V 8 M 17,3 V 8" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Birthday" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding TelegramBirthdayLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Border Height="1" Background="#292132"/>
+                  <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
+                    <Path Width="19" Height="19" Data="M 3,4 H 21 V 10 H 3 Z M 3,14 H 21 V 20 H 3 Z M 6,7 H 8 M 6,17 H 8" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Server IP" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding TelegramServerLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Border Height="1" Background="#292132"/>
+                  <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
+                    <Path Width="20" Height="20" Data="M 12,22 C 12,22 4,13 4,9 A 8,8 0 1 1 20,9 C 20,13 12,22 12,22 Z M 12,12 A 3,3 0 1 0 12,6 A 3,3 0 0 0 12,12 Z" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Logged in from" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding TelegramLoginLocationLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Border Height="1" Background="#292132"/>
+                  <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
+                    <Path Width="19" Height="19" Data="M 12,3 A 9,9 0 1 0 12,21 A 9,9 0 0 0 12,3 Z M 12,7 V 12 L 16,14" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.6" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Logged in on" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding TelegramLoggedInLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Border Height="1" Background="#292132"/>
+                  <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
+                    <Path Width="20" Height="17" Data="M 2,3 H 22 V 17 H 2 Z M 8,21 H 16 M 12,17 V 21" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Session" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding TelegramSessionDeviceLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+
+              <Button Content="⇥   Log Out" MinHeight="52" CornerRadius="14"
+                      Background="#170B12" BorderBrush="#E24C63" BorderThickness="1"
+                      Foreground="#FF7886" FontSize="15" FontWeight="SemiBold"
+                      Click="TelegramDisconnectClicked"/>
+            </StackPanel>
+
+            <ContentControl x:Name="AudibleAccountDetailContent" IsVisible="False"/>
+          </StackPanel>
           <StackPanel IsVisible="{Binding IsSettingsTab}" Spacing="16">
             <TextBlock Text="Settings" FontSize="30" FontWeight="Bold" IsVisible="{Binding IsSettingsHomeVisible}"/>
             <Border CornerRadius="16" Padding="14" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1" IsVisible="{Binding IsSettingsHomeVisible}">
@@ -2239,7 +2329,7 @@
       </Border>
     </Grid>
 
-    <Border Grid.Row="1" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1,1,1,0"
+    <Border x:Name="MiniPlayerBar" Grid.Row="1" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1,1,1,0"
             Padding="0" IsVisible="{Binding HasMiniPlayer}">
       <Grid RowDefinitions="1.5,Auto">
         <Border Grid.Row="0" Height="1.5" IsHitTestVisible="False">
@@ -2251,29 +2341,34 @@
             </LinearGradientBrush>
           </Border.Background>
         </Border>
-        <Grid Grid.Row="1" Margin="10,8" ColumnDefinitions="52,*,Auto,Auto,Auto" ColumnSpacing="5">
-          <Button Grid.Column="0" Padding="0" Background="Transparent" BorderThickness="0" Click="OpenFullPlayerClicked">
-            <ctl:AsyncCoverImage Width="48" Height="48" CoverPath="{Binding NowPlayingBook.CoverImagePath}" Stretch="UniformToFill"/>
+        <Grid Grid.Row="1" Margin="10,7" ColumnDefinitions="24,52,*,Auto" ColumnSpacing="6">
+          <Button Grid.Column="0" Width="24" MinWidth="24" Padding="0" Background="Transparent"
+                  BorderThickness="0" Click="OpenFullPlayerClicked">
+            <Path Width="16" Height="16" Data="M 4,14 L 12,6 L 20,14" Stroke="#B98AEF"
+                  StrokeThickness="2" StrokeLineCap="Round" StrokeLineJoin="Round"/>
           </Button>
-          <Button Grid.Column="1" HorizontalContentAlignment="Left" Background="Transparent" BorderThickness="0" Padding="2" Click="OpenFullPlayerClicked">
-            <StackPanel Spacing="2">
-              <TextBlock Text="{Binding NowPlayingBook.Title}" FontSize="12" FontWeight="Bold" TextWrapping="Wrap" MaxLines="1"/>
-              <TextBlock Text="{Binding NowPlayingBook.Author}" FontSize="10" Opacity="0.65" MaxLines="1"/>
+          <Button Grid.Column="1" Padding="0" Background="Transparent" BorderThickness="0"
+                  Click="OpenFullPlayerClicked">
+            <ctl:AsyncCoverImage Width="48" Height="48" CoverPath="{Binding NowPlayingBook.CoverImagePath}"
+                                 Stretch="UniformToFill"/>
+          </Button>
+          <Button Grid.Column="2" HorizontalContentAlignment="Left" Background="Transparent"
+                  BorderThickness="0" Padding="2" Click="OpenFullPlayerClicked">
+            <StackPanel Spacing="4">
+              <TextBlock Text="{Binding NowPlayingBook.Title}" FontSize="12" FontWeight="Bold"
+                         TextWrapping="Wrap" MaxLines="1"/>
+              <TextBlock Text="{Binding NowPlayingBook.Author}" FontSize="10" Opacity="0.7" MaxLines="1"/>
+              <ProgressBar x:Name="MiniPlayerProgress" Height="3" Minimum="0" Maximum="100" Value="0"
+                           Background="#34243F" Foreground="#B55CFF"/>
             </StackPanel>
           </Button>
-          <Button x:Name="MiniRewindButton" Grid.Column="2" Foreground="#E4E6F0" ToolTip.Tip="Skip backward" Background="Transparent" BorderThickness="0" Padding="4" Click="RewindAudioClicked">
-            <Viewbox Width="34" Height="34" Stretch="Uniform"><Canvas Width="24" Height="24"><Path Data="M 12,5 A 8,8 0 1 1 5.07,9" Stroke="#E4E6F0" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M 12,2 L 9,5 L 12,8" Stroke="#E4E6F0" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><TextBlock Canvas.Left="4" Canvas.Top="8.2" Width="16" TextAlignment="Center" Text="{Binding SkipBackSeconds}" FontSize="9" FontWeight="SemiBold" Foreground="#E4E6F0"/></Canvas></Viewbox>
-          </Button>
-          <Button Grid.Column="3" Foreground="#E4E6F0" ToolTip.Tip="Skip forward" Background="Transparent" BorderThickness="0" Padding="4" Click="ForwardAudioClicked">
-            <Viewbox Width="34" Height="34" Stretch="Uniform"><Canvas Width="24" Height="24"><Path Data="M 12,5 A 8,8 0 1 0 18.93,9" Stroke="#E4E6F0" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><Path Data="M 12,2 L 15,5 L 12,8" Stroke="#E4E6F0" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/><TextBlock Canvas.Left="4" Canvas.Top="8.2" Width="16" TextAlignment="Center" Text="{Binding SkipForwardSeconds}" FontSize="9" FontWeight="SemiBold" Foreground="#E4E6F0"/></Canvas></Viewbox>
-          </Button>
-          <Button x:Name="MiniPlayPauseButton" Grid.Column="4"
+          <Button x:Name="MiniPlayPauseButton" Grid.Column="3"
                   Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0"
-                  Foreground="#E4E6F0" Background="Transparent" BorderBrush="#E4E6F0" BorderThickness="1" CornerRadius="22"
-                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                  Click="TogglePlaybackClicked">
-            <Path Data="{StaticResource PlayerPlayIconGeometry}" Fill="#E4E6F0" Width="18" Height="18" Stretch="Uniform"
-                  HorizontalAlignment="Center" VerticalAlignment="Center">
+                  Foreground="#E4E6F0" Background="Transparent" BorderBrush="#E4E6F0"
+                  BorderThickness="1" CornerRadius="22" HorizontalContentAlignment="Center"
+                  VerticalContentAlignment="Center" Click="TogglePlaybackClicked">
+            <Path Data="{StaticResource PlayerPlayIconGeometry}" Fill="#E4E6F0" Width="18" Height="18"
+                  Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
               <Path.RenderTransform>
                 <TranslateTransform X="3"/>
               </Path.RenderTransform>
@@ -2566,7 +2661,7 @@
       </Border>
     </Border>
 
-    <Border Grid.Row="2" HorizontalAlignment="Stretch" Background="#05050A"
+    <Border x:Name="MainNavigationBar" Grid.Row="2" HorizontalAlignment="Stretch" Background="#05050A"
             BorderBrush="#262338" BorderThickness="0,1,0,0" Padding="6,5"
             IsVisible="{Binding IsMainNavigationVisible}">
       <Grid HorizontalAlignment="Stretch" ColumnDefinitions="*,*,*,*" ColumnSpacing="0">
