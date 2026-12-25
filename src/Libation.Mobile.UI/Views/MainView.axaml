@@ -1308,13 +1308,20 @@
                   <StackPanel Spacing="10">
                     <TextBlock Text="Telegram account details" FontSize="17" FontWeight="Bold"/>
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                      <Border Width="34" Height="34" CornerRadius="17" Background="#29203D" Grid.Column="0" VerticalAlignment="Center"><TextBlock Text="{Binding TelegramInitial}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold" Foreground="#DCCBFF"/></Border>
-                      <StackPanel Grid.Column="1" Spacing="2">
+                      <Border Width="44" Height="44" CornerRadius="22" Background="#29203D" Grid.Column="0" VerticalAlignment="Center" ClipToBounds="True">
+                        <Grid>
+                          <TextBlock Text="{Binding TelegramInitial}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                     FontWeight="Bold" Foreground="#DCCBFF" IsVisible="{Binding NoTelegramPhoto}"/>
+                          <ctl:AsyncCoverImage CoverPath="{Binding TelegramPhotoPath}" Stretch="UniformToFill"
+                                               IsVisible="{Binding HasTelegramPhoto}"/>
+                        </Grid>
+                      </Border>
+                      <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                         <TextBlock Text="Profile" FontSize="11" Opacity="0.65"/>
                         <TextBlock Text="{Binding TelegramProfileName}" FontSize="14" FontWeight="SemiBold"/>
                       </StackPanel>
                     </Grid>
-                    <StackPanel Spacing="2">
+                    <StackPanel Spacing="2" IsVisible="{Binding HasTelegramUsername}">
                       <TextBlock Text="Username" FontSize="11" Opacity="0.65"/>
                       <TextBlock Text="{Binding TelegramUsernameLabel}" FontSize="14"/>
                     </StackPanel>
