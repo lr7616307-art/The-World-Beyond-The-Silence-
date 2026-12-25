@@ -129,7 +129,7 @@ public partial class MainView : UserControl
             return;
 
         accountStack.Children.Insert(
-            Math.Min(1, accountStack.Children.Count),
+            Math.Min(2, accountStack.Children.Count),
             AudibleSignInPanel.Create(
                 signInViewModel,
                 OpenAudibleAccountDetailsPage,
