@@ -180,7 +180,6 @@ internal static class AudibleSignInPanel
             IsVisible = false,
             Child = detailContent
         };
-        detailPanel.Bind(Border.IsVisibleProperty, new Binding(nameof(viewModel.HasConnectedAccount)) { Mode = BindingMode.OneWay });
         detailPanel.IsVisible = false;
         var detailButton = new Button
         {
