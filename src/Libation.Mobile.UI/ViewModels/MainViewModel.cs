@@ -1348,11 +1348,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string TelegramBioLabel => string.IsNullOrWhiteSpace(_telegramAccountDetails?.Bio) ? "No bio set" : _telegramAccountDetails.Bio!;
     public string TelegramBirthdayLabel => string.IsNullOrWhiteSpace(_telegramAccountDetails?.Birthday) ? "Not provided" : _telegramAccountDetails.Birthday!;
     public string TelegramServerLabel => string.IsNullOrWhiteSpace(_telegramAccountDetails?.ServerIpAddress)
-        ? "Server information unavailable"
+        ? "Telegram-managed session"
         : MaskTelegramIpAddress(_telegramAccountDetails.ServerIpAddress!);
     public string TelegramServerSummary => string.IsNullOrWhiteSpace(_telegramAccountDetails?.ServerIpAddress)
-        ? "Server IP: Unavailable"
-        : "Server IP: " + MaskTelegramIpAddress(_telegramAccountDetails.ServerIpAddress!);
+        ? "Server: Telegram network"
+        : "Server: " + MaskTelegramIpAddress(_telegramAccountDetails.ServerIpAddress!);
     public string TelegramLoginLocationLabel => string.IsNullOrWhiteSpace(_telegramAccountDetails?.LoginLocation)
         ? "Location unavailable"
         : _telegramAccountDetails.LoginLocation!;

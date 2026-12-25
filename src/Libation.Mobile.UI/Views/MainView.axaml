@@ -1429,33 +1429,6 @@
                 </Button>
               </Grid>
 
-              <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
-                <StackPanel Grid.Column="0" HorizontalAlignment="Center" Spacing="5">
-                  <Border Width="48" Height="42" CornerRadius="16" Background="#171020" BorderBrush="#38264D" BorderThickness="1">
-                    <Path Width="20" Height="20" Data="M 7,3 L 10,7 L 8,10 C 9.5,13 12,15.5 15,17 L 18,15 L 21,19 L 18,22 C 11,21.5 3,13.5 2.5,6 Z" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                  <TextBlock Text="Messages" FontSize="10"/>
-                </StackPanel>
-                <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="5">
-                  <Border Width="48" Height="42" CornerRadius="16" Background="#171020" BorderBrush="#38264D" BorderThickness="1">
-                    <Path Width="20" Height="18" Data="M 4,3 H 14 L 20,9 V 21 H 4 Z M 14,3 V 9 H 20" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.6" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                  <TextBlock Text="Files" FontSize="10"/>
-                </StackPanel>
-                <StackPanel Grid.Column="2" HorizontalAlignment="Center" Spacing="5">
-                  <Border Width="48" Height="42" CornerRadius="16" Background="#171020" BorderBrush="#38264D" BorderThickness="1">
-                    <Path Width="20" Height="20" Data="M 4,21 V 3 M 5,4 C 10,1 14,8 20,4 V 16 C 14,20 10,13 5,16 Z" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                  <TextBlock Text="Channels" FontSize="10"/>
-                </StackPanel>
-                <StackPanel Grid.Column="3" HorizontalAlignment="Center" Spacing="5">
-                  <Border Width="48" Height="42" CornerRadius="16" Background="#171020" BorderBrush="#38264D" BorderThickness="1">
-                    <Path Width="22" Height="19" Data="M 8,11 A 3,3 0 1 0 8,5 A 3,3 0 0 0 8,11 M 17,10 A 2.5,2.5 0 1 0 17,5 M 2,19 C 2,15 5,13 8,13 C 11,13 14,15 14,19 M 14,14 C 18,12 22,15 22,19" Fill="Transparent" Stroke="#E8DDF6" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                  <TextBlock Text="Groups" FontSize="10"/>
-                </StackPanel>
-              </Grid>
-
               <Border CornerRadius="16" Padding="4" Background="#0B0910" BorderBrush="#49345F" BorderThickness="1">
                 <StackPanel Spacing="0">
                   <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
@@ -1478,7 +1451,7 @@
                   <Border Height="1" Background="#292132"/>
                   <Grid ColumnDefinitions="26,92,*" ColumnSpacing="8" Margin="10,11">
                     <Path Width="19" Height="19" Data="M 3,4 H 21 V 10 H 3 Z M 3,14 H 21 V 20 H 3 Z M 6,7 H 8 M 6,17 H 8" Fill="Transparent" Stroke="#D7C5EA" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="1" Text="Server IP" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="Server" FontSize="11" Opacity="0.72" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="2" Text="{Binding TelegramServerLabel}" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
                   </Grid>
                   <Border Height="1" Background="#292132"/>

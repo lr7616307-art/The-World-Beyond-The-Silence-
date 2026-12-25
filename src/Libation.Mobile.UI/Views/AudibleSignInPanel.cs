@@ -129,8 +129,8 @@ internal static class AudibleSignInPanel
 
         var facts = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,1,Auto"),
-            ColumnSpacing = 12,
+            ColumnDefinitions = new ColumnDefinitions("*,1,*"),
+            ColumnSpacing = 8,
             Margin = new Thickness(0, 12, 0, 0)
         };
         facts.Children.Add(new StackPanel
@@ -153,8 +153,8 @@ internal static class AudibleSignInPanel
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
             Children =
             {
-                new TextBlock { Text = "↻", FontSize = 21, Foreground = Brush("#E8DDF6") },
-                lastSync
+                new TextBlock { Text = "↻", FontSize = 21, Foreground = Brush("#E8DDF6"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
+                new Border { Child = lastSync, MaxWidth = 150, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }
             }
         });
 
@@ -369,11 +369,9 @@ internal static class AudibleSignInPanel
                 Spacing = 0,
                 Children =
                 {
-                    Row("M 12,12 A 4,4 0 1 0 12,4 A 4,4 0 0 0 12,12 Z M 4,21 C 4,16 7,14 12,14 C 17,14 20,16 20,21", "Name", BoundText(viewModel, nameof(viewModel.AccountOwnerLabel), 14, FontWeight.SemiBold)),
                     Row("M 3,5 H 21 V 19 H 3 Z M 7,9 H 17 M 7,13 H 13", "Account ID", BoundText(viewModel, nameof(viewModel.AccountIdLabel), 13)),
                     Row("M 12,2 A 10,10 0 1 0 12,22 A 10,10 0 0 0 12,2 Z M 2,12 H 22 M 12,2 C 7,6 7,18 12,22 M 12,2 C 17,6 17,18 12,22", "Marketplace", BoundText(viewModel, nameof(viewModel.MarketplaceValueLabel), 14)),
                     Row("M 12,22 C 12,22 4,13 4,9 A 8,8 0 1 1 20,9 C 20,13 12,22 12,22 Z M 12,12 A 3,3 0 1 0 12,6 A 3,3 0 0 0 12,12 Z", "Region", BoundText(viewModel, nameof(viewModel.MarketplaceRegionLabel), 14)),
-                    Row("M 7,14 A 5,5 0 1 1 12,19 L 15,16 H 18 V 13 H 21 V 16 H 19 V 19 H 14", "Access Token", tokenDetails),
                     Row("M 3,4 H 9 C 11,4 12,5 12,7 V 20 C 12,18 10,17 8,17 H 3 Z M 21,4 H 15 C 13,4 12,5 12,7 V 20 C 12,18 14,17 16,17 H 21 Z", "Library", BoundText(viewModel, nameof(viewModel.LibraryCountValueLabel), 15, FontWeight.SemiBold)),
                     Row("M 20,7 A 9,9 0 1 0 21,13 M 20,3 V 8 H 15", "Last Synced", BoundText(viewModel, nameof(viewModel.LastSyncValueLabel), 13))
                 }
