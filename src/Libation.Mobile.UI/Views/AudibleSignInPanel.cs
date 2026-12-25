@@ -12,9 +12,10 @@ namespace Libation.Mobile.UI.Views;
 /// </summary>
 internal static class AudibleSignInPanel
 {
-    public static Control Create(AudibleSignInViewModel viewModel)
+    public static Control Create(AudibleSignInViewModel viewModel, Func<Task> disconnectAccount)
     {
         ArgumentNullException.ThrowIfNull(viewModel);
+        ArgumentNullException.ThrowIfNull(disconnectAccount);
 
         static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
 
@@ -194,7 +195,7 @@ internal static class AudibleSignInPanel
         };
         disconnect.Bind(Button.IsEnabledProperty, new Binding(nameof(viewModel.CanBegin)));
         disconnect.Bind(Button.IsVisibleProperty, new Binding(nameof(viewModel.HasConnectedAccount)));
-        disconnect.Click += async (_, _) => await viewModel.DisconnectAsync();
+        disconnect.Click += async (_, _) => await disconnectAccount();
 
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.8 };
         status.Bind(TextBlock.TextProperty, new Binding(nameof(viewModel.Status)));

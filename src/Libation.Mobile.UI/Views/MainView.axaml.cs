@@ -124,7 +124,7 @@ public partial class MainView : UserControl
 
         accountStack.Children.Insert(
             Math.Min(1, accountStack.Children.Count),
-            AudibleSignInPanel.Create(signInViewModel));
+            AudibleSignInPanel.Create(signInViewModel, () => DisconnectAudibleAccountAsync(signInViewModel)));
         _audibleSignInPanelAttached = true;
         DiagnosticLog.Write("startup step 'Audible sign-in panel attached' completed");
     }
@@ -3178,12 +3178,10 @@ public partial class MainView : UserControl
         }
     }
 
-    private async void AudibleDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async Task DisconnectAudibleAccountAsync(AudibleSignInViewModel vm)
     {
         try
         {
-            if (PlatformSignInViewModelFactory is null) return;
-            var vm = PlatformSignInViewModelFactory();
             await vm.DisconnectAsync();
             if (!vm.HasConnectedAccount)
                 await _viewModel.ClearAllWidevineOfflineFlagsAsync();
@@ -3195,6 +3193,12 @@ public partial class MainView : UserControl
         {
             _viewModel.ReportAudioStatus($"Audible disconnect failed ({ex.GetType().Name}).");
         }
+    }
+
+    private async void AudibleDisconnectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (PlatformSignInViewModelFactory is null) return;
+        await DisconnectAudibleAccountAsync(PlatformSignInViewModelFactory());
     }
 
     private void TogglePlaybackClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
