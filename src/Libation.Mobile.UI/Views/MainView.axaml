@@ -1276,9 +1276,7 @@
 
           <StackPanel x:Name="AccountContentPanel" IsVisible="{Binding IsAudibleAccountTab}" Spacing="16">
             <TextBlock Text="Accounts" FontSize="30" FontWeight="Bold"/>
-            <Button Content="＋  Add Account" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                    MinHeight="48" CornerRadius="14" Background="#8B5CF6" Foreground="White"
-                    FontWeight="SemiBold" Click="AddAccountClicked"/>
+
             <Border x:Name="TelegramAccountCard" CornerRadius="20" Padding="16" Background="#11101B" BorderBrush="#39304F" BorderThickness="1">
               <StackPanel Spacing="12">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
@@ -1374,6 +1372,9 @@
                         Click="TelegramDisconnectClicked"/>
               </StackPanel>
             </Border>
+            <Button Content="＋  Add Account" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    MinHeight="48" CornerRadius="14" Background="#8B5CF6" Foreground="White"
+                    FontWeight="SemiBold" Click="AddAccountClicked"/>
             
             <Border x:Name="AudiobookBayAccountCard" IsVisible="{Binding ShowAudiobookBayAccountCard}" CornerRadius="16" Padding="14,10" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
               <StackPanel Spacing="8">
