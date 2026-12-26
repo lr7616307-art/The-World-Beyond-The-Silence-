@@ -25,6 +25,20 @@ public static class AudioPath
     /// <summary>Asks the platform to keep read access to a picked reference after the app restarts. Best effort.</summary>
     public static Action<string>? ReferencePersister { get; set; }
 
+    /// <summary>Optional: opens a reference as a seekable stream (file descriptor). Returns null when not possible.</summary>
+    public static Func<string, Stream?>? ReferenceSeekableOpener { get; set; }
+
+    /// <summary>A seekable stream for a path or reference, or null. Never copies the audio.</summary>
+    public static Stream? TryOpenSeekable(string path)
+    {
+        try
+        {
+            if (!IsReference(path)) return File.OpenRead(path);
+            return ReferenceSeekableOpener?.Invoke(path);
+        }
+        catch (Exception) { return null; }
+    }
+
     /// <summary>Opens a private file or a reference for reading.</summary>
     public static Stream OpenRead(string path)
         => IsReference(path)

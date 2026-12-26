@@ -241,6 +241,24 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
                 return resolver.OpenInputStream(viaTree) ?? throw new System.IO.IOException("That file could not be opened.");
             }
         };
+        // Seekable, buffered read access (a real file descriptor) so tags can be read without copying the audio.
+        Libation.Mobile.Core.AudioPath.ReferenceSeekableOpener = path =>
+        {
+            var resolver = global::Android.App.Application.Context.ContentResolver!;
+            var uri = global::Android.Net.Uri.Parse(path)!;
+            global::Android.OS.ParcelFileDescriptor? pfd;
+            try { pfd = resolver.OpenFileDescriptor(uri, "r"); }
+            catch (global::Java.Lang.SecurityException)
+            {
+                var viaTree = GrantedTreeDocumentUri(resolver, uri);
+                if (viaTree is null) return null;
+                pfd = resolver.OpenFileDescriptor(viaTree, "r");
+            }
+            if (pfd is null) return null;
+            var handle = new Microsoft.Win32.SafeHandles.SafeFileHandle((System.IntPtr)pfd.DetachFd(), true);
+            var stream = new System.IO.FileStream(handle, System.IO.FileAccess.Read, 64 * 1024);
+            return stream.CanSeek ? stream : null;
+        };
         Libation.Mobile.Core.AudioPath.ReferenceDeleter = path =>
         {
             try
@@ -310,18 +328,23 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
 
     internal static global::Android.Net.Uri? GrantedTreeDocumentUri(global::Android.Content.ContentResolver resolver, global::Android.Net.Uri document)
     {
-        try
+        string? docId;
+        try { docId = global::Android.Provider.DocumentsContract.GetDocumentId(document); }
+        catch (System.Exception) { return null; }
+        if (docId is null) return null;
+        foreach (var grant in resolver.PersistedUriPermissions)
         {
-            var docId = global::Android.Provider.DocumentsContract.GetDocumentId(document);
-            foreach (var grant in resolver.PersistedUriPermissions)
+            // A single picked file is also a persisted grant, but it is not a tree: skip it
+            // instead of letting its exception end the search for the real folder grant.
+            try
             {
                 if (!grant.IsReadPermission || grant.Uri is not { } tree) continue;
                 var treeId = global::Android.Provider.DocumentsContract.GetTreeDocumentId(tree);
-                if (docId is not null && treeId is not null && (docId == treeId || docId.StartsWith(treeId + "/", System.StringComparison.Ordinal)))
+                if (treeId is not null && (docId == treeId || docId.StartsWith(treeId + "/", System.StringComparison.Ordinal)))
                     return global::Android.Provider.DocumentsContract.BuildDocumentUriUsingTree(tree, docId);
             }
+            catch (System.Exception) { }
         }
-        catch (System.Exception) { }
         return null;
     }
 

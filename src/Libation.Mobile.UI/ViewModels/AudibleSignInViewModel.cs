@@ -127,7 +127,7 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
             return $"Marketplace · {name} ({domain})";
         }
     }
-    public string SyncedAudiobookCountLabel => _lastLibrarySync is null
+    public string SyncedAudiobookCountLabel => _lastLibrarySync is null || _lastLibrarySync.Value.Year < 1970
         ? "Library not synced yet"
         : $"{_syncedAudiobookCount} audiobooks synced";
     public string LibrarySyncStatusLabel => _librarySyncStatus;
@@ -157,7 +157,7 @@ public sealed class AudibleSignInViewModel : INotifyPropertyChanged
         AccountConnectionStatus.ReauthenticationRequired => "Sign-in required",
         _ => "Unavailable"
     };
-    public string AccessTokenExpiresLabel => _lastState?.ExpiresAtUtc is { } expiry
+    public string AccessTokenExpiresLabel => _lastState?.ExpiresAtUtc is { } expiry && expiry.Year > 1970
         ? "Expires: " + expiry.ToLocalTime().ToString("dd MMM yyyy, h:mm tt", System.Globalization.CultureInfo.InvariantCulture)
         : "Expiry unavailable";
     public string AccessTokenRemainingLabel

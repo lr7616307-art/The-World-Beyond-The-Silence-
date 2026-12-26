@@ -1359,7 +1359,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string TelegramLoginLocationSummary => string.IsNullOrWhiteSpace(_telegramAccountDetails?.LoginLocation)
         ? "Location unavailable"
         : _telegramAccountDetails.LoginLocation!;
-    public string TelegramLoggedInLabel => _telegramAccountDetails?.LoggedInAt is { } loggedIn
+    public string TelegramLoggedInLabel => _telegramAccountDetails?.LoggedInAt is { } loggedIn && loggedIn.Year > 1970
         ? loggedIn.ToLocalTime().ToString("dd MMM yyyy, h:mm tt", System.Globalization.CultureInfo.InvariantCulture)
         : "Login time unavailable";
     public string TelegramSessionDeviceLabel

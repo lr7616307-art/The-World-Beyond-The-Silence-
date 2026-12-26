@@ -105,9 +105,23 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
         ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
         ArgumentException.ThrowIfNullOrWhiteSpace(reference);
         var fallbackTitle = Path.GetFileNameWithoutExtension(fileName);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         try { if (AudioPath.IsReference(reference)) AudioPath.ReferencePersister?.Invoke(reference); } catch (Exception) { }
-        return await Task.Run(() =>
+        var persistMs = clock.ElapsedMilliseconds;
+        var result = await Task.Run(() =>
         {
+            // Prefer a real seekable descriptor over the picker's stream: some providers hand back
+            // non-seekable streams, which used to force a full temporary copy of the audio file.
+            using var seekable = source.CanSeek ? null : AudioPath.TryOpenSeekable(reference);
+            if (seekable is not null)
+            {
+                try
+                {
+                    return ReadMetadata(audiobookId, reference, fallbackTitle,
+                        new Track(seekable, MimeFor(fileName)), seekable.Length);
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested) { }
+            }
             if (source.CanSeek)
             {
                 try
@@ -137,6 +151,11 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
                 try { File.Delete(temporary); } catch (Exception) { }
             }
         }, cancellationToken);
+        DiagnosticLog.Write($"import timing {fileName}: persist={persistMs}ms metadata+cover+chapters={clock.ElapsedMilliseconds - persistMs}ms total={clock.ElapsedMilliseconds}ms chapters={result.Chapters.Count}");
+        // Every imported book must be playable: fail loudly now rather than add a silent dead entry.
+        if (AudioPath.IsReference(reference) && !AudioPath.CanRead(reference))
+            throw new IOException("The audiobook was registered but Android will not let the player open it.");
+        return result;
     }
 
     /// <summary>
@@ -215,6 +234,7 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
                 pair.Key.Contains("comment", StringComparison.OrdinalIgnoreCase))
             .Select(pair => pair.Value)
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
+        description = CleanText(description);
 
         var chapters = track.Chapters
             .Where(chapter => !string.IsNullOrWhiteSpace(chapter.Title) && chapter.StartTime >= 0)
@@ -249,6 +269,18 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
         if (data.Length >= 8 && data.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A })) return ".png";
         if (data.Length >= 12 && data.AsSpan(0, 4).SequenceEqual("RIFF"u8) && data.AsSpan(8, 4).SequenceEqual("WEBP"u8)) return ".webp";
         return null;
+    }
+
+    /// <summary>Strips markup such as &lt;p&gt; and decodes entities such as &amp;#8212;.</summary>
+    internal static string CleanText(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        var t = System.Text.RegularExpressions.Regex.Replace(text, @"<\s*br\s*/?>|<\s*/\s*p\s*>", "\n", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"<[^>]*>", string.Empty);
+        t = System.Net.WebUtility.HtmlDecode(t).Replace('\u00A0', ' ');
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"[ \t]+\n", "\n");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"\n{3,}", "\n\n");
+        return t.Trim();
     }
 
     private static string FirstNonEmpty(params string?[] values)
