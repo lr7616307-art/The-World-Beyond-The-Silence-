@@ -2302,52 +2302,90 @@
       </Border>
     </Grid>
 
-    <Border x:Name="MiniPlayerBar" Grid.Row="1" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1,1,1,0"
-            Padding="0" IsVisible="{Binding HasMiniPlayer}">
-      <Grid RowDefinitions="1.5,Auto">
-        <Border Grid.Row="0" Height="1.5" IsHitTestVisible="False">
-          <Border.Background>
-            <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
-              <GradientStop Color="#00A68CFF" Offset="0" />
-              <GradientStop Color="#A68CFF" Offset="0.5" />
-              <GradientStop Color="#00A68CFF" Offset="1" />
-            </LinearGradientBrush>
-          </Border.Background>
-        </Border>
-        <Grid Grid.Row="1" Margin="10,7" ColumnDefinitions="24,52,*,Auto" ColumnSpacing="6">
-          <Button Grid.Column="0" Width="24" MinWidth="24" Padding="0" Background="Transparent"
-                  BorderThickness="0" Click="OpenFullPlayerClicked">
-            <Path Width="16" Height="16" Data="M 4,14 L 12,6 L 20,14" Stroke="#B98AEF"
-                  StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
-          </Button>
-          <Button Grid.Column="1" Padding="0" Background="Transparent" BorderThickness="0"
-                  Click="OpenFullPlayerClicked">
-            <ctl:AsyncCoverImage Width="48" Height="48" CoverPath="{Binding NowPlayingBook.CoverImagePath}"
+    <Border x:Name="MiniPlayerBar" Grid.Row="1" Margin="10,7,10,7"
+            Background="#090711" BorderBrush="#BD4DFF" BorderThickness="1.5"
+            CornerRadius="18" Padding="10,8" MinHeight="128"
+            IsVisible="{Binding HasMiniPlayer}">
+      <Grid ColumnDefinitions="112,1,*,68,1,92" ColumnSpacing="12"
+            VerticalAlignment="Center" MinHeight="112">
+        <!-- Cover art: the cover itself opens the expanded player. -->
+        <Button Grid.Column="0" Width="112" Height="112" MinWidth="112" MinHeight="112"
+                Padding="0" Background="Transparent" BorderThickness="0"
+                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                Click="OpenFullPlayerClicked">
+          <Border Width="108" Height="108" CornerRadius="12" ClipToBounds="True"
+                  Background="#151020" BorderBrush="#38234C" BorderThickness="1">
+            <ctl:AsyncCoverImage CoverPath="{Binding NowPlayingBook.CoverImagePath}"
                                  Stretch="UniformToFill"/>
-          </Button>
-          <Button Grid.Column="2" HorizontalContentAlignment="Left" Background="Transparent"
-                  BorderThickness="0" Padding="2" Click="OpenFullPlayerClicked">
-            <StackPanel Spacing="4">
-              <TextBlock Text="{Binding NowPlayingBook.Title}" FontSize="12" FontWeight="Bold"
-                         TextWrapping="Wrap" MaxLines="1"/>
-              <TextBlock Text="{Binding NowPlayingBook.Author}" FontSize="10" Opacity="0.7" MaxLines="1"/>
-              <ProgressBar x:Name="MiniPlayerProgress" Height="3" Minimum="0" Maximum="100" Value="0"
-                           Background="#34243F" Foreground="#B55CFF"/>
-            </StackPanel>
-          </Button>
-          <Button x:Name="MiniPlayPauseButton" Grid.Column="3"
-                  Width="44" Height="44" MinWidth="44" MinHeight="44" Padding="0"
-                  Foreground="#E4E6F0" Background="Transparent" BorderBrush="#E4E6F0"
-                  BorderThickness="1" CornerRadius="22" HorizontalContentAlignment="Center"
-                  VerticalContentAlignment="Center" Click="TogglePlaybackClicked">
-            <Path Data="{StaticResource PlayerPlayIconGeometry}" Fill="#E4E6F0" Width="18" Height="18"
-                  Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
-              <Path.RenderTransform>
-                <TranslateTransform X="3"/>
-              </Path.RenderTransform>
-            </Path>
-          </Button>
-        </Grid>
+          </Border>
+        </Button>
+
+        <Border Grid.Column="1" Width="1" Height="104" Background="#5C3A75"
+                VerticalAlignment="Center" IsHitTestVisible="False"/>
+
+        <!-- Title, author and the full-width progress timeline. -->
+        <Button Grid.Column="2" Padding="4,0" Background="Transparent" BorderThickness="0"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                VerticalAlignment="Stretch" Click="OpenFullPlayerClicked">
+          <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="5"
+                VerticalAlignment="Center">
+            <TextBlock Grid.Row="0" Text="{Binding NowPlayingBook.Title}"
+                       FontSize="20" FontWeight="Bold" Foreground="#F7F4FC"
+                       TextWrapping="NoWrap" MaxLines="1"
+                       TextTrimming="CharacterEllipsis"/>
+            <TextBlock Grid.Row="1" Text="{Binding NowPlayingBook.Author}"
+                       FontSize="16" Foreground="#B9B4C7" Opacity="0.95"
+                       TextWrapping="NoWrap" MaxLines="1"
+                       TextTrimming="CharacterEllipsis"/>
+            <ProgressBar x:Name="MiniPlayerProgress" Grid.Row="2" Height="8"
+                         Minimum="0" Maximum="100" Value="0"
+                         Background="#542A70" Foreground="#D13CFA"/>
+            <Grid Grid.Row="3" ColumnDefinitions="*,*" Margin="0,1,0,0">
+              <TextBlock x:Name="MiniPlayerElapsedLabel" Grid.Column="0" Text="--:--"
+                         FontSize="13" Foreground="#DDD6E8"
+                         HorizontalAlignment="Left"/>
+              <TextBlock x:Name="MiniPlayerDurationLabel" Grid.Column="1" Text="--:--"
+                         FontSize="13" Foreground="#DDD6E8"
+                         HorizontalAlignment="Right"/>
+            </Grid>
+          </Grid>
+        </Button>
+
+        <!-- One rewind control only. Its interval follows Player Settings (5/10/15/30s). -->
+        <Button Grid.Column="3" Width="64" Height="64" MinWidth="64" MinHeight="64"
+                Padding="0" Background="#100A19" BorderBrush="#C58AFF"
+                BorderThickness="2" CornerRadius="32"
+                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                ToolTip.Tip="Skip back" Click="RewindAudioClicked">
+          <Grid RowDefinitions="32,*" VerticalAlignment="Center">
+            <Path Grid.Row="0" Width="34" Height="28" Stretch="Uniform"
+                  Data="M 20 9 C 17.5 5 13.5 3 9 3 C 4 3 2 7 2 12 C 2 17 5 21 10 21 M 2 3 L 2 9 L 8 8"
+                  Stroke="#D8B6FF" StrokeThickness="2.2"
+                  StrokeLineCap="Round" StrokeJoin="Round"/>
+            <TextBlock Grid.Row="1" Text="{Binding SkipBackSeconds}"
+                       FontSize="17" FontWeight="Bold" Foreground="#FFFFFF"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+        </Button>
+
+        <Border Grid.Column="4" Width="1" Height="104" Background="#76508E"
+                VerticalAlignment="Center" IsHitTestVisible="False"/>
+
+        <!-- Large circular play/pause action, matching the reference hierarchy. -->
+        <Button x:Name="MiniPlayPauseButton" Grid.Column="5"
+                Width="88" Height="88" MinWidth="88" MinHeight="88" Padding="0"
+                Foreground="#FFFFFF" Background="#0B0712" BorderBrush="#C34BFF"
+                BorderThickness="3" CornerRadius="44"
+                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                Click="TogglePlaybackClicked">
+          <Path Data="{StaticResource PlayerPlayIconGeometry}" Fill="#FFFFFF"
+                Width="34" Height="34" Stretch="Uniform"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Path.RenderTransform>
+              <TranslateTransform X="3"/>
+            </Path.RenderTransform>
+          </Path>
+        </Button>
       </Grid>
     </Border>
 

@@ -1069,9 +1069,10 @@ public partial class MainView : UserControl
             if (duration > 0) target = Math.Min(target, duration);
             _localAudioPlayer.Seek(target);
             await _viewModel.SavePlaybackPositionForBookAsync(_playingAudiobookId, target);
+            var skippedSeconds = Math.Abs(offsetMilliseconds / 1000L);
             _viewModel.ReportAudioStatus(offsetMilliseconds < 0
-                ? "Moved back 10 seconds. Playback position saved."
-                : "Moved forward 10 seconds. Playback position saved.");
+                ? $"Moved back {skippedSeconds} seconds. Playback position saved."
+                : $"Moved forward {skippedSeconds} seconds. Playback position saved.");
         }
         catch (Exception)
         {
@@ -1155,6 +1156,8 @@ public partial class MainView : UserControl
         var playPauseButton = ResolveControl(PlayPauseButton, "PlayPauseButton");
         var miniPlayPauseButton = ResolveControl(MiniPlayPauseButton, "MiniPlayPauseButton");
         var miniProgressBar = ResolveControl(MiniPlayerProgress, "MiniPlayerProgress");
+        var miniElapsedLabel = ResolveControl(MiniPlayerElapsedLabel, "MiniPlayerElapsedLabel");
+        var miniDurationLabel = ResolveControl(MiniPlayerDurationLabel, "MiniPlayerDurationLabel");
         var seekSlider = ResolveControl(PlaybackSeekSlider, "PlaybackSeekSlider");
         var positionLabel = ResolveControl(PlaybackPositionLabel, "PlaybackPositionLabel");
         var durationLabel = ResolveControl(PlaybackDurationLabel, "PlaybackDurationLabel");
@@ -1189,6 +1192,14 @@ public partial class MainView : UserControl
             miniProgressBar.Value = duration > 0
                 ? Math.Clamp(position * 100d / duration, 0d, 100d)
                 : 0d;
+        if (miniElapsedLabel is not null)
+            miniElapsedLabel.Text = duration > 0
+                ? FormatPlaybackTime(Math.Clamp(position, 0, duration))
+                : "--:--";
+        if (miniDurationLabel is not null)
+            miniDurationLabel.Text = duration > 0
+                ? FormatPlaybackTime(duration)
+                : "--:--";
 
         UpdateCurrentChapterUi(position, duration);
 
