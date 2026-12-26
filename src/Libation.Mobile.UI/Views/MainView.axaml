@@ -2306,15 +2306,15 @@
             Background="#090711" BorderBrush="#C34BFF" BorderThickness="2"
             CornerRadius="18" Padding="8" MinHeight="128"
             IsVisible="{Binding HasMiniPlayer}">
-      <Grid ColumnDefinitions="1.12*,1,4.35*,0.82*,1,1.12*"
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto"
             ColumnSpacing="0" MinHeight="108" VerticalAlignment="Center">
 
         <!-- Cover: compact square on the left, matching the approved reference. -->
-        <Button Grid.Column="0" Margin="2,0,8,0" Padding="0"
+        <Button Grid.Column="0" Margin="0,0,10,0" Padding="0"
                 Background="Transparent" BorderThickness="0"
                 HorizontalAlignment="Stretch" VerticalAlignment="Center"
                 Click="OpenFullPlayerClicked">
-          <Border Width="100" Height="100" CornerRadius="11"
+          <Border Width="108" Height="108" CornerRadius="12"
                   Background="#151020" BorderBrush="#38234C" BorderThickness="1"
                   ClipToBounds="True">
             <ctl:AsyncCoverImage CoverPath="{Binding NowPlayingBook.CoverImagePath}"
@@ -2328,7 +2328,7 @@
                 IsHitTestVisible="False"/>
 
         <!-- Directly rendered information area: no content-button layout collapse. -->
-        <Grid Grid.Column="2" Margin="12,0,12,0"
+        <Grid Grid.Column="2" Margin="12,0,10,0"
               RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4"
               VerticalAlignment="Center">
           <Button Grid.RowSpan="4" Padding="0" Background="Transparent"
@@ -2360,7 +2360,7 @@
         </Grid>
 
         <!-- One settings-driven rewind button only. -->
-        <Button Grid.Column="3" Width="68" Height="68"
+        <Button Grid.Column="3" Margin="4,0,12,0" Width="68" Height="68"
                 MinWidth="68" MinHeight="68" Padding="0"
                 Background="#090711" BorderBrush="#C58AFF"
                 BorderThickness="2" CornerRadius="34"
@@ -2385,7 +2385,7 @@
                 IsHitTestVisible="False"/>
 
         <!-- Large circular play/pause button at the far right. -->
-        <Button x:Name="MiniPlayPauseButton" Grid.Column="5"
+        <Button x:Name="MiniPlayPauseButton" Grid.Column="5" Margin="12,0,2,0"
                 Width="88" Height="88" MinWidth="88" MinHeight="88"
                 Padding="0" Foreground="#FFFFFF" Background="#090711"
                 BorderBrush="#C34BFF" BorderThickness="3" CornerRadius="44"
