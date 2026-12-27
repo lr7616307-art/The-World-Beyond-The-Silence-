@@ -26,7 +26,7 @@ public sealed partial class MainViewModel
     public string OnlineQuery { get => _onlineQuery; set => SetField(ref _onlineQuery, value); }
     public string OnlineStatus { get => _onlineStatus; private set { SetField(ref _onlineStatus, value); OnPropertyChanged(nameof(HasOnlineStatus)); } }
     public bool HasOnlineStatus => !string.IsNullOrWhiteSpace(_onlineStatus);
-    public bool OnlineBusy { get => _onlineBusy; private set => SetField(ref _onlineBusy, value); }
+    public bool OnlineBusy { get => _onlineBusy; private set { if (_onlineBusy == value) return; _onlineBusy = value; OnPropertyChanged(); } }
 
     private void RaiseOnlinePage()
     {
