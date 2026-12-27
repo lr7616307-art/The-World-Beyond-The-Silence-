@@ -118,9 +118,9 @@ public sealed class CoverImageSearch(HttpClient http)
 /// <summary>Public Audible chapter data (Audnex). Used when the signed-in account cannot supply chapters for a title.</summary>
 public sealed class AudnexChapters(HttpClient http)
 {
-    private static readonly string[] Regions = ["us", "in", "uk", "ca", "au", "de", "fr", "it", "es", "jp"];
+    private static readonly string[] Regions = ["in", "us", "uk", "ca", "au", "de", "fr", "it", "es", "jp"];
 
-    public async Task<(IReadOnlyList<AudiobookChapter> Chapters, long RuntimeMs)> GetAsync(string asin, CancellationToken ct = default)
+    public async Task<(IReadOnlyList<AudiobookChapter> Chapters, long RuntimeMs, string Region)> GetAsync(string asin, CancellationToken ct = default)
     {
         foreach (var region in Regions)
         {
@@ -142,11 +142,11 @@ public sealed class AudnexChapters(HttpClient http)
                 }
                 if (list.Count == 0) continue;
                 long runtime = root.TryGetProperty("runtimeLengthMs", out var rl) && rl.ValueKind == JsonValueKind.Number ? rl.GetInt64() : 0;
-                return (list, runtime);
+                return (list, runtime, region);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception) { /* next region */ }
         }
-        return (Array.Empty<AudiobookChapter>(), 0);
+        return (Array.Empty<AudiobookChapter>(), 0, string.Empty);
     }
 }

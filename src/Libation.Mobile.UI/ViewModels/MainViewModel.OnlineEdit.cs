@@ -209,12 +209,24 @@ public sealed partial class MainViewModel
         return null;
     }
 
+    private static string Clock(long ms)
+    {
+        var t = TimeSpan.FromMilliseconds(ms);
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
+    }
+
     private async Task ReloadAfterEditAsync(string bookId)
     {
         _allBooks = await _repository.GetBooksAsync();
         ApplyFilter(_allBooks);
         _detailBook = _allBooks.FirstOrDefault(b => b.Id == bookId);
         OnPropertyChanged(nameof(DetailBook));
+        if (_nowPlayingBook?.Id == bookId && _detailBook is not null)
+        {
+            NowPlayingBook = _detailBook; // keep the playing copy (chapter sheet, mini player) in step with the edit
+            _currentChapterStartMs = -2;
+            OnPropertyChanged(nameof(NowPlayingChapterRows));
+        }
         BeginEdit(bookId); // refresh the editor fields from what was just saved
         RefreshEditTracks();
     }
@@ -285,19 +297,28 @@ public sealed partial class MainViewModel
     {
         var book = _allBooks.FirstOrDefault(b => b.Id == bookId);
         if (book is null) return;
-        ProviderAudiobookDetails? details = null;
-        if (_audiobookDetailsProvider is not null)
+        // Audible's public catalogue (what the Audible app shows) first, then the signed-in account's metadata.
+        string source = "Audible catalogue";
+        var chapters = new List<AudiobookChapter>();
+        long audibleRuntime = 0;
+        try
         {
-            try { details = await _audiobookDetailsProvider.GetDetailsAsync(asin, CancellationToken.None); }
-            catch (Exception) { details = null; }
-        }
-        var chapters = AudiobookChapterService.Normalize(details?.Chapters).ToList();
-        long audibleRuntime = details?.RuntimeLengthMilliseconds ?? 0;
-        if (chapters.Count == 0)
-        {
-            var (pub, runtime) = await new AudnexChapters(OnlineHttp).GetAsync(asin);
+            var (pub, runtime, region) = await new AudnexChapters(OnlineHttp).GetAsync(asin);
             chapters = AudiobookChapterService.Normalize(pub).ToList();
-            if (runtime > 0) audibleRuntime = runtime;
+            audibleRuntime = runtime;
+            source = "Audible catalogue (" + region + ")";
+        }
+        catch (Exception) { chapters = new List<AudiobookChapter>(); }
+        if (chapters.Count == 0 && _audiobookDetailsProvider is not null)
+        {
+            try
+            {
+                var details = await _audiobookDetailsProvider.GetDetailsAsync(asin, CancellationToken.None);
+                chapters = AudiobookChapterService.Normalize(details?.Chapters).ToList();
+                audibleRuntime = details?.RuntimeLengthMilliseconds ?? 0;
+                source = "your Audible account";
+            }
+            catch (Exception) { /* nothing from the account either */ }
         }
         if (chapters.Count == 0) { ChapterImportStatus = "Audible has no chapter list for this title."; return; }
 
@@ -322,8 +343,8 @@ public sealed partial class MainViewModel
         await ReloadAfterEditAsync(bookId);
         var gap = audibleRuntime <= 0 || local <= 0 ? 0 : Math.Abs(local - audibleRuntime);
         ChapterImportStatus = gap > ChapterImportRules.ToleranceMilliseconds
-            ? $"Imported {chapters.Count} chapters. This file differs from the Audible version by about {Math.Round(gap / 60000d)} min, so later chapters may be slightly off."
-            : $"Imported {chapters.Count} chapters from Audible.";
+            ? $"Imported {chapters.Count} chapters from {source}. This file differs from the Audible version by about {Math.Round(gap / 60000d)} min, so later chapters may be slightly off."
+            : $"Imported {chapters.Count} chapters from {source}: {chapters[0].Title} at {Clock(chapters[0].StartPositionMilliseconds)}, then {(chapters.Count > 1 ? chapters[1].Title + " at " + Clock(chapters[1].StartPositionMilliseconds) : "")}.";
     }
 
     /// <summary>Scan: looks the book up on Google Play Books and fills only what is still empty.</summary>
