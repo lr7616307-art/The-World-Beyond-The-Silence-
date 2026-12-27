@@ -2918,7 +2918,7 @@ public partial class MainView : UserControl
     private void TelegramSelectAllClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.SelectAllTgMessages();
     private async void TelegramAddAsOneClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTelegramFilesAsync(true);
     private async void TelegramAddEachClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.AddTelegramFilesAsync(false);
-    private async void AudibleSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SearchAudibleAsync();
+    private async void AudibleSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.SearchAudibleForEditAsync();
     private void AudibleSearchRowTapped(object? sender, Avalonia.Input.TappedEventArgs e)
     {
         if (e.Source is Avalonia.Visual source && Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<Button>(source, true) is not null) return;
@@ -4460,12 +4460,12 @@ public partial class MainView : UserControl
     private void CloseOnlinePageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseOnlinePage();
     private async void OnlineSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_viewModel.IsCoverSearchPage) await _viewModel.SearchCoverImagesAsync(); else await _viewModel.SearchAudibleAsync();
+        if (_viewModel.IsCoverSearchPage) await _viewModel.SearchCoverImagesAsync(); else await _viewModel.SearchAudibleForEditAsync();
     }
     private async void OnlineQueryKeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
     {
         if (e.Key != Avalonia.Input.Key.Enter) return;
-        if (_viewModel.IsCoverSearchPage) await _viewModel.SearchCoverImagesAsync(); else await _viewModel.SearchAudibleAsync();
+        if (_viewModel.IsCoverSearchPage) await _viewModel.SearchCoverImagesAsync(); else await _viewModel.SearchAudibleForEditAsync();
     }
     private async void OnlineResultClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

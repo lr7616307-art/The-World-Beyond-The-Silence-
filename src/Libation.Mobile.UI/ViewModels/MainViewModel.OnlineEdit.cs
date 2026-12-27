@@ -43,7 +43,7 @@ public sealed partial class MainViewModel
         OnlineQuery = BuildSearchText(_detailBook);
         OnlineResults.Clear(); ImageResults.Clear(); OnlineStatus = string.Empty;
         RaiseOnlinePage();
-        await SearchAudibleAsync();
+        await SearchAudibleForEditAsync();
     }
 
     public async Task OpenCoverSearchAsync()
@@ -74,7 +74,7 @@ public sealed partial class MainViewModel
         return _onlineCts.Token;
     }
 
-    public async Task SearchAudibleAsync()
+    public async Task SearchAudibleForEditAsync()
     {
         var query = OnlineQuery.Trim();
         if (query.Length == 0) return;
