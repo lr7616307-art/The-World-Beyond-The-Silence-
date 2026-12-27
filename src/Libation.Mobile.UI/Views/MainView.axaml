@@ -507,6 +507,7 @@
                   </Button>
                 </Grid>
                 <TextBlock Text="{Binding AudioImportStatus}" FontSize="12" Foreground="#A68CFF" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding ChapterImportStatus}" IsVisible="{Binding HasChapterImportStatus}" FontSize="12" Foreground="#C9B2FF" TextWrapping="Wrap"/>
               </StackPanel>
             </Border>
 
@@ -2500,7 +2501,7 @@
         </StackPanel>
         <ScrollViewer Grid.Row="3">
           <StackPanel>
-            <ItemsControl ItemsSource="{Binding OnlineResults}" IsVisible="{Binding IsAudibleImportPage}">
+            <ItemsControl ItemsSource="{Binding OnlineResults}" IsVisible="{Binding IsBookResultsPage}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" Margin="0,0,0,8" Background="Transparent" BorderThickness="0" Click="OnlineResultClicked">

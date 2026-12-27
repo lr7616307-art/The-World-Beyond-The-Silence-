@@ -4455,21 +4455,21 @@ public partial class MainView : UserControl
     }
     private async void EditRemoveCoverClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.RemoveDetailCoverAsync();
     private async void EditDownloadCoverClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.OpenCoverSearchAsync();
-    private async void EditScanClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ScanGooglePlayAsync();
+    private async void EditScanClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.OpenPlayScanAsync();
     private async void EditImportAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.OpenAudibleImportAsync();
     private void CloseOnlinePageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseOnlinePage();
     private async void OnlineSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_viewModel.IsCoverSearchPage) await _viewModel.SearchCoverImagesAsync(); else await _viewModel.SearchAudibleForEditAsync();
+        await _viewModel.SearchOnlineAsync();
     }
     private async void OnlineQueryKeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
     {
         if (e.Key != Avalonia.Input.Key.Enter) return;
-        if (_viewModel.IsCoverSearchPage) await _viewModel.SearchCoverImagesAsync(); else await _viewModel.SearchAudibleForEditAsync();
+        await _viewModel.SearchOnlineAsync();
     }
     private async void OnlineResultClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: OnlineBookResult r }) await _viewModel.ApplyAudibleResultAsync(r);
+        if (sender is Button { DataContext: OnlineBookResult r }) await _viewModel.ApplyOnlineResultAsync(r);
     }
     private async void ImageResultClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

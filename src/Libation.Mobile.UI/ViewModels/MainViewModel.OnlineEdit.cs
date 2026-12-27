@@ -21,8 +21,9 @@ public sealed partial class MainViewModel
 
     public bool IsOnlinePageVisible => _onlinePage.Length > 0;
     public bool IsAudibleImportPage => _onlinePage == "audible";
+    public bool IsBookResultsPage => _onlinePage is "audible" or "play";
     public bool IsCoverSearchPage => _onlinePage == "cover";
-    public string OnlinePageTitle => _onlinePage == "audible" ? "Import from Audible" : "Find cover";
+    public string OnlinePageTitle => _onlinePage switch { "audible" => "Import from Audible", "play" => "Scan: Google Play Books", _ => "Find cover" };
     public string OnlineQuery { get => _onlineQuery; set => SetField(ref _onlineQuery, value); }
     public string OnlineStatus { get => _onlineStatus; private set { SetField(ref _onlineStatus, value); OnPropertyChanged(nameof(HasOnlineStatus)); } }
     public bool HasOnlineStatus => !string.IsNullOrWhiteSpace(_onlineStatus);
@@ -32,6 +33,7 @@ public sealed partial class MainViewModel
     {
         OnPropertyChanged(nameof(IsOnlinePageVisible));
         OnPropertyChanged(nameof(IsAudibleImportPage));
+        OnPropertyChanged(nameof(IsBookResultsPage));
         OnPropertyChanged(nameof(IsCoverSearchPage));
         OnPropertyChanged(nameof(OnlinePageTitle));
     }
@@ -44,6 +46,69 @@ public sealed partial class MainViewModel
         OnlineResults.Clear(); ImageResults.Clear(); OnlineStatus = string.Empty;
         RaiseOnlinePage();
         await SearchAudibleForEditAsync();
+    }
+
+    public async Task OpenPlayScanAsync()
+    {
+        if (_detailBook is null) return;
+        _onlinePage = "play";
+        OnlineQuery = BuildSearchText(_detailBook);
+        OnlineResults.Clear(); ImageResults.Clear(); OnlineStatus = string.Empty;
+        RaiseOnlinePage();
+        await SearchOnlineAsync();
+    }
+
+    /// <summary>Runs the search for whichever online page is open.</summary>
+    public Task SearchOnlineAsync() => _onlinePage switch
+    {
+        "cover" => SearchCoverImagesAsync(),
+        "play" => SearchPlayBooksAsync(),
+        _ => SearchAudibleForEditAsync()
+    };
+
+    public async Task SearchPlayBooksAsync()
+    {
+        var query = OnlineQuery.Trim();
+        if (query.Length == 0) return;
+        var ct = NewOnlineToken();
+        OnlineBusy = true; OnlineStatus = "Searching Google Play Books…"; OnlineResults.Clear();
+        try
+        {
+            var found = await new GoogleBooksLookup(OnlineHttp).SearchAsync(query, null, ct);
+            foreach (var r in found)
+                OnlineResults.Add(new OnlineBookResult("Google Play Books", r.Title, r.Author, r.Publisher, r.Date, r.Description, string.Empty, r.CoverUrl, string.Empty));
+            OnlineStatus = OnlineResults.Count == 0 ? "No results. Edit the search and try again." : string.Empty;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { OnlineStatus = "Could not reach Google Play Books. Check your connection."; }
+        finally { OnlineBusy = false; }
+    }
+
+    public Task ApplyOnlineResultAsync(OnlineBookResult r) => r.Source == "Audible" ? ApplyAudibleResultAsync(r) : ApplyPlayResultAsync(r);
+
+    private async Task ApplyPlayResultAsync(OnlineBookResult r)
+    {
+        if (_detailBook is not { } book) return;
+        OnlineBusy = true; OnlineStatus = "Importing from Google Play Books…";
+        try
+        {
+            var current = _allBooks.FirstOrDefault(b => b.Id == book.Id) ?? book;
+            var updated = current with
+            {
+                Title = string.IsNullOrWhiteSpace(r.Title) ? current.Title : r.Title,
+                Author = string.IsNullOrWhiteSpace(r.Author) ? current.Author : r.Author,
+                Description = string.IsNullOrWhiteSpace(r.Description) ? current.Description : r.Description,
+                ReleaseDate = string.IsNullOrWhiteSpace(r.Date) ? current.ReleaseDate : r.Date
+            };
+            var cover = await DownloadCoverAsync(book.Id, r.CoverUrl);
+            if (cover is not null) updated = updated with { CoverImagePath = cover };
+            await _repository.UpsertAsync(updated);
+            await ReloadAfterEditAsync(book.Id);
+            CloseOnlinePage();
+            AudioImportStatus = "Imported from Google Play Books: " + updated.Title;
+        }
+        catch (Exception) { OnlineStatus = "Import failed. Try again."; }
+        finally { OnlineBusy = false; }
     }
 
     public async Task OpenCoverSearchAsync()
@@ -175,10 +240,50 @@ public sealed partial class MainViewModel
             await ReloadAfterEditAsync(book.Id);
             CloseOnlinePage();
             AudioImportStatus = "Imported from Audible: " + updated.Title;
-            if (!string.IsNullOrWhiteSpace(r.Asin)) await ImportChaptersForDetailBookAsync();
+            if (!string.IsNullOrWhiteSpace(r.Asin)) await ImportChaptersForAsinAsync(book.Id, r.Asin);
         }
         catch (Exception) { OnlineStatus = "Import failed. Try again."; }
         finally { OnlineBusy = false; }
+    }
+
+    /// <summary>
+    /// Applies the chapters of the exact Audible title the user picked. Start times snap to the file boundaries
+    /// of multi-file books when within a few seconds, so seeking lands on the real start of a file.
+    /// </summary>
+    private async Task ImportChaptersForAsinAsync(string bookId, string asin)
+    {
+        var book = _allBooks.FirstOrDefault(b => b.Id == bookId);
+        if (book is null) return;
+        if (_audiobookDetailsProvider is null) { ChapterImportStatus = "Chapters not imported: sign in to Audible in Account first."; return; }
+        ProviderAudiobookDetails? details;
+        try { details = await _audiobookDetailsProvider.GetDetailsAsync(asin, CancellationToken.None); }
+        catch (Exception) { ChapterImportStatus = "Chapters not imported: could not reach Audible."; return; }
+        var chapters = AudiobookChapterService.Normalize(details?.Chapters).ToList();
+        if (chapters.Count == 0) { ChapterImportStatus = "Audible has no chapter list for this title."; return; }
+
+        var local = ChapterImportRules.LocalDurationMs(book);
+        if (local > 0) chapters = chapters.Where(c => c.StartPositionMilliseconds < local).ToList();
+        if (chapters.Count == 0) { ChapterImportStatus = "Chapters not imported: they all start after the end of this file."; return; }
+
+        if (book.Tracks.Count > 1)
+        {
+            var starts = new List<long>(); long offset = 0;
+            foreach (var t in book.Tracks) { starts.Add(offset); offset += t.SafeDuration; }
+            for (var i = 0; i < chapters.Count; i++)
+            {
+                var near = starts.Where(st => Math.Abs(st - chapters[i].StartPositionMilliseconds) <= 6_000)
+                    .OrderBy(st => Math.Abs(st - chapters[i].StartPositionMilliseconds)).FirstOrDefault(-1);
+                if (near >= 0) chapters[i] = new AudiobookChapter(chapters[i].Title, near);
+            }
+            chapters = chapters.GroupBy(c => c.StartPositionMilliseconds).Select(g => g.First()).OrderBy(c => c.StartPositionMilliseconds).ToList();
+        }
+
+        await _repository.UpsertAsync(book with { Chapters = chapters });
+        await ReloadAfterEditAsync(bookId);
+        var gap = details is null || details.RuntimeLengthMilliseconds <= 0 || local <= 0 ? 0 : Math.Abs(local - details.RuntimeLengthMilliseconds);
+        ChapterImportStatus = gap > ChapterImportRules.ToleranceMilliseconds
+            ? $"Imported {chapters.Count} chapters. This file differs from the Audible version by about {Math.Round(gap / 60000d)} min, so later chapters may be slightly off."
+            : $"Imported {chapters.Count} chapters from Audible.";
     }
 
     /// <summary>Scan: looks the book up on Google Play Books and fills only what is still empty.</summary>
