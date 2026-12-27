@@ -4454,12 +4454,27 @@ public partial class MainView : UserControl
         if (_viewModel.DetailBook is { } book) await ChooseCoverForBookAsync(book);
     }
     private async void EditRemoveCoverClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.RemoveDetailCoverAsync();
-    private void EditDownloadCoverClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ReportAudioStatus("Cover search is coming in the next update.");
-    private async void EditScanClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async void EditDownloadCoverClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.OpenCoverSearchAsync();
+    private async void EditScanClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ScanGooglePlayAsync();
+    private async void EditImportAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.OpenAudibleImportAsync();
+    private void CloseOnlinePageClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseOnlinePage();
+    private async void OnlineSearchClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_viewModel.DetailBook is { } book) await _viewModel.ScanBookInfoAsync(book.Id);
+        if (_viewModel.IsCoverSearchPage) await _viewModel.SearchCoverImagesAsync(); else await _viewModel.SearchAudibleAsync();
     }
-    private async void EditImportAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ImportChaptersForDetailBookAsync();
+    private async void OnlineQueryKeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
+    {
+        if (e.Key != Avalonia.Input.Key.Enter) return;
+        if (_viewModel.IsCoverSearchPage) await _viewModel.SearchCoverImagesAsync(); else await _viewModel.SearchAudibleAsync();
+    }
+    private async void OnlineResultClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: OnlineBookResult r }) await _viewModel.ApplyAudibleResultAsync(r);
+    }
+    private async void ImageResultClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ImageHit hit }) await _viewModel.UseCoverImageAsync(hit);
+    }
     private async void EditAutoDetectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ScanChaptersFromFilesAsync();
     private void EditDetailBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.BeginDetailBookEdit();
