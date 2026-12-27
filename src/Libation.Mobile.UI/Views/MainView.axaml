@@ -497,13 +497,35 @@
                 </Grid>
                 <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
                   <Button Grid.Column="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,10" BorderBrush="#7A4FD6" BorderThickness="1.5" Click="EditScanClicked">
-                    <StackPanel Spacing="4"><Path Data="M 4,9 L 4,4 L 9,4 M 15,4 L 20,4 L 20,9 M 20,15 L 20,20 L 15,20 M 9,20 L 4,20 L 4,15 M 3,12 L 21,12" Width="22" Height="22" Stretch="Uniform" Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center"/><TextBlock Text="Scan" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center"/></StackPanel>
+                    <StackPanel Spacing="4">
+                      <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                        <Path Fill="#2D9CFF" Data="M 4,2.5 L 14,12 L 4,21.5 Z"/>
+                        <Path Fill="#00D68F" Data="M 4.5,2.2 L 16.5,9 L 14,12 Z"/>
+                        <Path Fill="#FFC531" Data="M 16.5,9 L 20.5,11.2 L 20.5,12.8 L 16.5,15 L 14,12 Z"/>
+                        <Path Fill="#FF3D57" Data="M 14,12 L 16.5,15 L 4.5,21.8 Z"/>
+                      </Canvas>
+                      <TextBlock Text="Play Store" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center"/>
+                    </StackPanel>
                   </Button>
                   <Button Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,10" Click="EditImportAudibleClicked">
-                    <StackPanel Spacing="4"><Path Data="M 3,10 A 12,12 0 0 1 21,10 M 6,13 A 8,8 0 0 1 18,13 M 9,16 A 4,4 0 0 1 15,16 M 12,19 L 12,19.1" Width="22" Height="22" Stretch="Uniform" Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" HorizontalAlignment="Center"/><TextBlock Text="Import from Audible" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"/></StackPanel>
+                    <StackPanel Spacing="4">
+                      <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                        <Path Stroke="#F8991C" StrokeThickness="2.6" StrokeLineCap="Round" Data="M 2.5,15 A 9.5,9.5 0 0 1 21.5,15"/>
+                        <Path Stroke="#F8991C" StrokeThickness="2.6" StrokeLineCap="Round" Data="M 6.5,15.5 A 5.5,5.5 0 0 1 17.5,15.5"/>
+                        <Path Fill="#F8991C" Data="M 12,17 A 1.9,1.9 0 1 1 12,20.8 A 1.9,1.9 0 1 1 12,17 Z"/>
+                      </Canvas>
+                      <TextBlock Text="Import from Audible" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"/>
+                    </StackPanel>
                   </Button>
                   <Button Grid.Column="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="4,10" Click="EditAutoDetectClicked">
-                    <StackPanel Spacing="4"><Path Data="M 4,20 L 15,9 M 14,4 L 14,8 M 12,6 L 16,6 M 19,11 L 19,15 M 17,13 L 21,13" Width="22" Height="22" Stretch="Uniform" Stroke="#E4E6F0" StrokeThickness="1.8" StrokeLineCap="Round" HorizontalAlignment="Center"/><TextBlock Text="Auto Detect" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"/></StackPanel>
+                    <StackPanel Spacing="4">
+                      <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                        <Path Fill="#C9B2FF" Data="M 10,3 L 12.2,9.3 L 18.5,11.5 L 12.2,13.7 L 10,20 L 7.8,13.7 L 1.5,11.5 L 7.8,9.3 Z"/>
+                        <Path Fill="#A68CFF" Data="M 19,2 L 20,4.6 L 22.6,5.6 L 20,6.6 L 19,9.2 L 18,6.6 L 15.4,5.6 L 18,4.6 Z"/>
+                        <Path Fill="#A68CFF" Data="M 19,15 L 19.8,17 L 21.8,17.8 L 19.8,18.6 L 19,20.6 L 18.2,18.6 L 16.2,17.8 L 18.2,17 Z"/>
+                      </Canvas>
+                      <TextBlock Text="Auto Detect" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"/>
+                    </StackPanel>
                   </Button>
                 </Grid>
                 <TextBlock Text="{Binding AudioImportStatus}" FontSize="12" Foreground="#A68CFF" TextWrapping="Wrap"/>
@@ -2497,6 +2519,7 @@
         </Grid>
         <StackPanel Grid.Row="2" Spacing="6">
           <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding OnlineBusy}"/>
+          <TextBlock Text="{Binding OnlineLocalDuration}" FontSize="12" FontWeight="SemiBold" Foreground="#C9B2FF"/>
           <TextBlock Text="{Binding OnlineStatus}" IsVisible="{Binding HasOnlineStatus}" FontSize="12" Foreground="#A68CFF" TextWrapping="Wrap"/>
         </StackPanel>
         <ScrollViewer Grid.Row="3">
@@ -2504,18 +2527,25 @@
             <ItemsControl ItemsSource="{Binding OnlineResults}" IsVisible="{Binding IsBookResultsPage}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" Margin="0,0,0,8" Background="Transparent" BorderThickness="0" Click="OnlineResultClicked">
-                    <Border CornerRadius="16" Padding="10" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
-                      <Grid ColumnDefinitions="72,*" ColumnSpacing="10">
-                        <ctl:AsyncCoverImage Width="72" Height="72" CoverPath="{Binding CoverUrl}" DecodeWidth="200" Stretch="UniformToFill"/>
-                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                          <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2"/>
-                          <TextBlock Text="{Binding Author}" FontSize="12" Foreground="#A68CFF"/>
-                          <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.65"/>
-                        </StackPanel>
-                      </Grid>
-                    </Border>
-                  </Button>
+                  <StackPanel Margin="0,0,0,8" Spacing="0">
+                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" Background="Transparent" BorderThickness="0" Click="OnlineResultClicked">
+                      <Border CornerRadius="16" Padding="10" Background="#0F0E18" BorderBrush="#262338" BorderThickness="1">
+                        <Grid ColumnDefinitions="72,*" ColumnSpacing="10">
+                          <ctl:AsyncCoverImage Width="72" Height="72" CoverPath="{Binding CoverUrl}" DecodeWidth="200" Stretch="UniformToFill"/>
+                          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2"/>
+                            <TextBlock Text="{Binding Author}" FontSize="12" Foreground="#A68CFF"/>
+                            <TextBlock Text="{Binding Narrator}" FontSize="11" Opacity="0.65"/>
+                            <TextBlock Text="{Binding LengthLabel}" IsVisible="{Binding HasLength}" FontSize="12" FontWeight="SemiBold" Foreground="#C9B2FF"/>
+                          </StackPanel>
+                        </Grid>
+                      </Border>
+                    </Button>
+                    <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,4,0,0" Padding="8,9" IsVisible="{Binding HasAsin}" Click="OnlineChaptersClicked"
+                            Background="#1B1730" BorderBrush="#7A4FD6" BorderThickness="1">
+                      <TextBlock Text="Chapters: import and overwrite" FontSize="12" FontWeight="SemiBold" Foreground="#C9B2FF"/>
+                    </Button>
+                  </StackPanel>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -2592,7 +2622,7 @@
                     <TextBlock Grid.Column="1" Text="Play" VerticalAlignment="Center"/>
                   </Grid>
                 </Button>
-                <Button FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookOwned}" Click="EditImportedBookClicked" ToolTip.Tip="Edit">
+                <Button FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding IsMenuBookEditable}" Click="EditImportedBookClicked" ToolTip.Tip="Edit">
                   <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
                     <Path Grid.Column="0" Data="M 4,20 L 4,16 L 16,4 L 20,8 L 8,20 Z M 13,7 L 17,11" Width="20" Height="20" Stretch="Uniform" Stroke="#E4E6F0" StrokeThickness="1.5" StrokeJoin="Round" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="Edit" VerticalAlignment="Center"/>

@@ -4,7 +4,12 @@ using Libation.Mobile.Core;
 namespace Libation.Mobile.UI.ViewModels;
 
 public sealed record OnlineBookResult(string Source, string Title, string Author, string Narrator, string Date,
-    string Description, string Series, string CoverUrl, string Asin);
+    string Description, string Series, string CoverUrl, string Asin, string Length = "")
+{
+    public bool HasAsin => Asin.Length > 0;
+    public bool HasLength => Length.Length > 0;
+    public string LengthLabel => "Duration: " + Length;
+}
 
 public sealed partial class MainViewModel
 {
@@ -19,11 +24,23 @@ public sealed partial class MainViewModel
     public ObservableCollection<OnlineBookResult> OnlineResults { get; } = new();
     public ObservableCollection<ImageHit> ImageResults { get; } = new();
 
+    public string OnlineLocalDuration
+    {
+        get
+        {
+            var book = _detailBook is null ? null : _allBooks.FirstOrDefault(b => b.Id == _detailBook.Id) ?? _detailBook;
+            var ms = book is null ? 0 : ChapterImportRules.LocalDurationMs(book);
+            if (ms <= 0) return string.Empty;
+            var t = TimeSpan.FromMilliseconds(ms);
+            return $"Your file: {(int)t.TotalHours}h {t.Minutes}m {t.Seconds}s";
+        }
+    }
+    public bool IsAudibleResults => _onlinePage == "audible";
     public bool IsOnlinePageVisible => _onlinePage.Length > 0;
     public bool IsAudibleImportPage => _onlinePage == "audible";
     public bool IsBookResultsPage => _onlinePage is "audible" or "play";
     public bool IsCoverSearchPage => _onlinePage == "cover";
-    public string OnlinePageTitle => _onlinePage switch { "audible" => "Import from Audible", "play" => "Scan: Google Play Books", _ => "Find cover" };
+    public string OnlinePageTitle => _onlinePage switch { "audible" => "Import from Audible", "play" => "Play Store", _ => "Find cover" };
     public string OnlineQuery { get => _onlineQuery; set => SetField(ref _onlineQuery, value); }
     public string OnlineStatus { get => _onlineStatus; private set { SetField(ref _onlineStatus, value); OnPropertyChanged(nameof(HasOnlineStatus)); } }
     public bool HasOnlineStatus => !string.IsNullOrWhiteSpace(_onlineStatus);
@@ -35,7 +52,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsAudibleImportPage));
         OnPropertyChanged(nameof(IsBookResultsPage));
         OnPropertyChanged(nameof(IsCoverSearchPage));
-        OnPropertyChanged(nameof(OnlinePageTitle));
+        OnPropertyChanged(nameof(OnlinePageTitle)); OnPropertyChanged(nameof(OnlineLocalDuration)); OnPropertyChanged(nameof(IsAudibleResults));
     }
 
     public async Task OpenAudibleImportAsync()
@@ -149,7 +166,7 @@ public sealed partial class MainViewModel
         {
             var found = await new AudibleCatalogLookup(OnlineHttp).SearchAsync(query, ct);
             foreach (var r in found.Take(25))
-                OnlineResults.Add(new OnlineBookResult("Audible", r.Title, r.Author, r.Narrator, string.Empty, r.Description, r.Series, r.CoverUrl, r.Asin));
+                OnlineResults.Add(new OnlineBookResult("Audible", r.Title, r.Author, r.Narrator, string.Empty, r.Description, r.Series, r.CoverUrl, r.Asin, r.Length));
             OnlineStatus = OnlineResults.Count == 0 ? "No results. Edit the search and try again." : string.Empty;
         }
         catch (OperationCanceledException) { }
@@ -240,9 +257,23 @@ public sealed partial class MainViewModel
             await ReloadAfterEditAsync(book.Id);
             CloseOnlinePage();
             AudioImportStatus = "Imported from Audible: " + updated.Title;
-            if (!string.IsNullOrWhiteSpace(r.Asin)) await ImportChaptersForAsinAsync(book.Id, r.Asin);
         }
         catch (Exception) { OnlineStatus = "Import failed. Try again."; }
+        finally { OnlineBusy = false; }
+    }
+
+    /// <summary>Chapters card: forcefully replaces this book's chapters with the picked Audible title's chapters.</summary>
+    public async Task ImportChaptersOnlyAsync(OnlineBookResult r)
+    {
+        if (_detailBook is not { } book || string.IsNullOrWhiteSpace(r.Asin)) return;
+        OnlineBusy = true; OnlineStatus = "Importing chapters from Audible…";
+        try
+        {
+            await ImportChaptersForAsinAsync(book.Id, r.Asin);
+            if (ChapterImportStatus.StartsWith("Imported", StringComparison.Ordinal)) CloseOnlinePage();
+            else OnlineStatus = ChapterImportStatus;
+        }
+        catch (Exception) { OnlineStatus = "Chapter import failed. Try again."; }
         finally { OnlineBusy = false; }
     }
 
@@ -254,11 +285,20 @@ public sealed partial class MainViewModel
     {
         var book = _allBooks.FirstOrDefault(b => b.Id == bookId);
         if (book is null) return;
-        if (_audiobookDetailsProvider is null) { ChapterImportStatus = "Chapters not imported: sign in to Audible in Account first."; return; }
-        ProviderAudiobookDetails? details;
-        try { details = await _audiobookDetailsProvider.GetDetailsAsync(asin, CancellationToken.None); }
-        catch (Exception) { ChapterImportStatus = "Chapters not imported: could not reach Audible."; return; }
+        ProviderAudiobookDetails? details = null;
+        if (_audiobookDetailsProvider is not null)
+        {
+            try { details = await _audiobookDetailsProvider.GetDetailsAsync(asin, CancellationToken.None); }
+            catch (Exception) { details = null; }
+        }
         var chapters = AudiobookChapterService.Normalize(details?.Chapters).ToList();
+        long audibleRuntime = details?.RuntimeLengthMilliseconds ?? 0;
+        if (chapters.Count == 0)
+        {
+            var (pub, runtime) = await new AudnexChapters(OnlineHttp).GetAsync(asin);
+            chapters = AudiobookChapterService.Normalize(pub).ToList();
+            if (runtime > 0) audibleRuntime = runtime;
+        }
         if (chapters.Count == 0) { ChapterImportStatus = "Audible has no chapter list for this title."; return; }
 
         var local = ChapterImportRules.LocalDurationMs(book);
@@ -280,7 +320,7 @@ public sealed partial class MainViewModel
 
         await _repository.UpsertAsync(book with { Chapters = chapters });
         await ReloadAfterEditAsync(bookId);
-        var gap = details is null || details.RuntimeLengthMilliseconds <= 0 || local <= 0 ? 0 : Math.Abs(local - details.RuntimeLengthMilliseconds);
+        var gap = audibleRuntime <= 0 || local <= 0 ? 0 : Math.Abs(local - audibleRuntime);
         ChapterImportStatus = gap > ChapterImportRules.ToleranceMilliseconds
             ? $"Imported {chapters.Count} chapters. This file differs from the Audible version by about {Math.Round(gap / 60000d)} min, so later chapters may be slightly off."
             : $"Imported {chapters.Count} chapters from Audible.";

@@ -1860,7 +1860,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool DetailCanScan => !IsScanningInfo && LacksInfo(_detailBook);
     public bool MenuCanScan => !IsScanningInfo && LacksInfo(_menuBook);
     public bool IsDetailLocalBook => _detailBook is not null && !_detailBook.IsProviderCatalogueEntry;
-    public bool CanEditDetailBook => IsDetailLocalBook;
+    public static bool IsEditableBook(Audiobook? b) => b is not null && b.CanDelete
+        && (!b.IsProviderCatalogueEntry || !string.IsNullOrWhiteSpace(b.AudioFilePath) || b.IsWidevineOfflineAvailable);
+    public bool CanEditDetailBook => IsEditableBook(_detailBook);
+    public bool IsMenuBookEditable => IsEditableBook(_menuBook);
     public string DetailMetadataStatus
     {
         get => _detailMetadataStatus;
@@ -2153,8 +2156,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     }
     public void BeginDetailBookEdit()
     {
-        if (_detailBook is null || _detailBook.IsProviderCatalogueEntry) return;
-        BeginEdit(_detailBook.Id);
+        if (!IsEditableBook(_detailBook)) return;
+        BeginEdit(_detailBook!.Id);
         RefreshEditTracks();
         if (IsEditing) { _isBookDetailsVisible = false; _isEditVisible = true; RaiseNavigationState(); OnPropertyChanged(nameof(IsEditVisible)); }
     }
@@ -2248,7 +2251,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             (!AudiobookIds.IsAudible(book.Id) || book.HasPlayableAudio));
         _isBookMenuVisible = _menuBook is not null;
         OnPropertyChanged(nameof(MenuBook)); OnPropertyChanged(nameof(MenuCanScan));
-        OnPropertyChanged(nameof(IsMenuBookOwned));
+        OnPropertyChanged(nameof(IsMenuBookOwned)); OnPropertyChanged(nameof(IsMenuBookEditable));
         OnPropertyChanged(nameof(IsBookMenuVisible));
         OnPropertyChanged(nameof(MenuCanUploadToTelegram));
         OnPropertyChanged(nameof(MenuBookDescription));
@@ -3391,8 +3394,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public void BeginEdit(string audiobookId)
     {
         var book = _allBooks.FirstOrDefault(x => x.Id == audiobookId);
-        if (book is null || !book.CanDelete || book.IsProviderCatalogueEntry) return;
-        _editingBookId = book.Id;
+        if (book is null || !IsEditableBook(book)) return;
+        _editingBookId = book!.Id;
         NewTitle = book.Title;
         NewAuthor = book.Author;
         NewNarrator = book.Narrator;

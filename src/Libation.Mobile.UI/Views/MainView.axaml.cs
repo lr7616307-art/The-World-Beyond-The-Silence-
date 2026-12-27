@@ -4472,6 +4472,10 @@ public partial class MainView : UserControl
     {
         if (sender is Button { DataContext: OnlineBookResult r }) await _viewModel.ApplyOnlineResultAsync(r);
     }
+    private async void OnlineChaptersClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: OnlineBookResult r }) await _viewModel.ImportChaptersOnlyAsync(r);
+    }
     private async void ImageResultClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (sender is Button { DataContext: ImageHit hit }) await _viewModel.UseCoverImageAsync(hit);

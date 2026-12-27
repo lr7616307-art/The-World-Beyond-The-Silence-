@@ -11,20 +11,34 @@ public sealed class GoogleBooksLookup(HttpClient http)
 {
     public async Task<IReadOnlyList<GoogleBookResult>> SearchAsync(string title, string? author, CancellationToken ct = default)
     {
-        var q = string.IsNullOrWhiteSpace(author)
-            ? $"intitle:{title.Trim()}"
-            : $"intitle:{title.Trim()}+inauthor:{author.Trim()}";
-        var results = await QueryAsync(q, ct);
+        var plain = string.IsNullOrWhiteSpace(author) ? title.Trim() : title.Trim() + " " + author.Trim();
+        var results = await QueryAsync(plain, ct);
         if (results.Count == 0 && !string.IsNullOrWhiteSpace(author)) results = await QueryAsync(title.Trim(), ct);
+        if (results.Count == 0)
+        {
+            // Last resort: shorter text (first words) in case the full text is too specific.
+            var words = title.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length > 3) results = await QueryAsync(string.Join(' ', words.Take(3)), ct);
+        }
         return results;
     }
 
     private async Task<List<GoogleBookResult>> QueryAsync(string q, CancellationToken ct)
     {
         var list = new List<GoogleBookResult>();
-        var url = "https://www.googleapis.com/books/v1/volumes?maxResults=12&printType=books&q=" + Uri.EscapeDataString(q).Replace("%2B", "+");
-        using var response = await http.GetAsync(url, ct);
-        if (!response.IsSuccessStatusCode) return list;
+        var url = "https://www.googleapis.com/books/v1/volumes?maxResults=20&q=" + Uri.EscapeDataString(q);
+        HttpResponseMessage? response = null;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
+            response = await http.SendAsync(req, ct);
+            if (response.IsSuccessStatusCode) break;
+            response.Dispose(); response = null;
+            await Task.Delay(700, ct);
+        }
+        if (response is null) throw new HttpRequestException("Google Books did not answer.");
+        using var _r = response;
         using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
         if (!doc.RootElement.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array) return list;
         foreach (var item in items.EnumerateArray())
@@ -98,5 +112,41 @@ public sealed class CoverImageSearch(HttpClient http)
             if (hits.Count >= 40) break;
         }
         return hits;
+    }
+}
+
+/// <summary>Public Audible chapter data (Audnex). Used when the signed-in account cannot supply chapters for a title.</summary>
+public sealed class AudnexChapters(HttpClient http)
+{
+    private static readonly string[] Regions = ["us", "in", "uk", "ca", "au", "de", "fr", "it", "es", "jp"];
+
+    public async Task<(IReadOnlyList<AudiobookChapter> Chapters, long RuntimeMs)> GetAsync(string asin, CancellationToken ct = default)
+    {
+        foreach (var region in Regions)
+        {
+            try
+            {
+                using var response = await http.GetAsync($"https://api.audnex.us/books/{Uri.EscapeDataString(asin)}/chapters?region={region}", ct);
+                if (!response.IsSuccessStatusCode) continue;
+                using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("chapters", out var arr) || arr.ValueKind != JsonValueKind.Array) continue;
+                var list = new List<AudiobookChapter>();
+                foreach (var c in arr.EnumerateArray())
+                {
+                    var title = c.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? (t.GetString() ?? string.Empty).Trim() : string.Empty;
+                    long start = c.TryGetProperty("startOffsetMs", out var ms) && ms.ValueKind == JsonValueKind.Number ? ms.GetInt64() : -1;
+                    if (start < 0 && c.TryGetProperty("startOffsetSec", out var sec) && sec.ValueKind == JsonValueKind.Number) start = sec.GetInt64() * 1000;
+                    if (title.Length == 0 || start < 0) continue;
+                    list.Add(new AudiobookChapter(title, start));
+                }
+                if (list.Count == 0) continue;
+                long runtime = root.TryGetProperty("runtimeLengthMs", out var rl) && rl.ValueKind == JsonValueKind.Number ? rl.GetInt64() : 0;
+                return (list, runtime);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception) { /* next region */ }
+        }
+        return (Array.Empty<AudiobookChapter>(), 0);
     }
 }
