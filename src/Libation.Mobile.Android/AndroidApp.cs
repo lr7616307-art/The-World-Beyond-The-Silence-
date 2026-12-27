@@ -259,6 +259,47 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             var stream = new System.IO.FileStream(handle, System.IO.FileAccess.Read, 64 * 1024);
             return stream.CanSeek ? stream : null;
         };
+        Libation.Mobile.Core.PlatformActions.ShareText = (title, text) =>
+        {
+            var send = new global::Android.Content.Intent(global::Android.Content.Intent.ActionSend);
+            send.SetType("text/plain");
+            send.PutExtra(global::Android.Content.Intent.ExtraSubject, title);
+            send.PutExtra(global::Android.Content.Intent.ExtraText, text);
+            var chooser = global::Android.Content.Intent.CreateChooser(send, "Share audiobook");
+            chooser!.AddFlags(global::Android.Content.ActivityFlags.NewTask);
+            global::Android.App.Application.Context.StartActivity(chooser);
+        };
+        Libation.Mobile.Core.PlatformActions.OpenFileLocation = path =>
+        {
+            try
+            {
+                string? parentDocId; string authority = "com.android.externalstorage.documents";
+                if (path.StartsWith("content://", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    var uri = global::Android.Net.Uri.Parse(path)!;
+                    authority = uri.Authority ?? authority;
+                    var docId = global::Android.Provider.DocumentsContract.GetDocumentId(uri);
+                    var slash = docId?.LastIndexOf('/') ?? -1;
+                    parentDocId = slash > 0 ? docId![..slash] : null;
+                }
+                else
+                {
+                    const string root = "/storage/emulated/0/";
+                    if (!path.StartsWith(root, System.StringComparison.Ordinal)) return false;
+                    var rel = path[root.Length..];
+                    var slash = rel.LastIndexOf('/');
+                    parentDocId = "primary:" + (slash > 0 ? rel[..slash] : string.Empty);
+                }
+                if (string.IsNullOrEmpty(parentDocId)) return false;
+                var folder = global::Android.Provider.DocumentsContract.BuildDocumentUri(authority, parentDocId);
+                var view = new global::Android.Content.Intent(global::Android.Content.Intent.ActionView);
+                view.SetDataAndType(folder, global::Android.Provider.DocumentsContract.Document.MimeTypeDir);
+                view.AddFlags(global::Android.Content.ActivityFlags.NewTask | global::Android.Content.ActivityFlags.GrantReadUriPermission);
+                global::Android.App.Application.Context.StartActivity(view);
+                return true;
+            }
+            catch (System.Exception) { return false; }
+        };
         Libation.Mobile.Core.AudioPath.ReferenceDeleter = path =>
         {
             try

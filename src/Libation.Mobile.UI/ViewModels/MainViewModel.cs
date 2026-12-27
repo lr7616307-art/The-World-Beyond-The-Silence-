@@ -2155,6 +2155,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         if (_detailBook is null || _detailBook.IsProviderCatalogueEntry) return;
         BeginEdit(_detailBook.Id);
+        RefreshEditTracks();
         if (IsEditing) { _isBookDetailsVisible = false; _isEditVisible = true; RaiseNavigationState(); OnPropertyChanged(nameof(IsEditVisible)); }
     }
     private bool _isEditVisible;
@@ -2942,6 +2943,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public string NewLength { get => _newLength; set => SetField(ref _newLength, value); }
     public string NewSeries { get => _newSeries; set => SetField(ref _newSeries, value); }
     public string NewGenre { get => _newGenre; set => SetField(ref _newGenre, value); }
+    private string _newDate = string.Empty;
+    public string NewDate { get => _newDate; set => SetField(ref _newDate, value); }
     public string NewDescription { get => _newDescription; set => SetField(ref _newDescription, value); }
     public string NewChapterTitle { get => _newChapterTitle; set => SetField(ref _newChapterTitle, value); }
     public string NewChapterStart { get => _newChapterStart; set => SetField(ref _newChapterStart, value); }
@@ -3375,6 +3378,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         NewLength = book.Length;
         NewSeries = book.Series;
         NewGenre = book.Genre;
+        NewDate = book.ReleaseDate;
         NewDescription = book.Description;
         OnPropertyChanged(nameof(IsEditing));
         OnPropertyChanged(nameof(EditorTitle));
@@ -3409,7 +3413,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             {
                 var existing = _allBooks.FirstOrDefault(x => x.Id == _editingBookId);
                 if (existing is null) { CancelEdit(); ErrorMessage = "This audiobook is no longer in the catalogue."; return; }
-                book = existing with { Title = title, Author = author, Narrator = NewNarrator.Trim(), Length = NewLength.Trim(), Series = NewSeries.Trim(), Genre = NewGenre.Trim(), Description = NewDescription.Trim() };
+                book = existing with { Title = title, Author = author, Narrator = NewNarrator.Trim(), Length = NewLength.Trim(), Series = NewSeries.Trim(), Genre = NewGenre.Trim(), ReleaseDate = NewDate.Trim(), Description = NewDescription.Trim() };
             }
             else
             {
@@ -4256,7 +4260,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         catch (Exception) { ErrorMessage = "Could not remove the item from the local download queue."; }
     }
 
-    private void ClearEditor() { NewTitle = string.Empty; NewAuthor = string.Empty; NewNarrator = string.Empty; NewLength = string.Empty; NewSeries = string.Empty; NewGenre = string.Empty; NewDescription = string.Empty; NewChapterTitle = string.Empty; NewChapterStart = string.Empty; }
+    private void ClearEditor() { NewTitle = string.Empty; NewAuthor = string.Empty; NewNarrator = string.Empty; NewLength = string.Empty; NewSeries = string.Empty; NewGenre = string.Empty; NewDate = string.Empty; NewDescription = string.Empty; NewChapterTitle = string.Empty; NewChapterStart = string.Empty; }
 
     private HashSet<string> _activeQueueIds = new(StringComparer.Ordinal);
 

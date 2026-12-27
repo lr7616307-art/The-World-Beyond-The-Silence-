@@ -4440,6 +4440,27 @@ public partial class MainView : UserControl
         _viewModel.OpenBookDetails(audiobookId);
         await _viewModel.LoadProviderBookDetailsAsync(audiobookId);
     }
+    private void DetailMenuToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ToggleDetailMenu();
+    private void CloseDetailMenuTapped(object? sender, Avalonia.Input.TappedEventArgs e) => _viewModel.CloseDetailMenu();
+    private void DetailMenuEditClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) { _viewModel.CloseDetailMenu(); _viewModel.BeginDetailBookEdit(); }
+    private void DetailMenuShareClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ShareDetailBook();
+    private void DetailMenuLocationClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenDetailFileLocation();
+    private void DetailMenuPropertiesClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ShowDetailProperties();
+    private void DetailMenuDeleteClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.DeleteDetailBook();
+    private void ClosePropertiesTapped(object? sender, Avalonia.Input.TappedEventArgs e) => _viewModel.CloseProperties();
+    private void ClosePropertiesClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseProperties();
+    private async void EditChangeCoverClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.DetailBook is { } book) await ChooseCoverForBookAsync(book);
+    }
+    private async void EditRemoveCoverClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.RemoveDetailCoverAsync();
+    private void EditDownloadCoverClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ReportAudioStatus("Cover search is coming in the next update.");
+    private async void EditScanClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.DetailBook is { } book) await _viewModel.ScanBookInfoAsync(book.Id);
+    }
+    private async void EditImportAudibleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ImportChaptersForDetailBookAsync();
+    private async void EditAutoDetectClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.ScanChaptersFromFilesAsync();
     private void EditDetailBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.BeginDetailBookEdit();
     private void CancelDetailEditClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
