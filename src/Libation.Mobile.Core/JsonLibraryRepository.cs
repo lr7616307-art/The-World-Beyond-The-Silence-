@@ -74,7 +74,7 @@ public sealed class JsonLibraryRepository : ILibraryRepository
             var now = DateTime.UtcNow.Ticks;
             for (var i = 0; i < snapshot.Length; i++)
             {
-                if (snapshot[i].AddedUtcTicks != 0) continue;
+                if (snapshot[i].AddedUtcTicks != 0 || previous.Count == 0) continue; // first fill of an empty library needs no order
                 // Known book: keep its old stamp (0 = older than tracking). New book: stamp now.
                 var stamp = previous.TryGetValue(snapshot[i].Id, out var old) ? old : now;
                 if (stamp != 0) snapshot[i] = snapshot[i] with { AddedUtcTicks = stamp };
