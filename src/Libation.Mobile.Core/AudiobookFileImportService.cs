@@ -118,7 +118,7 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
                 try
                 {
                     return ReadMetadata(audiobookId, reference, fallbackTitle,
-                        new Track(seekable, MimeFor(fileName)), seekable.Length);
+                        new Track(seekable, MimeFor(fileName)), seekable.Length, seekable, fileName);
                 }
                 catch (Exception) when (!cancellationToken.IsCancellationRequested) { }
             }
@@ -128,7 +128,7 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
                 {
                     source.Position = 0;
                     return ReadMetadata(audiobookId, reference, fallbackTitle,
-                        new Track(source, MimeFor(fileName)), source.Length);
+                        new Track(source, MimeFor(fileName)), source.Length, source, fileName);
                 }
                 catch (Exception) when (!cancellationToken.IsCancellationRequested)
                 {
@@ -143,8 +143,9 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
             {
                 using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write))
                     source.CopyTo(output, 64 * 1024);
+                using var tempRaw = File.OpenRead(temporary);
                 return ReadMetadata(audiobookId, reference, fallbackTitle,
-                    new Track(temporary), new FileInfo(temporary).Length);
+                    new Track(temporary), new FileInfo(temporary).Length, tempRaw, fileName);
             }
             finally
             {
@@ -211,13 +212,19 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
     };
 
     private AudiobookImportResult ReadMetadata(string id, string audioPath, string fallbackTitle)
-        => ReadMetadata(id, audioPath, fallbackTitle, new Track(audioPath), new FileInfo(audioPath).Length);
+    {
+        using var raw = AudioPath.TryOpenSeekable(audioPath);
+        return ReadMetadata(id, audioPath, fallbackTitle, new Track(audioPath), new FileInfo(audioPath).Length, raw, Path.GetFileName(audioPath));
+    }
 
     private AudiobookImportResult ReadMetadata(
-        string id, string audioPath, string fallbackTitle, Track track, long fileSizeBytes)
+        string id, string audioPath, string fallbackTitle, Track track, long fileSizeBytes,
+        Stream? raw = null, string? fileName = null)
     {
-        var title = FirstNonEmpty(track.Title, track.Album, fallbackTitle);
-        var author = FirstNonEmpty(track.Artist, track.AlbumArtist, track.Composer);
+        var resolved = BookNameResolver.Resolve(track.Title, track.Album, track.Artist, track.AlbumArtist, track.Composer,
+            fileName ?? fallbackTitle);
+        var title = resolved.Title;
+        var author = resolved.Author;
         var narrator = track.AdditionalFields
             .Where(pair => pair.Key.Contains("narrator", StringComparison.OrdinalIgnoreCase))
             .Select(pair => pair.Value)
@@ -227,20 +234,9 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
             ? (long)Math.Round(track.DurationMs) : 0;
         var length = durationMs > 0 ? FormatDuration(durationMs) : string.Empty;
 
-        var description = track.AdditionalFields
-            .Where(pair =>
-                pair.Key.Contains("description", StringComparison.OrdinalIgnoreCase) ||
-                pair.Key.Contains("synopsis", StringComparison.OrdinalIgnoreCase) ||
-                pair.Key.Contains("comment", StringComparison.OrdinalIgnoreCase))
-            .Select(pair => pair.Value)
-            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? string.Empty;
-        description = CleanText(description);
+        var description = PickDescription(track, title);
 
-        var chapters = track.Chapters
-            .Where(chapter => !string.IsNullOrWhiteSpace(chapter.Title) && chapter.StartTime >= 0)
-            .OrderBy(chapter => chapter.StartTime)
-            .Select(chapter => new AudiobookChapter(chapter.Title.Trim(), Convert.ToInt64(chapter.StartTime)))
-            .ToArray();
+        var chapters = ResolveChapters(track, raw, fileName ?? fallbackTitle);
 
         var coverPath = SaveEmbeddedCover(id, track.EmbeddedPictures.FirstOrDefault()?.PictureData);
         return new AudiobookImportResult(audioPath, title, author, narrator, length, description, fileSizeBytes, coverPath, chapters)
@@ -248,6 +244,68 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
             DurationMilliseconds = durationMs,
             TrackTitle = track.Title?.Trim() ?? string.Empty
         };
+    }
+
+    /// <summary>
+    /// Own header-level extractor first (ID3 CHAP, MP4 chpl, Vorbis tags, CUE), then ATL's reader.
+    /// Whichever finds more genuine chapters wins; nothing is ever invented.
+    /// </summary>
+    private static AudiobookChapter[] ResolveChapters(Track track, Stream? raw, string? fileName)
+    {
+        IReadOnlyList<Chapters.FoundChapter> own = [];
+        try { if (raw is not null) own = Chapters.ChapterExtractor.Extract(raw, fileName); } catch (Exception) { }
+        if (own.Count == 0)
+        {
+            try { own = Chapters.ChapterExtractor.FromTagFields(track.AdditionalFields); } catch (Exception) { }
+        }
+
+        var atl = new List<Chapters.FoundChapter>();
+        try
+        {
+            foreach (var chapter in track.Chapters)
+                if (chapter.StartTime >= 0)
+                    atl.Add(new Chapters.FoundChapter((chapter.Title ?? string.Empty).Trim(), Convert.ToInt64(chapter.StartTime)));
+        }
+        catch (Exception) { }
+        var atlNormalized = Chapters.ChapterExtractor.Normalize(atl);
+
+        var best = atlNormalized.Count > own.Count ? atlNormalized : own;
+        return best.Select(c => new AudiobookChapter(c.Title, c.StartMs)).ToArray();
+    }
+
+    private static readonly string[] DescriptionKeys = ["description", "synopsis", "summary", "ldes", "desc", "about", "blurb"];
+
+    /// <summary>The best "about" text: real description fields first, then the comment, ignoring encoder/URL junk.</summary>
+    private static string PickDescription(Track track, string title)
+    {
+        var candidates = new List<string>();
+        void Add(string? text)
+        {
+            var clean = CleanText(text);
+            if (IsUsefulDescription(clean, title)) candidates.Add(clean);
+        }
+
+        foreach (var pair in track.AdditionalFields)
+            if (DescriptionKeys.Any(k => pair.Key.Contains(k, StringComparison.OrdinalIgnoreCase)))
+                Add(pair.Value);
+        Add(track.Description);
+        if (candidates.Count > 0) return candidates.OrderByDescending(c => c.Length).First();
+
+        foreach (var pair in track.AdditionalFields)
+            if (pair.Key.Contains("comment", StringComparison.OrdinalIgnoreCase) || pair.Key.Contains("cmt", StringComparison.OrdinalIgnoreCase))
+                Add(pair.Value);
+        Add(track.Comment);
+        return candidates.Count == 0 ? string.Empty : candidates.OrderByDescending(c => c.Length).First();
+    }
+
+    private static bool IsUsefulDescription(string text, string title)
+    {
+        if (text.Length < 12) return false;
+        if (string.Equals(text, title, StringComparison.OrdinalIgnoreCase)) return false;
+        if (System.Text.RegularExpressions.Regex.IsMatch(text,
+                @"^(https?://|www\.)\S+$|^(encoded|ripped|converted|created|tagged|produced)\s+(by|with|using)\b|^(visit|downloaded from)\b|^\d+\s*kbps",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return false;
+        return text.Any(char.IsLetter);
     }
 
     private string? SaveEmbeddedCover(string id, byte[]? bytes)
