@@ -1202,6 +1202,7 @@ public partial class MainView : UserControl
                 : "--:--";
 
         UpdateCurrentChapterUi(position, duration);
+        _viewModel.UpdateCurrentChapterPosition(position);
 
         // The main timeline represents the entire audiobook, not the current chapter.
         // Keep chapter navigation and chapter title separate from whole-book seeking.

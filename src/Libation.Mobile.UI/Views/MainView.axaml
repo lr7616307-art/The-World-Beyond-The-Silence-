@@ -1997,12 +1997,12 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
                   <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="14,12" Margin="{Binding RowMargin}" CornerRadius="14"
-                          Background="{Binding RowBackground}" BorderBrush="#262338" BorderThickness="1"
+                          Background="{Binding RowBackground}" BorderBrush="{Binding RowBorder}" BorderThickness="{Binding RowBorderThickness}"
                           Click="ChapterSelectedClicked" Tag="{Binding StartPositionMilliseconds}">
                     <Grid ColumnDefinitions="32,*,Auto" ColumnSpacing="12" HorizontalAlignment="Stretch">
                       <TextBlock Grid.Column="0" Text="{Binding Number}" FontSize="13" Opacity="0.6" FontWeight="SemiBold" IsVisible="{Binding IsNotSection}"
                                  VerticalAlignment="Center" HorizontalAlignment="Left"/>
-                      <TextBlock Grid.Column="0" Grid.ColumnSpan="2" Text="{Binding Title}" Margin="{Binding TitleMargin}" FontSize="14" FontWeight="{Binding TitleWeight}"
+                      <TextBlock Grid.Column="0" Grid.ColumnSpan="2" Text="{Binding Title}" Margin="{Binding TitleMargin}" FontSize="14" FontWeight="{Binding TitleWeight}" Foreground="{Binding TitleBrush}"
                                  TextWrapping="Wrap" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                       <Border Grid.Column="2" CornerRadius="10" Padding="8,3" Background="#161424" VerticalAlignment="Center" HorizontalAlignment="Right">
                         <TextBlock Text="{Binding DurationLabel}" FontSize="11" Foreground="#E4E6F0"/>

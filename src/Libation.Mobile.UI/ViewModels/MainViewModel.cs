@@ -2686,24 +2686,45 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _isFullPlayerVisible = true;
         RaiseNavigationState();
     }
+    private long _currentChapterStartMs = -1;
+
+    /// <summary>Called as playback moves; rebuilds the chapter list only when the playing chapter changes.</summary>
+    public void UpdateCurrentChapterPosition(long positionMs)
+    {
+        var book = NowPlayingBook;
+        if (book is null) return;
+        var chapters = AudiobookChapterService.Normalize(book.Chapters, ChapterImportRules.LocalDurationMs(book));
+        long start = -1;
+        foreach (var c in chapters)
+        {
+            if (c.IsSection) continue;
+            if (c.StartPositionMilliseconds <= positionMs) start = c.StartPositionMilliseconds; else break;
+        }
+        if (start == _currentChapterStartMs) return;
+        _currentChapterStartMs = start;
+        if (_isChaptersVisible) OnPropertyChanged(nameof(NowPlayingChapterRows));
+    }
+
     /// <summary>Numbered rows for the chapter list (number left, title stretching, time right).</summary>
     public IReadOnlyList<ChapterRow> NowPlayingChapterRows
     {
         get
         {
             var book = NowPlayingBook;
-            var chapters = AudiobookChapterService.Normalize(book?.Chapters, book?.DurationMilliseconds ?? 0);
+            var total = book is null ? 0 : ChapterImportRules.LocalDurationMs(book);
+            var chapters = AudiobookChapterService.Normalize(book?.Chapters, total);
             return chapters.Select((chapter, index) =>
             {
                 var end = index + 1 < chapters.Count
                     ? chapters[index + 1].StartPositionMilliseconds
-                    : Math.Max(chapter.StartPositionMilliseconds, book?.DurationMilliseconds ?? 0);
+                    : Math.Max(chapter.StartPositionMilliseconds, total);
                 var duration = Math.Max(0, end - chapter.StartPositionMilliseconds);
                 var span = TimeSpan.FromMilliseconds(duration);
                 var label = duration <= 0 ? "—" : span.TotalHours >= 1
                     ? span.ToString(@"h\:mm\:ss", System.Globalization.CultureInfo.InvariantCulture)
                     : span.ToString(@"m\:ss", System.Globalization.CultureInfo.InvariantCulture);
-                return new ChapterRow(index + 1, chapter.Title, label, chapter.StartPositionMilliseconds, chapter.IsSection);
+                return new ChapterRow(index + 1, chapter.Title, label, chapter.StartPositionMilliseconds, chapter.IsSection,
+                    !chapter.IsSection && chapter.StartPositionMilliseconds == _currentChapterStartMs);
             }).ToList();
         }
     }
