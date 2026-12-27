@@ -144,6 +144,10 @@ public sealed record Audiobook(
 
     /// <summary>When the audio was downloaded (UTC ticks); 0 when unknown. Newest downloads are listed first.</summary>
     public long DownloadedUtcTicks { get; init; }
+    /// <summary>When the book first entered the library (scan, import, sync or download). 0 = before this was tracked.</summary>
+    public long AddedUtcTicks { get; init; }
+    /// <summary>Sort key for "newest added first".</summary>
+    [JsonIgnore] public long NewestFirstTicks => Math.Max(AddedUtcTicks, DownloadedUtcTicks);
 
     /// <summary>Local listening state: Not started, In progress, or Finished.</summary>
     public string ListeningStatus { get; init; } = "Not started";

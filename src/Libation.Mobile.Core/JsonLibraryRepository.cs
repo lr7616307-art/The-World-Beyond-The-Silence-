@@ -70,6 +70,15 @@ public sealed class JsonLibraryRepository : ILibraryRepository
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            var previous = (await ReadBooksAsync(cancellationToken)).GroupBy(b => b.Id).ToDictionary(g => g.Key, g => g.First().AddedUtcTicks);
+            var now = DateTime.UtcNow.Ticks;
+            for (var i = 0; i < snapshot.Length; i++)
+            {
+                if (snapshot[i].AddedUtcTicks != 0) continue;
+                // Known book: keep its old stamp (0 = older than tracking). New book: stamp now.
+                var stamp = previous.TryGetValue(snapshot[i].Id, out var old) ? old : now;
+                if (stamp != 0) snapshot[i] = snapshot[i] with { AddedUtcTicks = stamp };
+            }
             await WriteBooksAsync(snapshot, cancellationToken);
         }
         finally
@@ -92,9 +101,9 @@ public sealed class JsonLibraryRepository : ILibraryRepository
             var index = books.FindIndex(existing =>
                 string.Equals(existing.Id, book.Id, StringComparison.Ordinal));
             if (index >= 0)
-                books[index] = book;
+                books[index] = book.AddedUtcTicks != 0 ? book : book with { AddedUtcTicks = books[index].AddedUtcTicks };
             else
-                books.Add(book);
+                books.Add(book.AddedUtcTicks != 0 ? book : book with { AddedUtcTicks = DateTime.UtcNow.Ticks });
 
             await WriteBooksAsync(books, cancellationToken);
         }

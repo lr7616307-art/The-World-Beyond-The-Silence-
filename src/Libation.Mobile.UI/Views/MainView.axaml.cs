@@ -2355,6 +2355,10 @@ public partial class MainView : UserControl
         await _viewModel.OpenAudiobookBayLatestPageAsync();
         ResetVisibleScrollToTop();
     }
+    private void HomeListViewClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.SetHomeGridView(false);
+    private void HomeGridViewClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _viewModel.SetHomeGridView(true);
     private void AudiobookBayListViewClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _viewModel.SetAudiobookBayGridView(false);
     private void AudiobookBayGridViewClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

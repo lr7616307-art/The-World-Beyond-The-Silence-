@@ -1800,7 +1800,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             .Where(book => string.IsNullOrWhiteSpace(query)
                 || book.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || book.Author.Contains(query, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(book => book.NewestFirstTicks)
+            .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         wanted = wanted.DistinctBy(b => b.Id).ToArray();
         // Lists bound to the screen change only on the UI thread; refreshes from worker threads could otherwise show a book twice.
@@ -4338,7 +4339,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             .Where(book => string.IsNullOrWhiteSpace(query)
                 || book.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || book.Author.Contains(query, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(book => book.NewestFirstTicks)
+            .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
         if (!string.Equals(_lastAudibleQuery, query, StringComparison.Ordinal))
@@ -4366,7 +4368,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 && !string.IsNullOrWhiteSpace(book.AudioFilePath)
                 // A book that is still being saved belongs to the queue card only, never to both lists.
                 && !_activeQueueIds.Contains(book.Id))
-            .OrderByDescending(book => book.DownloadedUtcTicks)
+            .OrderByDescending(book => book.NewestFirstTicks)
             .ThenBy(book => book.Title, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         ReplaceCollection(DownloadedBooks, downloaded);
@@ -4421,7 +4423,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         cancellationToken.ThrowIfCancellationRequested();
         ordered.Sort(static (left, right) =>
         {
-            var date = right.Book.DownloadedUtcTicks.CompareTo(left.Book.DownloadedUtcTicks);
+            var date = right.Book.NewestFirstTicks.CompareTo(left.Book.NewestFirstTicks);
             if (date != 0) return date;
             var title = StringComparer.OrdinalIgnoreCase.Compare(left.Book.Title, right.Book.Title);
             return title != 0 ? title : left.SourceIndex.CompareTo(right.SourceIndex);
