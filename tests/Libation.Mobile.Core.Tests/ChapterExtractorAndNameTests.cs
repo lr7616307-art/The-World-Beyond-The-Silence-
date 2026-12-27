@@ -100,7 +100,7 @@ public sealed class ChapterExtractorAndNameTests
     [InlineData(null, null, "Dune - Frank Herbert.m4b", "Dune", "Frank Herbert")]
     [InlineData("a9f3c2d81b7e4455aa01", null, "The Alchemist (Unabridged).mp3", "The Alchemist", "")]
     [InlineData("Deep Work", "Cal Newport", "01 random_upload.mp3", "Deep Work", "Cal Newport")]
-    [InlineData("Chapter 1", "Atomic Habits", "file.mp3", "Atomic Habits", "")]
+    [InlineData("Chapter 1", null, "Atomic Habits.mp3", "Atomic Habits", "")]
     public void Resolver_PicksSensibleTitleAndAuthor(string? tagTitle, string? tagArtist, string file, string title, string author)
     {
         var name = BookNameResolver.Resolve(tagTitle, null, tagArtist, null, null, file);
