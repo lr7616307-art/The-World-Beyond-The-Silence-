@@ -1248,7 +1248,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
 
         var chapter = GetChapterPlaybackInfo();
-        builder.SetSmallIcon(Resource.Drawable.vorath_notification)
+        builder.SetSmallIcon(Resource.Drawable.ic_voroth_notification_playing)
             .SetContentTitle(_title)
             .SetSubText("VØRATH")
             .SetContentText(chapter.Title)

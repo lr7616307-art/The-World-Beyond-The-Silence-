@@ -80,45 +80,10 @@ public sealed class AsyncCoverImage : Panel
         {
             Background = PlaceholderBackground,
             IsVisible = true,
-            Child = new StackPanel
+            Child = new Image
             {
-                Spacing = 5,
-                Margin = new Thickness(6),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Children =
-                {
-                    new Viewbox
-                    {
-                        MaxWidth = 42,
-                        MaxHeight = 42,
-                        Child = new Canvas
-                        {
-                            Width = 24,
-                            Height = 24,
-                            Children =
-                            {
-                                new AvaloniaPath
-                                {
-                                    Data = Geometry.Parse("M 2.5,5 C 6,4 9.5,4.5 12,6.5 C 14.5,4.5 18,4 21.5,5 V 18.5 C 18,17.5 14.5,18 12,20 C 9.5,18 6,17.5 2.5,18.5 Z M 12,6.5 V 20"),
-                                    Stroke = IconStroke,
-                                    StrokeThickness = 1.5,
-                                    StrokeLineCap = PenLineCap.Round,
-                                    StrokeJoin = PenLineJoin.Round
-                                },
-                                new AvaloniaPath
-                                {
-                                    Data = Geometry.Parse("M 9,14.5 V 10 L 15,9 V 13.5 M 9,14.5 A 1.3,1.3 0 1 1 8.99,14.5 M 15,13.5 A 1.3,1.3 0 1 1 14.99,13.5"),
-                                    Stroke = IconStroke,
-                                    StrokeThickness = 1.3,
-                                    StrokeLineCap = PenLineCap.Round,
-                                    StrokeJoin = PenLineJoin.Round
-                                }
-                            }
-                        }
-                    },
-                    _caption
-                }
+                Source = FallbackCover(),
+                Stretch = Stretch.UniformToFill
             }
         };
 
@@ -190,6 +155,23 @@ public sealed class AsyncCoverImage : Panel
         try { pending?.Cancel(); } catch (ObjectDisposedException) { }
         StopSpinning();
         _image.Source = null;
+    }
+
+    private static Bitmap? _fallbackCover;
+    private static bool _fallbackTried;
+
+    /// <summary>The shared VOROTH "Cover not available" artwork (ic_voroth_cover_fallback).</summary>
+    private static Bitmap? FallbackCover()
+    {
+        if (_fallbackTried) return _fallbackCover;
+        _fallbackTried = true;
+        try
+        {
+            using var stream = Avalonia.Platform.AssetLoader.Open(new Uri("avares://Libation.Mobile.UI/Assets/ic_voroth_cover_fallback.webp"));
+            _fallbackCover = new Bitmap(stream);
+        }
+        catch (Exception) { _fallbackCover = null; }
+        return _fallbackCover;
     }
 
     private string? ResolveSource()
