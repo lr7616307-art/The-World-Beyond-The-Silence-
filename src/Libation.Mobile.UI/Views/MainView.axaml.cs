@@ -1167,9 +1167,9 @@ public partial class MainView : UserControl
             ? "M 5 4 H 9 V 20 H 5 Z M 15 4 H 19 V 20 H 15 Z"
             : "M 7.33 3 L 21.33 12 L 7.33 21 Z";
         if (playPauseButton is not null)
-            playPauseButton.Foreground = Avalonia.Media.Brushes.White;
+            playPauseButton.Foreground = ThemeMap.Brush("#FFFFFF");
         if (miniPlayPauseButton is not null)
-            miniPlayPauseButton.Foreground = Avalonia.Media.Brushes.White;
+            miniPlayPauseButton.Foreground = ThemeMap.Brush("#FFFFFF");
 
         // Only rebuild the icons when play/pause actually changes; this runs several times a second.
         if (_lastShownPlaying != isPlaying)
@@ -1178,14 +1178,14 @@ public partial class MainView : UserControl
             if (playPauseButton?.Content is Avalonia.Controls.Shapes.Path mainPlayPauseIcon)
             {
                 mainPlayPauseIcon.Data = Avalonia.Media.Geometry.Parse(playPauseGeometry);
-                mainPlayPauseIcon.Fill = Avalonia.Media.Brushes.White;
-                mainPlayPauseIcon.Stroke = Avalonia.Media.Brushes.White;
+                mainPlayPauseIcon.Fill = ThemeMap.Brush("#FFFFFF");
+                mainPlayPauseIcon.Stroke = ThemeMap.Brush("#FFFFFF");
             }
             if (miniPlayPauseButton?.Content is Avalonia.Controls.Shapes.Path miniPlayPauseIcon)
             {
                 miniPlayPauseIcon.Data = Avalonia.Media.Geometry.Parse(playPauseGeometry);
-                miniPlayPauseIcon.Fill = Avalonia.Media.Brushes.White;
-                miniPlayPauseIcon.Stroke = Avalonia.Media.Brushes.White;
+                miniPlayPauseIcon.Fill = ThemeMap.Brush("#FFFFFF");
+                miniPlayPauseIcon.Stroke = ThemeMap.Brush("#FFFFFF");
             }
         }
         if (miniProgressBar is not null)

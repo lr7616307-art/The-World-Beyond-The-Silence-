@@ -248,7 +248,7 @@ internal static class AudibleSignInPanel
             Padding = new Thickness(0, 0, 0, 5),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Foreground = Brushes.White
+            Foreground = ThemeMap.Brush("#FFFFFF")
         };
         backButton.Click += (_, _) => back();
 
