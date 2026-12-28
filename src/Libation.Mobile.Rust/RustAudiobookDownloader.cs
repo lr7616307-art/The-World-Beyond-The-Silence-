@@ -44,7 +44,13 @@ public sealed partial class RustAudiobookDownloader(
 
         DiagnosticLog.Write($"licence ok ext={license.FileExtension} bytes={license.TotalBytes} plain={license.IsPlainAudio}");
         var encryptedPath = Path.Combine(workDirectory, $"{metadata.Asin}.{license.FileExtension}");
-        var outputPath = Path.Combine(workDirectory, $"{metadata.Asin}.{(license.IsPlainAudio ? "mp3" : "m4b")}");
+        // A plain (podcast) file is moved to its own name. Reusing the download's name let the cleanup of the
+        // finished Rust task delete the very file that was about to be saved ("missing or empty").
+        var plainExtension = license.FileExtension is { Length: > 0 } fx && new[] { "mp3", "m4a", "m4b", "aac", "ogg", "opus", "wav", "flac" }.Contains(fx.ToLowerInvariant())
+            ? fx.ToLowerInvariant() : "mp3";
+        var outputPath = license.IsPlainAudio
+            ? Path.Combine(workDirectory, $"{metadata.Asin}.saved.{plainExtension}")
+            : Path.Combine(workDirectory, $"{metadata.Asin}.m4b");
 
         var task = new ResumeState();
         var keepForResume = false;

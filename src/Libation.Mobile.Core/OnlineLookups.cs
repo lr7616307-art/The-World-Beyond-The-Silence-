@@ -12,15 +12,71 @@ public sealed class GoogleBooksLookup(HttpClient http)
     public async Task<IReadOnlyList<GoogleBookResult>> SearchAsync(string title, string? author, CancellationToken ct = default)
     {
         var plain = string.IsNullOrWhiteSpace(author) ? title.Trim() : title.Trim() + " " + author.Trim();
-        var results = await QueryAsync(plain, ct);
-        if (results.Count == 0 && !string.IsNullOrWhiteSpace(author)) results = await QueryAsync(title.Trim(), ct);
-        if (results.Count == 0)
+        var words = title.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var attempts = new List<string> { plain };
+        if (!string.IsNullOrWhiteSpace(author)) attempts.Add(title.Trim());
+        if (words.Length > 3) attempts.Add(string.Join(' ', words.Take(3)));
+
+        Exception? last = null;
+        var anyAnswered = false;
+        // Google Play Books first, then Apple Books and Open Library when Google refuses the request.
+        foreach (var source in new Func<string, CancellationToken, Task<List<GoogleBookResult>>>[] { QueryAsync, ItunesAsync, OpenLibraryAsync })
         {
-            // Last resort: shorter text (first words) in case the full text is too specific.
-            var words = title.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (words.Length > 3) results = await QueryAsync(string.Join(' ', words.Take(3)), ct);
+            foreach (var q in attempts)
+            {
+                try
+                {
+                    var found = await source(q, ct);
+                    anyAnswered = true;
+                    if (found.Count > 0) return found;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception ex) { last = ex; break; /* this source is down; try the next one */ }
+            }
         }
-        return results;
+        if (!anyAnswered && last is not null) throw last;
+        return Array.Empty<GoogleBookResult>();
+    }
+
+    private async Task<List<GoogleBookResult>> ItunesAsync(string q, CancellationToken ct)
+    {
+        var list = new List<GoogleBookResult>();
+        using var response = await http.GetAsync("https://itunes.apple.com/search?media=ebook&limit=20&country=in&term=" + Uri.EscapeDataString(q), ct);
+        response.EnsureSuccessStatusCode();
+        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        if (!doc.RootElement.TryGetProperty("results", out var items) || items.ValueKind != JsonValueKind.Array) return list;
+        foreach (var v in items.EnumerateArray())
+        {
+            string S(string name) => v.TryGetProperty(name, out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() ?? string.Empty : string.Empty;
+            var title = S("trackName");
+            if (title.Length == 0) continue;
+            var cover = S("artworkUrl100");
+            if (cover.Length == 0) cover = S("artworkUrl60");
+            cover = Regex.Replace(cover, @"/\d+x\d+(bb)?\.", "/800x800bb.");
+            list.Add(new GoogleBookResult(title, S("artistName"), string.Empty, FormatDate(S("releaseDate")),
+                WebUtility.HtmlDecode(Regex.Replace(S("description"), "<[^>]*>", " ")).Trim(), cover));
+        }
+        return list;
+    }
+
+    private async Task<List<GoogleBookResult>> OpenLibraryAsync(string q, CancellationToken ct)
+    {
+        var list = new List<GoogleBookResult>();
+        using var response = await http.GetAsync("https://openlibrary.org/search.json?limit=20&fields=title,author_name,first_publish_year,cover_i&q=" + Uri.EscapeDataString(q), ct);
+        response.EnsureSuccessStatusCode();
+        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        if (!doc.RootElement.TryGetProperty("docs", out var items) || items.ValueKind != JsonValueKind.Array) return list;
+        foreach (var v in items.EnumerateArray())
+        {
+            var title = v.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() ?? string.Empty : string.Empty;
+            if (title.Length == 0) continue;
+            var authors = v.TryGetProperty("author_name", out var a) && a.ValueKind == JsonValueKind.Array
+                ? string.Join(", ", a.EnumerateArray().Select(x => x.GetString()).Where(x => !string.IsNullOrWhiteSpace(x))) : string.Empty;
+            var year = v.TryGetProperty("first_publish_year", out var y) && y.ValueKind == JsonValueKind.Number ? y.GetInt32().ToString() : string.Empty;
+            var cover = v.TryGetProperty("cover_i", out var c) && c.ValueKind == JsonValueKind.Number ? $"https://covers.openlibrary.org/b/id/{c.GetInt64()}-L.jpg" : string.Empty;
+            list.Add(new GoogleBookResult(title, authors, string.Empty, year, string.Empty, cover));
+        }
+        return list;
     }
 
     private async Task<List<GoogleBookResult>> QueryAsync(string q, CancellationToken ct)

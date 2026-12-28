@@ -1461,7 +1461,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         if (state.Step == TelegramLoginStep.SignedIn) TelegramPhoneInput = string.Empty;
         foreach (var name in new[]
         {
-            nameof(TelegramStep), nameof(IsTelegramNotConfigured), nameof(IsTelegramSignedOut), nameof(IsTelegramAwaitingCode),
+            nameof(TelegramStep), nameof(ShowAddAccountButton), nameof(IsTelegramNotConfigured), nameof(IsTelegramSignedOut), nameof(IsTelegramAwaitingCode),
             nameof(IsTelegramConnectionOnline), nameof(TelegramConnectionStatus),
             nameof(IsTelegramAwaitingPassword), nameof(IsTelegramSignedIn), nameof(ShowConnectTelegramButton),
             nameof(HasTelegramMessage), nameof(TelegramMessage), nameof(TelegramAccountStatus), nameof(TelegramLibraryEmptyMessage),
@@ -2231,6 +2231,16 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         $"{_menuBook.Author}\n{(string.IsNullOrWhiteSpace(_menuBook.Narrator) ? "Narrator not provided" : _menuBook.Narrator)}\n{(string.IsNullOrWhiteSpace(_menuBook.Length) ? "Duration not provided" : _menuBook.Length)}\n{_menuBook.Chapters.Count} chapters";
     public string MenuBookStatus => _menuBook?.ListeningStatus ?? "Not started";
     public string MenuBookStatusColor => MenuBookStatus switch { "Finished" => "#2EAD65", "In progress" => "#E34B4B", _ => "#E69A21" };
+    private bool _audibleConnected;
+    public bool ShowAddAudible => !_audibleConnected;
+    public bool ShowAddAccountButton => !_audibleConnected || IsTelegramSignedOut;
+    public void SetAudibleConnected(bool connected)
+    {
+        if (_audibleConnected == connected) return;
+        _audibleConnected = connected;
+        OnPropertyChanged(nameof(ShowAddAudible)); OnPropertyChanged(nameof(ShowAddAccountButton));
+    }
+
     public void OpenAddAccountSheet()
     {
         if (_isAddAccountSheetVisible) return;

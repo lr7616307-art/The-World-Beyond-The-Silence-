@@ -15,7 +15,7 @@
     <Geometry x:Key="DeleteIconGeometry">M 4,7 H 20 M 9,7 V 4 H 15 V 7 M 6,7 L 7,20 H 17 L 18,7 M 10,10 V 17 M 14,10 V 17</Geometry>
     <Geometry x:Key="DoubleCheckIconGeometry">M 2.5,12.5 L 7.5,17.5 L 16.5,7 M 8,13 L 12,17 L 21,6</Geometry>
     <Geometry x:Key="PlayOutlineIconGeometry">M 7,4.5 L 19.5,12 L 7,19.5 Z</Geometry>
-    <Geometry x:Key="TelegramSendIconGeometry">M 21,3 L 3,10.5 L 10.2,13.2 L 13,21 Z M 10.2,13.2 L 21,3</Geometry>
+    <Geometry x:Key="TelegramSendIconGeometry">M 9.78,18.65 L 10.06,14.42 L 17.74,7.5 C 18.08,7.19 17.67,7.04 17.22,7.31 L 7.74,13.3 L 3.64,12 C 2.76,11.75 2.75,11.14 3.84,10.7 L 19.81,4.54 C 20.54,4.21 21.24,4.72 20.96,5.84 L 18.24,18.65 C 18.05,19.56 17.5,19.78 16.74,19.36 L 12.6,16.3 L 10.61,18.23 C 10.38,18.46 10.19,18.65 9.78,18.65 Z</Geometry>
     <Geometry x:Key="InfoIconGeometry">M 21,12 A 9,9 0 1 1 3,12 A 9,9 0 1 1 21,12 M 12,10.5 V 17 M 12,7 V 7.3</Geometry>
     <Geometry x:Key="SelectionBoxIconGeometry">M 4,4 H 20 V 20 H 4 Z</Geometry>
     <Geometry x:Key="SelectIconGeometry">M 4,4 H 20 V 20 H 4 Z M 7,12 L 10.5,15.5 L 17.5,8.5</Geometry>
@@ -217,10 +217,10 @@
             </StackPanel>
 
             <StackPanel Spacing="10">
-              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
                 <TextBlock Text="Your audiobooks" FontSize="21" FontWeight="Bold" VerticalAlignment="Center"/>
-                <TextBlock Grid.Column="1" Text="{Binding CatalogueSummaryLabel}" FontSize="11" Opacity="0.6" VerticalAlignment="Center"/>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding CatalogueSummaryLabel}" FontSize="12" Opacity="0.6" Margin="0,2,0,0"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                   <Button Width="38" Height="34" MinWidth="38" MinHeight="34" Padding="0" Click="HomeListViewClicked"
                           Background="{Binding HomeListButtonBackground}" ToolTip.Tip="List view">
                     <Path Width="17" Height="17" Stretch="Uniform" Data="M 3 5 L 21 5 M 3 12 L 21 12 M 3 19 L 21 19"
@@ -426,7 +426,10 @@
             </Border>
             <Border CornerRadius="18" Padding="16" Background="{DynamicResource T_0F0E18}" BorderBrush="{DynamicResource T_262338}" BorderThickness="1">
               <StackPanel Spacing="8">
-                <TextBlock Text="ABOUT THIS AUDIOBOOK" FontSize="11" LetterSpacing="2" Foreground="{DynamicResource T_A68CFF}"/>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
+                  <Border Width="4" CornerRadius="2" Background="{DynamicResource T_A68CFF}"/>
+                  <TextBlock Grid.Column="1" Text="ABOUT THIS AUDIOBOOK" FontSize="15" FontWeight="Bold" LetterSpacing="1.2" Foreground="{DynamicResource T_A68CFF}" VerticalAlignment="Center"/>
+                </Grid>
                 <ctl:ExpandableText Text="{Binding DetailBookDescription}"/>
               </StackPanel>
             </Border>
@@ -1390,10 +1393,9 @@
                         HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch"
                         IsVisible="{Binding IsTelegramSignedIn}" Click="TelegramAccountDetailsClicked">
                   <Grid ColumnDefinitions="56,*,Auto,Auto" ColumnSpacing="10">
-                    <Border Width="54" Height="54" CornerRadius="27" Background="{DynamicResource T_087FCE}"
+                    <Border Width="54" Height="54" CornerRadius="27" Background="#229ED9"
                             VerticalAlignment="Center">
-                      <Path Data="{StaticResource TelegramSendIconGeometry}" Width="28" Height="28" Stretch="Uniform"
-                            Stroke="White" StrokeThickness="1.9" StrokeLineCap="Round" StrokeJoin="Round"
+                      <Path Fill="White" Data="{StaticResource TelegramSendIconGeometry}" Width="28" Height="28" Stretch="Uniform"
                             HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
@@ -1413,17 +1415,14 @@
                         Background="{DynamicResource T_21142F}" BorderBrush="{DynamicResource T_A94CF4}" BorderThickness="1"
                         IsVisible="{Binding IsTelegramSignedOut}" Click="ToggleTelegramLoginClicked"/>
 
-                <Grid ColumnDefinitions="*,1,*" ColumnSpacing="12" IsVisible="{Binding IsTelegramSignedIn}">
-                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Path Width="20" Height="19" Data="M 3,5 H 21 M 3,12 H 21 M 3,19 H 21 M 6,3 V 7 M 18,10 V 14 M 8,17 V 21" Stroke="{DynamicResource T_E2D4F4}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/>
-                    <TextBlock Text="{Binding TelegramServerSummary}" FontSize="12" TextWrapping="Wrap"/>
+                <Border Margin="0,2,0,0" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource T_44304F}" Padding="0,12,0,0" IsVisible="{Binding IsTelegramSignedIn}">
+                  <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="26,*" ColumnSpacing="10"><Path Width="20" Height="19" Data="M 3,5 H 21 M 3,12 H 21 M 3,19 H 21 M 6,3 V 7 M 18,10 V 14 M 8,17 V 21" Stroke="{DynamicResource T_E2D4F4}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/>
+                      <TextBlock Grid.Column="1" Text="{Binding TelegramServerSummary}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/></Grid>
+                    <Grid ColumnDefinitions="26,*" ColumnSpacing="10"><Path Width="20" Height="20" Data="M 12,22 C 12,22 4,13 4,9 A 8,8 0 1 1 20,9 C 20,13 12,22 12,22 Z M 12,12 A 3,3 0 1 0 12,6 A 3,3 0 0 0 12,12 Z" Fill="Transparent" Stroke="{DynamicResource T_E2D4F4}" StrokeThickness="1.5" StrokeJoin="Round"/>
+                      <TextBlock Grid.Column="1" Text="{Binding TelegramLoginLocationSummary}" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/></Grid>
                   </StackPanel>
-                  <Border Grid.Column="1" Width="1" Background="{DynamicResource T_44304F}"/>
-                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Path Width="20" Height="20" Data="M 12,22 C 12,22 4,13 4,9 A 8,8 0 1 1 20,9 C 20,13 12,22 12,22 Z M 12,12 A 3,3 0 1 0 12,6 A 3,3 0 0 0 12,12 Z" Fill="Transparent" Stroke="{DynamicResource T_E2D4F4}" StrokeThickness="1.5" StrokeJoin="Round"/>
-                    <TextBlock Text="{Binding TelegramLoginLocationSummary}" FontSize="12" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </Grid>
+                </Border>
               </StackPanel>
             </Border>
 
@@ -1477,9 +1476,9 @@
                          FontSize="12" Foreground="{DynamicResource T_E7A5B1}" TextWrapping="Wrap"/>
             </StackPanel>
 
-            <Button Content="＋  Add Account" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+            <Button Content="＋  Add Account" IsVisible="{Binding ShowAddAccountButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     MinHeight="52" CornerRadius="14" Background="{DynamicResource T_241333}" BorderBrush="{DynamicResource T_B85CFF}"
-                    BorderThickness="1" Foreground="White" FontWeight="SemiBold" Click="AddAccountClicked"/>
+                    BorderThickness="1" Foreground="{DynamicResource T_FFFFFF}" FontWeight="SemiBold" Click="AddAccountClicked"/>
 
             <Border CornerRadius="16" Padding="14" Background="{DynamicResource T_100D18}" BorderBrush="{DynamicResource T_49345F}" BorderThickness="1">
               <Grid ColumnDefinitions="30,*" ColumnSpacing="12">
@@ -1523,7 +1522,7 @@
                 <Button Grid.Column="0" MinHeight="52" CornerRadius="13" Background="{DynamicResource T_171020}"
                         BorderBrush="{DynamicResource T_9A49D4}" BorderThickness="1" Click="OpenTelegramAppClicked">
                   <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
-                    <Path Width="19" Height="19" Data="{StaticResource TelegramSendIconGeometry}" Stroke="{DynamicResource T_DAB7FF}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+                    <Path Fill="{DynamicResource T_DAB7FF}" Width="19" Height="19" Data="{StaticResource TelegramSendIconGeometry}"/>
                     <TextBlock Text="Open Telegram" FontSize="13" FontWeight="SemiBold"/>
                   </StackPanel>
                 </Button>
@@ -1582,10 +1581,15 @@
                 </StackPanel>
               </Border>
 
-              <Button Content="⇥   Log Out" MinHeight="52" CornerRadius="14"
+              <Button MinHeight="52" CornerRadius="14" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,8,0,24"
                       Background="{DynamicResource T_170B12}" BorderBrush="{DynamicResource T_E24C63}" BorderThickness="1"
                       Foreground="{DynamicResource T_FF7886}" FontSize="15" FontWeight="SemiBold"
-                      Click="TelegramDisconnectClicked"/>
+                      Click="TelegramDisconnectClicked">
+                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                  <Path Width="20" Height="20" Stretch="Uniform" Data="M 9,4 H 5 V 20 H 9 M 16,8 L 20,12 L 16,16 M 20,12 H 9" Stroke="{DynamicResource T_FF7886}" StrokeThickness="2" StrokeLineCap="Round" StrokeJoin="Round"/>
+                  <TextBlock Text="Log Out" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
             </StackPanel>
 
             <ContentControl x:Name="AudibleAccountDetailContent" IsVisible="False"/>
@@ -2630,7 +2634,7 @@
                 </Button>
                 <Button FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding MenuCanUploadToTelegram}" Click="TelegramUploadFromMenuClicked" ToolTip.Tip="Upload to Telegram">
                   <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
-                    <Path Grid.Column="0" Data="{StaticResource TelegramSendIconGeometry}" Width="20" Height="20" Stretch="Uniform" Stroke="{DynamicResource T_E4E6F0}" StrokeThickness="1.5" StrokeLineCap="Flat" StrokeJoin="Miter" VerticalAlignment="Center"/>
+                    <Path Fill="{DynamicResource T_E4E6F0}" Grid.Column="0" Data="{StaticResource TelegramSendIconGeometry}" Width="20" Height="20" Stretch="Uniform" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="Upload to Telegram" VerticalAlignment="Center"/>
                   </Grid>
                 </Button>
@@ -2860,7 +2864,7 @@
           <TextBlock Text="Choose which service you want to connect to VØRATH."
                      FontSize="13" Opacity="0.72" TextWrapping="Wrap"/>
           <Button MinHeight="88" Padding="14" Background="{DynamicResource T_211B31}" BorderBrush="{DynamicResource T_69568D}"
-                  BorderThickness="1" CornerRadius="16" Click="AudibleAddAccountClicked">
+                  BorderThickness="1" CornerRadius="16" IsVisible="{Binding ShowAddAudible}" Click="AudibleAddAccountClicked">
             <Grid ColumnDefinitions="58,*,Auto" ColumnSpacing="12">
               <Border Grid.Column="0" Width="52" Height="52" CornerRadius="14" Background="{DynamicResource T_30233F}"
                       VerticalAlignment="Center">
@@ -2876,12 +2880,11 @@
             </Grid>
           </Button>
           <Button MinHeight="88" Padding="14" Background="{DynamicResource T_18243A}" BorderBrush="{DynamicResource T_355A83}"
-                  BorderThickness="1" CornerRadius="16" Click="TelegramAddAccountClicked">
+                  BorderThickness="1" CornerRadius="16" IsVisible="{Binding IsTelegramSignedOut}" Click="TelegramAddAccountClicked">
             <Grid ColumnDefinitions="58,*,Auto" ColumnSpacing="12">
-              <Border Grid.Column="0" Width="52" Height="52" CornerRadius="26" Background="{DynamicResource T_173B63}"
+              <Border Grid.Column="0" Width="52" Height="52" CornerRadius="26" Background="#229ED9"
                       VerticalAlignment="Center">
-                <Path Data="{StaticResource TelegramSendIconGeometry}" Width="25" Height="25" Stretch="Uniform"
-                      Stroke="{DynamicResource T_FFFFFF}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                <Path Fill="{DynamicResource T_FFFFFF}" Data="{StaticResource TelegramSendIconGeometry}" Width="25" Height="25" Stretch="Uniform"
                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
               </Border>
               <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">

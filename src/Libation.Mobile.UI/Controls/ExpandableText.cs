@@ -10,23 +10,23 @@ namespace Libation.Mobile.UI.Controls;
 public sealed class ExpandableText : UserControl
 {
     public static readonly StyledProperty<string?> TextProperty = AvaloniaProperty.Register<ExpandableText, string?>(nameof(Text));
-    private const int CollapsedLines = 4;
+    private const int CollapsedLines = 6;
     private const int LongTextLength = 200;
 
-    private readonly TextBlock _text = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 25, FontSize = 15, Opacity = 0.92 };
+    private readonly TextBlock _text = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 24, FontSize = 15, Opacity = 0.92 };
+    private readonly TextBlock _more = new();
     private bool _expanded;
 
     public ExpandableText()
     {
-        var card = new Border
+        _more.FontSize = 13; _more.FontWeight = FontWeight.SemiBold; _more.Margin = new Thickness(0, 6, 0, 0);
+        _more.Foreground = new SolidColorBrush(Color.Parse(ThemeMap.Map("#A68CFF")));
+        var card = new StackPanel
         {
-            Background = new SolidColorBrush(Color.Parse(ThemeMap.Map("#1B1530"))),
-            BorderBrush = new SolidColorBrush(Color.Parse(ThemeMap.Map("#3D3157"))),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(16, 14),
+            Spacing = 0,
             Cursor = new Cursor(StandardCursorType.Hand),
-            Child = _text
+            Background = Brushes.Transparent,
+            Children = { _text, _more }
         };
         // Tap the text to read all of it; tap it again to fold it back.
         card.Tapped += (_, _) => { if (IsLong()) { _expanded = !_expanded; Refresh(); } };
@@ -53,6 +53,8 @@ public sealed class ExpandableText : UserControl
         var isLong = IsLong();
         _text.Text = Text ?? string.Empty;
         _text.MaxLines = isLong && !_expanded ? CollapsedLines : 0;
+        _more.IsVisible = isLong;
+        _more.Text = _expanded ? "Show less ▴" : "Show more ▾";
         _text.TextTrimming = isLong && !_expanded ? TextTrimming.CharacterEllipsis : TextTrimming.None;
     }
 }

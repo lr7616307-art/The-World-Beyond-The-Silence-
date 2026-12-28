@@ -72,6 +72,33 @@ internal static class AudibleSignInPanel
         }
     }
 
+    private static Avalonia.Controls.Shapes.Path FactIcon(string data, int row) => new()
+    {
+        [Grid.RowProperty] = row,
+        Width = 20,
+        Height = 20,
+        Stretch = Stretch.Uniform,
+        Data = Geometry.Parse(data),
+        Stroke = Brush("#E8DDF6"),
+        StrokeThickness = 1.7,
+        StrokeLineCap = PenLineCap.Round,
+        StrokeJoin = PenLineJoin.Round,
+        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+    };
+
+    private static StackPanel LogOutContent() => new()
+    {
+        Orientation = Avalonia.Layout.Orientation.Horizontal,
+        Spacing = 10,
+        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+        Children =
+        {
+            new Avalonia.Controls.Shapes.Path { Width = 20, Height = 20, Stretch = Stretch.Uniform, Data = Geometry.Parse("M 9,4 H 5 V 20 H 9 M 16,8 L 20,12 L 16,16 M 20,12 H 9"),
+                Stroke = Brush("#FF7886"), StrokeThickness = 2, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round },
+            new TextBlock { Text = "Log Out", FontSize = 15, FontWeight = FontWeight.SemiBold, Foreground = Brush("#FF7886"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }
+        }
+    };
+
     private static Border StatusBadge(AudibleSignInViewModel viewModel)
     {
         var label = BoundText(viewModel, nameof(viewModel.ConnectionStatusLabel), 11, FontWeight.SemiBold, "#8EE3A8");
@@ -129,34 +156,16 @@ internal static class AudibleSignInPanel
 
         var facts = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,1,*"),
+            ColumnDefinitions = new ColumnDefinitions("26,*"),
+            RowDefinitions = new RowDefinitions("Auto,Auto"),
+            RowSpacing = 10,
             ColumnSpacing = 8,
             Margin = new Thickness(0, 12, 0, 0)
         };
-        facts.Children.Add(new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 8,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-            Children =
-            {
-                new TextBlock { Text = "▤", FontSize = 19, Foreground = Brush("#E8DDF6") },
-                count
-            }
-        });
-        facts.Children.Add(new Border { [Grid.ColumnProperty] = 1, Width = 1, Background = Brush("#40304F") });
-        facts.Children.Add(new StackPanel
-        {
-            [Grid.ColumnProperty] = 2,
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 7,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-            Children =
-            {
-                new TextBlock { Text = "↻", FontSize = 21, Foreground = Brush("#E8DDF6"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
-                new Border { Child = lastSync, MaxWidth = 150, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }
-            }
-        });
+        facts.Children.Add(FactIcon("M 4,5 H 20 M 4,10 H 20 M 4,15 H 20 M 4,20 H 14", 0));
+        facts.Children.Add(new Border { [Grid.ColumnProperty] = 1, [Grid.RowProperty] = 0, Child = count, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+        facts.Children.Add(FactIcon("M 20,12 A 8,8 0 1 1 17.7,6.3 M 20,3 V 8 H 15", 1));
+        facts.Children.Add(new Border { [Grid.ColumnProperty] = 1, [Grid.RowProperty] = 1, Child = lastSync, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
 
         var card = new Border
         {
@@ -396,7 +405,7 @@ internal static class AudibleSignInPanel
 
         var signOut = new Button
         {
-            Content = "⇥   Log Out",
+            Content = LogOutContent(),
             MinHeight = 52,
             FontSize = 15,
             FontWeight = FontWeight.SemiBold,
