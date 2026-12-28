@@ -968,8 +968,22 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
                 status.Report(label + "…");
                 var local = await pending!;
                 pending = i + 1 < total ? Prepare(i + 1) : null;
-                await SendFileAsync(client, chat, "document", local, null, request.PlainFile,
-                    new ImmediateProgress(sent => status.Report(sent > 0 ? $"{label}: {sent / (1024 * 1024)} MB sent" : label)), cancellationToken);
+                var sendProgress = new ImmediateProgress(sent => status.Report(sent > 0 ? $"{label}: {sent / (1024 * 1024)} MB sent" : label));
+                var playable = !request.PlainFile && new[] { ".mp3", ".m4a", ".m4b", ".aac", ".ogg", ".opus", ".flac" }.Contains(Path.GetExtension(local).ToLowerInvariant());
+                if (playable)
+                {
+                    // A playable music message (player, title, author) instead of a plain document.
+                    var audioTitle = total == 1 ? request.Title : $"{request.Title} – Part {i + 1}";
+                    var extra = new Dictionary<string, object?> { ["title"] = audioTitle, ["performer"] = request.Author };
+                    try { await SendFileAsync(client, chat, "audio", local, null, false, sendProgress, cancellationToken, extra); }
+                    catch (Exception audioException) when (audioException is not OperationCanceledException)
+                    {
+                        DiagnosticLog.Write("Telegram audio send failed, sending as a document: " + audioException.Message);
+                        await SendFileAsync(client, chat, "document", local, null, false, sendProgress, cancellationToken);
+                    }
+                }
+                else
+                    await SendFileAsync(client, chat, "document", local, null, request.PlainFile, sendProgress, cancellationToken);
                 // Keep the content-addressed staged file. Reusing this exact path lets TDLib
                 // find its persisted file node and any still-valid partial remote upload.
                 request.OnPartSent?.Invoke(i + 1);
@@ -990,8 +1004,15 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
     /// </summary>
     private static int _fileShape;
 
-    private static Dictionary<string, object?> FileContent(string kind, string path, int shape, Dictionary<string, object?>? caption, bool plain)
+    private static Dictionary<string, object?> FileContent(string kind, string path, int shape, Dictionary<string, object?>? caption, bool plain, Dictionary<string, object?>? extra = null)
     {
+        if (kind == "audio")
+        {
+            var audio = Td.Obj("inputMessageAudio", ("audio", Td.Obj("inputFileLocal", ("path", path))));
+            if (extra is not null) foreach (var pair in extra) audio[pair.Key] = pair.Value;
+            if (caption is not null) audio["caption"] = caption;
+            return audio;
+        }
         var local = Td.Obj("inputFileLocal", ("path", path));
         object? inner = shape switch
         {
@@ -1005,7 +1026,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
         return content;
     }
 
-    private async Task SendFileAsync(TdClient client, ChatEntry chat, string kind, string path, Dictionary<string, object?>? caption, bool plain, IProgress<long>? progress, CancellationToken token)
+    private async Task SendFileAsync(TdClient client, ChatEntry chat, string kind, string path, Dictionary<string, object?>? caption, bool plain, IProgress<long>? progress, CancellationToken token, Dictionary<string, object?>? extra = null)
     {
         Exception? last = null;
         for (var attempt = 0; attempt < 3; attempt++)
@@ -1013,7 +1034,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             var shape = (_fileShape + attempt) % 3;
             try
             {
-                await SendAndWaitAsync(client, chat, FileContent(kind, path, shape, caption, plain), progress, token);
+                await SendAndWaitAsync(client, chat, FileContent(kind, path, shape, caption, plain, extra), progress, token);
                 _fileShape = shape;
                 return;
             }
@@ -1060,7 +1081,13 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
             }
 
             hash = Convert.ToHexString(digest.GetHashAndReset()).ToLowerInvariant();
-            var destination = Path.Combine(account.UploadDirectory, hash + extension);
+            // Same content always lands on the same path (so a retry can reuse the partial upload), and the
+            // folder is named by the content while the file keeps its real name, which is what Telegram shows.
+            var shownName = new string(sourceName.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch).ToArray()).Trim();
+            if (shownName.Length == 0) shownName = hash + extension;
+            var folder = Path.Combine(account.UploadDirectory, hash);
+            Directory.CreateDirectory(folder);
+            var destination = Path.Combine(folder, shownName);
             if (File.Exists(destination))
             {
                 var existing = new FileInfo(destination);
