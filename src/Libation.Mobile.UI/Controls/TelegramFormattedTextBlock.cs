@@ -9,7 +9,7 @@ namespace Libation.Mobile.UI.Controls;
 /// <summary>Renders Telegram formatting entities inside one wrapping TextBlock without converting message text to markup.</summary>
 public sealed class TelegramFormattedTextBlock : TextBlock
 {
-    private static readonly IBrush LinkBrush = new SolidColorBrush(Color.Parse("#8FCBFF"));
+    private static readonly IBrush LinkBrush = new SolidColorBrush(Color.Parse(ThemeMap.Map("#8FCBFF")));
 
     public static readonly StyledProperty<string?> MessageTextProperty =
         AvaloniaProperty.Register<TelegramFormattedTextBlock, string?>(nameof(MessageText));
@@ -158,7 +158,7 @@ public sealed class TelegramFormattedTextBlock : TextBlock
             Content = label,
             Padding = new Thickness(3, 0),
             Margin = new Thickness(0),
-            Background = new SolidColorBrush(Color.Parse("#40556A")),
+            Background = new SolidColorBrush(Color.Parse(ThemeMap.Map("#40556A"))),
             BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(4),
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center

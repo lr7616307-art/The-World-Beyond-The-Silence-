@@ -2276,9 +2276,9 @@ public partial class MainView : UserControl
             var button = this.FindControl<Button>(name);
             if (button is null) continue;
             var active = string.Equals(value, selected, StringComparison.OrdinalIgnoreCase);
-            button.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? "#6036A5" : "#0F0E18"));
-            button.BorderBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? "#A68CFF" : "#51436F"));
-            button.Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? "#FFFFFF" : "#E4E6F0"));
+            button.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? ThemeMap.Map("#6036A5") : ThemeMap.Map("#0F0E18")));
+            button.BorderBrush = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? ThemeMap.Map("#A68CFF") : ThemeMap.Map("#51436F")));
+            button.Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(active ? ThemeMap.Map("#FFFFFF") : ThemeMap.Map("#E4E6F0")));
         }
     }
 

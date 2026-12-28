@@ -14,7 +14,7 @@ namespace Libation.Mobile.UI.Views;
 /// </summary>
 internal static class AudibleSignInPanel
 {
-    private static IBrush Brush(string color) => new SolidColorBrush(Color.Parse(color));
+    private static IBrush Brush(string color) => new SolidColorBrush(ThemeMap.Color(color));
 
     private static Control Icon(string geometry, double size = 20)
         => new Avalonia.Controls.Shapes.Path
@@ -38,7 +38,7 @@ internal static class AudibleSignInPanel
             FontSize = size,
             FontWeight = weight,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = foreground is null ? Brushes.White : Brush(foreground)
+            Foreground = foreground is null ? ThemeMap.Brush("#FFFFFF") : Brush(foreground)
         };
         text.Bind(TextBlock.TextProperty, new Binding(property) { Source = viewModel });
         return text;
@@ -168,8 +168,8 @@ internal static class AudibleSignInPanel
                 EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
                 GradientStops =
                 {
-                    new GradientStop { Color = Color.Parse("#171021"), Offset = 0 },
-                    new GradientStop { Color = Color.Parse("#0D0A14"), Offset = 1 }
+                    new GradientStop { Color = Color.Parse(ThemeMap.Map("#171021")), Offset = 0 },
+                    new GradientStop { Color = Color.Parse(ThemeMap.Map("#0D0A14")), Offset = 1 }
                 }
             },
             BorderBrush = Brush("#5B3B78"),
@@ -282,8 +282,8 @@ internal static class AudibleSignInPanel
                 EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
                 GradientStops =
                 {
-                    new GradientStop { Color = Color.Parse("#21150C"), Offset = 0 },
-                    new GradientStop { Color = Color.Parse("#0E0A12"), Offset = 1 }
+                    new GradientStop { Color = Color.Parse(ThemeMap.Map("#21150C")), Offset = 0 },
+                    new GradientStop { Color = Color.Parse(ThemeMap.Map("#0E0A12")), Offset = 1 }
                 }
             },
             Child = new Grid

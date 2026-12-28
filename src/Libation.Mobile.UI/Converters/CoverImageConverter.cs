@@ -12,9 +12,9 @@ public sealed class ListeningStatusBackgroundConverter : IValueConverter
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         => value?.ToString() switch
         {
-            "Finished" => Brush.Parse("#2EAD65"),
-            "In progress" => Brush.Parse("#C63E46"),
-            _ => Brush.Parse("#C17A18")
+            "Finished" => Brush.Parse(ThemeMap.Map("#2EAD65")),
+            "In progress" => Brush.Parse(ThemeMap.Map("#C63E46")),
+            _ => Brush.Parse(ThemeMap.Map("#C17A18"))
         };
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

@@ -38,16 +38,16 @@ public sealed class AsyncCoverImage : Panel
 
     public static void ReleaseCache() => CoverLoader.ReleaseCache();
 
-    private static readonly IBrush PlaceholderBackground = new SolidColorBrush(Color.Parse("#2A2545"));
+    private static readonly IBrush PlaceholderBackground = new SolidColorBrush(Color.Parse(ThemeMap.Map("#2A2545")));
     private static readonly IBrush LoadingBackground = new LinearGradientBrush
     {
         StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
         EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-        GradientStops = { new GradientStop(Color.Parse("#3B2A8F"), 0), new GradientStop(Color.Parse("#17102F"), 1) }
+        GradientStops = { new GradientStop(Color.Parse(ThemeMap.Map("#3B2A8F")), 0), new GradientStop(Color.Parse(ThemeMap.Map("#17102F")), 1) }
     };
-    private static readonly IBrush IconStroke = new SolidColorBrush(Color.Parse("#D8CCF2"));
-    private static readonly IBrush Accent = new SolidColorBrush(Color.Parse("#A68CFF"));
-    private static readonly IBrush Track = new SolidColorBrush(Color.Parse("#332A52"));
+    private static readonly IBrush IconStroke = new SolidColorBrush(Color.Parse(ThemeMap.Map("#D8CCF2")));
+    private static readonly IBrush Accent = new SolidColorBrush(Color.Parse(ThemeMap.Map("#A68CFF")));
+    private static readonly IBrush Track = new SolidColorBrush(Color.Parse(ThemeMap.Map("#332A52")));
 
     // One timer drives every visible spinner, and only while at least one cover is loading.
     private static readonly HashSet<AsyncCoverImage> Spinning = new();

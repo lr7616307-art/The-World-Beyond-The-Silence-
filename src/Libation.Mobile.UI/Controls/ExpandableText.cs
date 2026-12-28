@@ -20,8 +20,8 @@ public sealed class ExpandableText : UserControl
     {
         var card = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#1B1530")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#3D3157")),
+            Background = new SolidColorBrush(Color.Parse(ThemeMap.Map("#1B1530"))),
+            BorderBrush = new SolidColorBrush(Color.Parse(ThemeMap.Map("#3D3157"))),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(14),
             Padding = new Thickness(16, 14),

@@ -87,9 +87,9 @@ public sealed partial class MainViewModel
     public bool IsLibriVoxListView => !_isLibriVoxGridView;
     public Avalonia.Media.IBrush LibriVoxListButtonBackground => _isLibriVoxGridView
         ? Avalonia.Media.Brushes.Transparent
-        : new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#7045B8"));
+        : new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(ThemeMap.Map("#7045B8")));
     public Avalonia.Media.IBrush LibriVoxGridButtonBackground => _isLibriVoxGridView
-        ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#7045B8"))
+        ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(ThemeMap.Map("#7045B8")))
         : Avalonia.Media.Brushes.Transparent;
     public string LibriVoxResultsHeading => string.IsNullOrWhiteSpace(_librivoxActiveQuery) ? "Latest Audiobooks" : "Search Results";
     public string LibriVoxResultsSubtitle => $"{LibriVoxResults.Count} audiobooks loaded";

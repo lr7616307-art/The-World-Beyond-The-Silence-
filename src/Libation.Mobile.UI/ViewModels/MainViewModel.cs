@@ -524,8 +524,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool CanLoadMoreAudiobookBay => !_audiobookBayBusy && (_audiobookBayNextPageNumber is not null || _audiobookBayPendingListings.Count > 0);
     public bool IsAudiobookBayGridView => _audiobookBayGridView;
     public bool IsAudiobookBayListView => !_audiobookBayGridView;
-    public Avalonia.Media.IBrush AudiobookBayListButtonBackground => _audiobookBayGridView ? Avalonia.Media.Brushes.Transparent : new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#7045B8"));
-    public Avalonia.Media.IBrush AudiobookBayGridButtonBackground => _audiobookBayGridView ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#7045B8")) : Avalonia.Media.Brushes.Transparent;
+    public Avalonia.Media.IBrush AudiobookBayListButtonBackground => _audiobookBayGridView ? Avalonia.Media.Brushes.Transparent : new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(ThemeMap.Map("#7045B8")));
+    public Avalonia.Media.IBrush AudiobookBayGridButtonBackground => _audiobookBayGridView ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(ThemeMap.Map("#7045B8"))) : Avalonia.Media.Brushes.Transparent;
     public string AudiobookBayResultsHeading => string.IsNullOrWhiteSpace(_audiobookBayActiveQuery) ? "Latest Audiobooks" : "Search Results";
     public string AudiobookBayResultsSubtitle => $"{AudiobookBaySearchResults.Count} audiobook(s) loaded";
     public void SetAudiobookBayGridView(bool grid)

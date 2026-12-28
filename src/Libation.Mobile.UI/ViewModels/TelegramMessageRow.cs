@@ -9,11 +9,11 @@ namespace Libation.Mobile.UI.ViewModels;
 /// <summary>One message in a chat, drawn like a Telegram X bubble: text, photo, or an audio / zip file card.</summary>
 public sealed class TelegramMessageRow(TelegramChatMessage message, bool showSender, string replyText = "", string replyTitle = "", bool isSearchMatch = false) : INotifyPropertyChanged
 {
-    private static readonly IBrush Mine = new SolidColorBrush(Color.Parse("#2B5278"));
-    private static readonly IBrush Theirs = new SolidColorBrush(Color.Parse("#182533"));
-    private static readonly IBrush PickedRow = new SolidColorBrush(Color.Parse("#553390EC"));
-    private static readonly IBrush SearchMatchBorder = new SolidColorBrush(Color.Parse("#A68CFF"));
-    private static readonly IBrush NormalBubbleBorder = new SolidColorBrush(Color.Parse("#304252"));
+    private static readonly IBrush Mine = new SolidColorBrush(Color.Parse(ThemeMap.Map("#2B5278")));
+    private static readonly IBrush Theirs = new SolidColorBrush(Color.Parse(ThemeMap.Map("#182533")));
+    private static readonly IBrush PickedRow = new SolidColorBrush(Color.Parse(ThemeMap.Map("#553390EC")));
+    private static readonly IBrush SearchMatchBorder = new SolidColorBrush(Color.Parse(ThemeMap.Map("#A68CFF")));
+    private static readonly IBrush NormalBubbleBorder = new SolidColorBrush(Color.Parse(ThemeMap.Map("#304252")));
     private static readonly IBrush Clear = Brushes.Transparent;
     private static readonly string[] SenderColors = ["#FF8A80", "#A5D6A7", "#FFD180", "#80D8FF", "#CFB3FF", "#F48FB1", "#80CBC4", "#FFAB91"];
     private bool _isSelected, _selectMode, _showDate;
