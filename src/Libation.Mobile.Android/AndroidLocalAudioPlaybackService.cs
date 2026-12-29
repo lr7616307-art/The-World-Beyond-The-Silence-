@@ -86,6 +86,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     private float _playbackSpeed = 1f;
     private Handler? _checkpointHandler;
     private Java.Lang.Runnable? _checkpointRunnable;
+    private Java.Lang.Runnable? _tickRunnable;
     private Java.Lang.Runnable? _pauseGraceRunnable;
     private Java.Lang.Runnable? _sleepTimerRunnable;
     private long? _sleepDeadlineUtcTicks;
@@ -185,6 +186,14 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
                 _checkpointHandler?.PostDelayed(_checkpointRunnable, 5_000);
         });
         _checkpointHandler.PostDelayed(_checkpointRunnable, 5_000);
+        // While playing, refresh the notification every 2 seconds so a chapter that ends by itself,
+        // and the progress bar, update without needing a pause or a skip.
+        _tickRunnable = new Java.Lang.Runnable(() =>
+        {
+            try { if (_player?.PlayWhenReady == true) UpdateNotification(); } catch (Exception) { }
+            if (_tickRunnable is not null) _checkpointHandler?.PostDelayed(_tickRunnable, 2_000);
+        });
+        _checkpointHandler.PostDelayed(_tickRunnable, 2_000);
         Libation.Mobile.Core.PlayerSettingsStore.Changed += OnPlayerSettingsChanged;
         RestoreSleepTimer();
         _sleepTimerRunnable = new Java.Lang.Runnable(CheckSleepTimer);
@@ -663,6 +672,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public void OnIsPlayingChanged(bool isPlaying)
     {
         SavePlaybackSnapshot();
+        UpdateNotification();
         PublishPlaybackState();
     }
 
@@ -1141,6 +1151,19 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         _lastSessionMetadataKey = null;
     }
 
+    private bool _forceSwipeable;
+    private int _lastTickChapterStart = int.MinValue;
+
+    private int SkipIcon(string direction, int seconds, int fallback)
+    {
+        try
+        {
+            var id = Resources?.GetIdentifier($"ic_skip_{direction}_{seconds}", "drawable", PackageName) ?? 0;
+            return id != 0 ? id : fallback;
+        }
+        catch (Exception) { return fallback; }
+    }
+
     private ChapterPlaybackInfo GetChapterPlaybackInfo()
     {
         var position = ReadPosition();
@@ -1201,11 +1224,6 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     private Notification BuildNotification()
     {
-        if (Libation.Mobile.Core.FeatureSettingsStore.Current.NotificationStyle == "card")
-        {
-            try { return BuildCardNotification(); }
-            catch (Exception) { /* fall back to the classic notification */ }
-        }
         var builder = Build.VERSION.SdkInt >= BuildVersionCodes.O
             ? new Notification.Builder(this, ChannelId)
             : new Notification.Builder(this);
@@ -1213,7 +1231,8 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         var contentPendingIntent = PendingIntent.GetActivity(
             this, 4102, launchIntent,
             PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
-        var isPlaying = _player?.IsPlaying == true;
+        // PlayWhenReady is the user's intent; IsPlaying is briefly false while buffering and made the button flip.
+        var isPlaying = _player?.PlayWhenReady == true;
         var action = isPlaying ? ActionPause : ActionResume;
         var actionLabel = isPlaying ? "Pause" : "Play";
         var actionIcon = isPlaying
@@ -1260,21 +1279,44 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             .SetContentText(chapter.Title)
             .SetContentIntent(contentPendingIntent)
             .SetDeleteIntent(dismissPendingIntent)
-            .SetOngoing(_player?.PlayWhenReady == true || IsPauseGracePeriod())
+            .SetOngoing(!_forceSwipeable && (_player?.PlayWhenReady == true || IsPauseGracePeriod()))
             .SetOnlyAlertOnce(true)
             .SetVisibility(NotificationVisibility.Public)
             .SetCategory(Notification.CategoryTransport)
-            .AddAction(global::Android.Resource.Drawable.IcMediaPrevious, "Previous chapter", previousPendingIntent)
-            .AddAction(global::Android.Resource.Drawable.IcMediaRew, $"−{Libation.Mobile.Core.PlayerSettingsStore.Current.SkipBackSeconds} sec", rewindPendingIntent)
-            .AddAction(actionIcon, actionLabel, controlPendingIntent)
-            .AddAction(global::Android.Resource.Drawable.IcMediaFf, $"+{Libation.Mobile.Core.PlayerSettingsStore.Current.SkipForwardSeconds} sec", forwardPendingIntent)
-            .AddAction(global::Android.Resource.Drawable.IcMediaNext, "Next chapter", nextPendingIntent);
+            ;
+        var skipSettings = Libation.Mobile.Core.PlayerSettingsStore.Current;
+        var backIcon = SkipIcon("back", skipSettings.SkipBackSeconds, global::Android.Resource.Drawable.IcMediaRew);
+        var forwardIcon = SkipIcon("fwd", skipSettings.SkipForwardSeconds, global::Android.Resource.Drawable.IcMediaFf);
+        var backLabel = $"−{skipSettings.SkipBackSeconds} sec";
+        var forwardLabel = $"+{skipSettings.SkipForwardSeconds} sec";
+        int[] compactActions;
+        if (skipSettings.NotificationPlayer == 1)
+        {
+            // Player 1: skip back, play/pause, skip forward, save note. No chapter buttons.
+            var noteIntent = new Intent(this, typeof(AndroidLocalAudioPlaybackService)).SetAction(ActionSaveNote);
+            var notePendingIntent = PendingIntent.GetService(this, 4111, noteIntent, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
+            builder.AddAction(backIcon, backLabel, rewindPendingIntent)
+                .AddAction(actionIcon, actionLabel, controlPendingIntent)
+                .AddAction(forwardIcon, forwardLabel, forwardPendingIntent)
+                .AddAction(Resource.Drawable.ic_note_star_plus, "Save note", notePendingIntent);
+            compactActions = new[] { 0, 1, 2 };
+        }
+        else
+        {
+            // Player 2: previous chapter, skip back, play/pause, skip forward, next chapter. No save-note button.
+            builder.AddAction(global::Android.Resource.Drawable.IcMediaPrevious, "Previous chapter", previousPendingIntent)
+                .AddAction(backIcon, backLabel, rewindPendingIntent)
+                .AddAction(actionIcon, actionLabel, controlPendingIntent)
+                .AddAction(forwardIcon, forwardLabel, forwardPendingIntent)
+                .AddAction(global::Android.Resource.Drawable.IcMediaNext, "Next chapter", nextPendingIntent);
+            compactActions = new[] { 1, 2, 3 };
+        }
         if (_coverBitmap is not null) builder.SetLargeIcon(_coverBitmap);
         // Android's media style gives the expanded notification a dedicated artwork area.
         UpdateMediaSession(chapter);
         builder.SetStyle(new Notification.MediaStyle()
             .SetMediaSession(_mediaSession?.SessionToken)
-            .SetShowActionsInCompactView(1, 2, 3));
+            .SetShowActionsInCompactView(compactActions));
         // Paused keeps the same value (no reset); an unknown duration shows no bar instead of a wrong one.
         if (chapter.DurationMilliseconds > 0)
         {
@@ -1285,92 +1327,6 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         else
             builder.SetProgress(0, 0, false);
         return builder.Build();
-    }
-
-    private Notification BuildCardNotification()
-    {
-        var builder = Build.VERSION.SdkInt >= BuildVersionCodes.O
-            ? new Notification.Builder(this, ChannelId)
-            : new Notification.Builder(this);
-        var launchIntent = new Intent(this, typeof(MainActivity)).PutExtra("open_player", true).SetFlags(ActivityFlags.NewTask | ActivityFlags.SingleTop);
-        var contentPendingIntent = PendingIntent.GetActivity(this, 4102, launchIntent, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
-        var isPlaying = _player?.IsPlaying == true;
-        PendingIntent Svc(int code, string action, bool foreground = false)
-        {
-            var i = new Intent(this, typeof(AndroidLocalAudioPlaybackService)).SetAction(action);
-            return foreground && Build.VERSION.SdkInt >= BuildVersionCodes.O
-                ? PendingIntent.GetForegroundService(this, code, i, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)!
-                : PendingIntent.GetService(this, code, i, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)!;
-        }
-        var play = Svc(4103, isPlaying ? ActionPause : ActionResume, !isPlaying);
-        var back = Svc(4104, ActionRewind);
-        var fwd = Svc(4105, ActionForward);
-        var mark = Svc(4111, ActionSaveNote);
-        var dismiss = Svc(4108, ActionDismissNotification);
-
-        var chapter = GetChapterPlaybackInfo();
-        var palette = CardPalette.From(_coverBitmap);
-        var settings = Libation.Mobile.Core.PlayerSettingsStore.Current;
-
-        RemoteViews Fill(int layout, bool big)
-        {
-            var rv = new RemoteViews(PackageName, layout);
-            rv.SetInt(Resource.Id.card_bg, "setColorFilter", palette.Background);
-            rv.SetInt(Resource.Id.card_fade, "setColorFilter", palette.Background);
-            if (_coverBitmap is not null) rv.SetImageViewBitmap(Resource.Id.card_cover, _coverBitmap);
-            rv.SetTextViewText(Resource.Id.card_chapter, string.IsNullOrWhiteSpace(chapter.Title) ? _title : chapter.Title);
-            rv.SetTextColor(Resource.Id.card_chapter, new global::Android.Graphics.Color(palette.Title));
-            rv.SetTextViewText(Resource.Id.card_book, _title);
-            rv.SetTextColor(Resource.Id.card_book, new global::Android.Graphics.Color(palette.Accent));
-            rv.SetImageViewResource(Resource.Id.card_play, isPlaying ? Resource.Drawable.card_pause : Resource.Drawable.card_play);
-            rv.SetInt(Resource.Id.card_play, "setColorFilter", palette.Title);
-            rv.SetOnClickPendingIntent(Resource.Id.card_play, play);
-            if (big)
-            {
-                rv.SetTextViewText(Resource.Id.card_source, "VØRATH");
-                rv.SetTextColor(Resource.Id.card_source, new global::Android.Graphics.Color(palette.Title));
-                rv.SetInt(Resource.Id.card_back, "setColorFilter", palette.Title);
-                rv.SetInt(Resource.Id.card_fwd, "setColorFilter", palette.Title);
-                rv.SetInt(Resource.Id.card_mark, "setColorFilter", palette.Title);
-                rv.SetTextViewText(Resource.Id.card_back_text, settings.SkipBackSeconds.ToString());
-                rv.SetTextViewText(Resource.Id.card_fwd_text, settings.SkipForwardSeconds.ToString());
-                rv.SetTextColor(Resource.Id.card_back_text, new global::Android.Graphics.Color(palette.Title));
-                rv.SetTextColor(Resource.Id.card_fwd_text, new global::Android.Graphics.Color(palette.Title));
-                rv.SetOnClickPendingIntent(Resource.Id.card_back_box, back);
-                rv.SetOnClickPendingIntent(Resource.Id.card_fwd_box, fwd);
-                rv.SetOnClickPendingIntent(Resource.Id.card_mark, mark);
-                var max = (int)Math.Min(Math.Max(chapter.DurationMilliseconds, 0), int.MaxValue);
-                var value = (int)Math.Clamp(chapter.ElapsedMilliseconds, 0L, Math.Max(max, 0));
-                rv.SetProgressBar(Resource.Id.card_progress, Math.Max(max, 1), value, false);
-                rv.SetTextViewText(Resource.Id.card_elapsed, ClockText(chapter.ElapsedMilliseconds));
-                rv.SetTextViewText(Resource.Id.card_total, max > 0 ? ClockText(max) : string.Empty);
-                rv.SetTextColor(Resource.Id.card_elapsed, new global::Android.Graphics.Color(palette.Title));
-                rv.SetTextColor(Resource.Id.card_total, new global::Android.Graphics.Color(palette.Title));
-            }
-            return rv;
-        }
-
-        builder.SetSmallIcon(Resource.Drawable.ic_voroth_notification_playing)
-            .SetContentTitle(_title)
-            .SetContentText(chapter.Title)
-            .SetContentIntent(contentPendingIntent)
-            .SetDeleteIntent(dismiss)
-            .SetOngoing(_player?.PlayWhenReady == true || IsPauseGracePeriod())
-            .SetOnlyAlertOnce(true)
-            .SetVisibility(NotificationVisibility.Public)
-            .SetCategory(Notification.CategoryTransport)
-            .SetCustomContentView(Fill(Resource.Layout.notification_card_small, false))
-            .SetCustomBigContentView(Fill(Resource.Layout.notification_card, true));
-        if (_coverBitmap is not null) builder.SetLargeIcon(_coverBitmap);
-        // The media session keeps lock-screen and headset controls working with the card style too.
-        UpdateMediaSession(chapter);
-        return builder.Build();
-    }
-
-    private static string ClockText(long milliseconds)
-    {
-        var t = TimeSpan.FromMilliseconds(Math.Max(0, milliseconds));
-        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}";
     }
 
     /// <summary>Saves a note at the live playback position. Works with the app closed; one tap makes one note.</summary>
@@ -1438,7 +1394,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         if (session is null || player is null)
             return;
 
-        var metadataKey = $"{_title}\0{chapter.Title}\0{chapter.DurationMilliseconds}\0{_coverImagePath}";
+        var metadataKey = $"{_title}\0{chapter.Title}\0{chapter.StartMilliseconds}\0{chapter.DurationMilliseconds}\0{_coverImagePath}";
         if (!string.Equals(metadataKey, _lastSessionMetadataKey, StringComparison.Ordinal))
         {
             var metadata = new NativeMediaMetadata.Builder()
@@ -1586,6 +1542,13 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         // dismisses it or after the player has already been released.
         if (_notificationDismissed || _player is null)
             return;
+        // An explicit pause must stamp its time before the notification is rebuilt; otherwise the first
+        // rebuild is swipeable for an instant, which flickers and detaches it.
+        if (!_player.PlayWhenReady && _pausedAtUtcTicks is null && _isForeground)
+            MarkPlaybackPaused();
+        else if (_player.PlayWhenReady && _pausedAtUtcTicks is not null)
+            ClearPlaybackPausedTimestamp();
+        _forceSwipeable = false;
 
         var notification = BuildNotification();
         var manager = (NotificationManager?)GetSystemService(NotificationService);
@@ -1802,6 +1765,28 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     public override IBinder? OnBind(Intent? intent) => null;
 
+    /// <summary>
+    /// When the service stops while paused, the notification stays and becomes swipeable; only the person removes it.
+    /// While playing it cannot stay (the player is going away), so it is removed.
+    /// </summary>
+    private void KeepOrRemoveNotificationOnStop()
+    {
+        try
+        {
+            if (!_notificationDismissed && _player is { PlayWhenReady: false })
+            {
+                _forceSwipeable = true;
+                var notification = BuildNotification();
+                try { StopForeground(StopForegroundFlags.Detach); } catch (Exception) { }
+                _isForeground = false;
+                ((NotificationManager?)GetSystemService(NotificationService))?.Notify(NotificationId, notification);
+                return;
+            }
+        }
+        catch (Exception) { }
+        RemoveNotificationNow();
+    }
+
     private void RemoveNotificationNow()
     {
         _notificationDismissed = true;
@@ -1814,7 +1799,7 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     {
         SavePlaybackSnapshot();
         StopPauseGraceTimer();
-        RemoveNotificationNow();
+        KeepOrRemoveNotificationOnStop();
         base.OnTaskRemoved(rootIntent);
         StopSelf();
     }
@@ -1829,13 +1814,15 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
             _checkpointHandler?.RemoveCallbacks(_checkpointRunnable);
         if (_sleepTimerRunnable is not null)
             _checkpointHandler?.RemoveCallbacks(_sleepTimerRunnable);
+        if (_tickRunnable is not null) _checkpointHandler?.RemoveCallbacks(_tickRunnable);
+        _tickRunnable?.Dispose(); _tickRunnable = null;
         _checkpointRunnable?.Dispose();
         _checkpointRunnable = null;
         _sleepTimerRunnable?.Dispose();
         _sleepTimerRunnable = null;
         _checkpointHandler = null;
         // Playback position is already checkpointed for next resume.
-        RemoveNotificationNow();
+        KeepOrRemoveNotificationOnStop();
         if (_mediaSession is not null) _mediaSession.Active = false;
         StopPlayer();
         _mediaSession?.SetCallback(null);

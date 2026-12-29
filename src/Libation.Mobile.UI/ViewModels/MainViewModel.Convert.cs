@@ -317,10 +317,8 @@ public sealed partial class MainViewModel
 public sealed partial class MainViewModel
 {
     public bool IsConversionSettingsPageVisible => IsSettingsTab && _settingsSubPage == "conversion" && !_isDownloadsPageVisible;
-    public bool IsNotificationSettingsPageVisible => IsSettingsTab && _settingsSubPage == "notification" && !_isDownloadsPageVisible;
 
     public void OpenConversionSettingsPage() => OpenSettingsSubPage("conversion");
-    public void OpenNotificationSettingsPage() => OpenSettingsSubPage("notification");
     private void OpenSettingsSubPage(string page)
     {
         _selectedTabIndex = 3;
@@ -340,13 +338,12 @@ public sealed partial class MainViewModel
     public string AutoSizeLabel => FeatureSettingsStore.Current.AutoOnlyAboveSize ? $"Over {FeatureSettingsStore.Current.AutoMinSizeMb} MB" : "Off";
     public string AutoChargingLabel => FeatureSettingsStore.Current.AutoOnlyWhileCharging ? "On" : "Off";
     public string AutoKeepLabel => FeatureSettingsStore.Current.AutoKeepOriginal ? "On" : "Off";
-    public string NotificationStyleLabel => FeatureSettingsStore.Current.NotificationStyle == "card" ? "Card" : "Classic";
 
     private void RaiseFeatureSettings()
     {
         foreach (var n in new[] { nameof(AutoConvertLabel), nameof(AutoFormatLabel), nameof(AutoQualityLabel), nameof(AutoSizeLabel),
-            nameof(AutoChargingLabel), nameof(AutoKeepLabel), nameof(NotificationStyleLabel),
-            nameof(IsConversionSettingsPageVisible), nameof(IsNotificationSettingsPageVisible) })
+            nameof(AutoChargingLabel), nameof(AutoKeepLabel),
+            nameof(IsConversionSettingsPageVisible) })
             OnPropertyChanged(n);
     }
 
@@ -369,9 +366,4 @@ public sealed partial class MainViewModel
     }
     public void ToggleAutoCharging() { FeatureSettingsStore.Update(s => s with { AutoOnlyWhileCharging = !s.AutoOnlyWhileCharging }); RaiseFeatureSettings(); }
     public void ToggleAutoKeep() { FeatureSettingsStore.Update(s => s with { AutoKeepOriginal = !s.AutoKeepOriginal }); RaiseFeatureSettings(); }
-    public void CycleNotificationStyle()
-    {
-        FeatureSettingsStore.Update(s => s with { NotificationStyle = s.NotificationStyle == "card" ? "classic" : "card" });
-        RaiseFeatureSettings();
-    }
 }

@@ -1975,7 +1975,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsSettingsHomeVisible));
         OnPropertyChanged(nameof(IsPlayerSettingsPageVisible));
         OnPropertyChanged(nameof(IsDownloadSettingsPageVisible));
-        OnPropertyChanged(nameof(IsConversionSettingsPageVisible)); OnPropertyChanged(nameof(IsNotificationSettingsPageVisible));
+        OnPropertyChanged(nameof(IsConversionSettingsPageVisible));
     }
 
     public void OpenBookDetails(string audiobookId)
@@ -2259,7 +2259,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public void OpenBookMenu(string audiobookId)
     {
         _menuBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId &&
-            (!AudiobookIds.IsAudible(book.Id) || book.HasPlayableAudio));
+            (!AudiobookIds.IsAudible(book.Id) || book.HasPlayableAudio || !string.IsNullOrWhiteSpace(book.AudioFilePath)));
         _isBookMenuVisible = _menuBook is not null;
         OnPropertyChanged(nameof(MenuBook)); OnPropertyChanged(nameof(MenuCanScan)); OnPropertyChanged(nameof(MenuAudioMissing)); OnPropertyChanged(nameof(MenuAudioPresent)); OnPropertyChanged(nameof(MenuCanConvert));
         OnPropertyChanged(nameof(IsMenuBookOwned)); OnPropertyChanged(nameof(IsMenuBookEditable));

@@ -1634,14 +1634,6 @@
                 </Grid>
               </Button>
             </Border>
-            <Border CornerRadius="14" Padding="0" Background="{DynamicResource T_171525}" BorderBrush="{DynamicResource T_302B45}" BorderThickness="1" IsVisible="{Binding IsSettingsHomeVisible}">
-              <Button Background="Transparent" BorderThickness="0" Padding="16,17" HorizontalContentAlignment="Stretch" Click="OpenNotificationSettingsClicked">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                  <TextBlock Text="Notification player" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                  <TextBlock Grid.Column="1" Text="›" FontSize="24" Foreground="{DynamicResource T_A68CFF}" VerticalAlignment="Center"/>
-                </Grid>
-              </Button>
-            </Border>
 <Border CornerRadius="16" Padding="16" Background="{DynamicResource T_0F0E18}" BorderBrush="{DynamicResource T_262338}" BorderThickness="1" IsVisible="{Binding IsDownloadSettingsPageVisible}">
               <StackPanel Spacing="11"><Grid ColumnDefinitions="Auto,*"><Button Content="‹" Width="44" Height="44" MinWidth="44" Padding="0,0,0,4" FontSize="30" FontWeight="Bold" Background="Transparent" BorderThickness="0" ToolTip.Tip="Back" Click="CloseSettingsSubPageClicked"/><TextBlock Grid.Column="1" Text="Download Settings" FontSize="26" FontWeight="ExtraBold" Margin="2,0,0,0" VerticalAlignment="Center"/></Grid>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
@@ -1747,19 +1739,17 @@
                 <TextBlock Text="You can always convert a single book by hand from its 3-dot menu on Home." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
               </StackPanel>
             </Border>
-            <Border CornerRadius="16" Padding="16" Background="{DynamicResource T_0F0E18}" BorderBrush="{DynamicResource T_262338}" BorderThickness="1" IsVisible="{Binding IsNotificationSettingsPageVisible}">
-              <StackPanel Spacing="11"><Grid ColumnDefinitions="Auto,*"><Button Content="‹" Width="44" Height="44" MinWidth="44" Padding="0,0,0,4" FontSize="30" FontWeight="Bold" Background="Transparent" BorderThickness="0" ToolTip.Tip="Back" Click="CloseSettingsSubPageClicked"/><TextBlock Grid.Column="1" Text="Notification player" FontSize="26" FontWeight="ExtraBold" Margin="2,0,0,0" VerticalAlignment="Center"/></Grid>
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center"><TextBlock Text="Player notification style" FontSize="14" FontWeight="SemiBold"/><TextBlock Text="{Binding NotificationStyleLabel}" FontSize="12" Foreground="{DynamicResource T_A68CFF}"/></StackPanel>
-                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="NotificationStyleClicked"/>
-                </Grid>
-                <TextBlock Text="Classic is the notification as it has always been. Card is a light card with the cover, skip buttons and a bookmark button." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
-                <Border Height="1" Background="{DynamicResource T_161424}" Margin="0,2"/>
-                <TextBlock Text="A change applies the next time something plays." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
-              </StackPanel>
-            </Border>
             <Border CornerRadius="16" Padding="16" Background="{DynamicResource T_0F0E18}" BorderBrush="{DynamicResource T_262338}" BorderThickness="1" IsVisible="{Binding IsPlayerSettingsPageVisible}">
               <StackPanel Spacing="11"><Grid ColumnDefinitions="Auto,*"><Button Content="‹" Width="44" Height="44" MinWidth="44" Padding="0,0,0,4" FontSize="30" FontWeight="Bold" Background="Transparent" BorderThickness="0" ToolTip.Tip="Back" Click="CloseSettingsSubPageClicked"/><TextBlock Grid.Column="1" Text="Player Settings" FontSize="26" FontWeight="ExtraBold" Margin="2,0,0,0" VerticalAlignment="Center"/></Grid>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                    <TextBlock Text="Notification player" FontSize="14" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding NotificationPlayerLabel}" FontSize="12" Foreground="{DynamicResource T_A68CFF}" TextWrapping="Wrap"/>
+                  </StackPanel>
+                  <Button Grid.Column="1" Content="Change" Padding="16,9" VerticalAlignment="Center" Click="NotificationPlayerClicked"/>
+                </Grid>
+                <TextBlock Text="Both keep the usual look. The skip buttons show your skip times below." FontSize="11" Opacity="0.68" TextWrapping="Wrap"/>
+                <Border Height="1" Background="{DynamicResource T_161424}" Margin="0,2"/>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
                   <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
                     <TextBlock Text="Skip back" FontSize="14" FontWeight="SemiBold"/>

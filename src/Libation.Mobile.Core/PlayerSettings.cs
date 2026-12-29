@@ -13,7 +13,8 @@ public sealed record PlayerSettings(
     int SilenceSensitivity = 0,
     bool FadePauseResume = false,
     bool FadeAtEnd = false,
-    int FadeMilliseconds = 1000)
+    int FadeMilliseconds = 1000,
+    int NotificationPlayer = 2)
 {
     public static readonly int[] SkipChoices = [5, 10, 15, 30];
     public static readonly float[] SpeedChoices = [0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f];
@@ -35,7 +36,8 @@ public sealed record PlayerSettings(
         DefaultSpeed = 1f,
         AutoRewindSeconds = AutoRewindSeconds >= 5 ? 5 : AutoRewindChoices.Contains(AutoRewindSeconds) ? AutoRewindSeconds : 1,
         SilenceSensitivity = SilenceSensitivityChoices.Contains(SilenceSensitivity) ? SilenceSensitivity : 0,
-        FadeMilliseconds = FadeChoices.Contains(FadeMilliseconds) ? FadeMilliseconds : 1000
+        FadeMilliseconds = FadeChoices.Contains(FadeMilliseconds) ? FadeMilliseconds : 1000,
+        NotificationPlayer = NotificationPlayer == 1 ? 1 : 2
     };
 
     public static T Next<T>(IReadOnlyList<T> choices, T current) where T : IEquatable<T>

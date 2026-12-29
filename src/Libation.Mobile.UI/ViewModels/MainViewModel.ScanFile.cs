@@ -91,7 +91,15 @@ public sealed partial class MainViewModel
                 _notFoundBookIds.Remove(book.Id);
                 _allBooks = await _repository.GetBooksAsync();
                 ApplyFilter(_allBooks);
-                if (_detailBook?.Id == book.Id) _detailBook = _allBooks.FirstOrDefault(b => b.Id == book.Id);
+                var fresh = _allBooks.FirstOrDefault(b => b.Id == book.Id);
+                if (fresh is not null)
+                {
+                    if (_detailBook?.Id == book.Id) _detailBook = fresh;
+                    if (_selectedBook?.Id == book.Id) _selectedBook = fresh;
+                    if (_nowPlayingBook?.Id == book.Id) _nowPlayingBook = fresh;
+                    if (_menuBook?.Id == book.Id) _menuBook = fresh;
+                    DiagnosticLog.Write($"scan: relinked {book.Title} -> {fresh.AudioFilePath} readable={fresh.IsAudioFileAvailable}");
+                }
                 AudioImportStatus = "Found it. " + book.Title + " can play again.";
             }
         }
@@ -102,6 +110,7 @@ public sealed partial class MainViewModel
             OnPropertyChanged(nameof(DetailBook)); OnPropertyChanged(nameof(DetailFileNotFound));
             OnPropertyChanged(nameof(DetailAudioFileMissing)); OnPropertyChanged(nameof(DetailCanPlay));
             OnPropertyChanged(nameof(MenuAudioMissing)); OnPropertyChanged(nameof(MenuAudioPresent));
+            OnPropertyChanged(nameof(SelectedBook)); OnPropertyChanged(nameof(MenuBook));
         }
     }
 }

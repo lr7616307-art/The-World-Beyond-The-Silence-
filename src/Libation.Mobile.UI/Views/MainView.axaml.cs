@@ -784,14 +784,13 @@ public partial class MainView : UserControl
     private async void StartConvertClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.StartConvertAsync();
     private void CancelConvertClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CancelCurrentConvert();
     private void OpenConversionSettingsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenConversionSettingsPage();
-    private void OpenNotificationSettingsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenNotificationSettingsPage();
     private void AutoConvertToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ToggleAutoConvert();
     private void AutoFormatClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleAutoFormat();
     private void AutoQualityClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleAutoQuality();
     private void AutoSizeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleAutoSize();
     private void AutoChargingClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ToggleAutoCharging();
     private void AutoKeepClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ToggleAutoKeep();
-    private void NotificationStyleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleNotificationStyle();
+    private void NotificationPlayerClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleNotificationPlayer();
 
     private async void ScanMissingFileClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
