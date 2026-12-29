@@ -120,7 +120,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool HasNoDownloadedBooks => DownloadedBooks.Count == 0;
     public string DownloadedCountLabel => $"Downloaded audiobooks ({DownloadedBooks.Count})";
     public string SaveCoverImageLabel => _downloadSettings.SaveCoverImage ? "On" : "Off";
-    public string AppVersionLabel => "Version " + (typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0.0");
+    public string AppVersionLabel => "Version " + (typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0.0") + " · build 29-Dec-a";
 
 
     public bool IsProtectedAudibleOperationInProgress => _isProtectedAudibleOperationInProgress;

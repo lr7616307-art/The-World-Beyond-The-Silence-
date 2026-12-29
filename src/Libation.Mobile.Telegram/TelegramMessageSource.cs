@@ -968,6 +968,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
                 status.Report(label + "…");
                 var local = await pending!;
                 pending = i + 1 < total ? Prepare(i + 1) : null;
+                DiagnosticLog.Write($"telegram upload part {i + 1}/{total}: sending \"{Path.GetFileName(local)}\" ({new FileInfo(local).Length / (1024 * 1024)} MB), plain={request.PlainFile}");
                 var sendProgress = new ImmediateProgress(sent => status.Report(sent > 0 ? $"{label}: {sent / (1024 * 1024)} MB sent" : label));
                 var playable = !request.PlainFile && new[] { ".mp3", ".m4a", ".m4b", ".aac", ".ogg", ".opus", ".flac" }.Contains(Path.GetExtension(local).ToLowerInvariant());
                 if (playable)
@@ -975,7 +976,7 @@ public sealed class TelegramMessageSource(TelegramAccountService account) : ITel
                     // A playable music message (player, title, author) instead of a plain document.
                     var audioTitle = total == 1 ? request.Title : $"{request.Title} – Part {i + 1}";
                     var extra = new Dictionary<string, object?> { ["title"] = audioTitle, ["performer"] = request.Author };
-                    try { await SendFileAsync(client, chat, "audio", local, null, false, sendProgress, cancellationToken, extra); }
+                    try { await SendFileAsync(client, chat, "audio", local, null, false, sendProgress, cancellationToken, extra); DiagnosticLog.Write("telegram upload: sent as music"); }
                     catch (Exception audioException) when (audioException is not OperationCanceledException)
                     {
                         DiagnosticLog.Write("Telegram audio send failed, sending as a document: " + audioException.Message);
