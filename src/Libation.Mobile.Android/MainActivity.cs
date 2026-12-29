@@ -43,8 +43,22 @@ public class MainActivity : AvaloniaMainActivity
         base.OnDestroy();
     }
 
+    internal static MainActivity? Current { get; private set; }
+
+    /// <summary>True when the app may look at audio files outside its own folders; otherwise asks and returns false.</summary>
+    internal static bool EnsureAudioReadAccess()
+    {
+        var activity = Current;
+        if (activity is null) return false;
+        var permission = Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu ? "android.permission.READ_MEDIA_AUDIO" : "android.permission.READ_EXTERNAL_STORAGE";
+        if (activity.CheckSelfPermission(permission) == Permission.Granted) return true;
+        activity.RunOnUiThread(() => activity.RequestPermissions(new[] { permission }, 4711));
+        return false;
+    }
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
+        Current = this;
         Libation.Mobile.Core.DiagnosticLog.Write($"startup milestone: MainActivity OnCreate entered at {ColdStartClock.ElapsedMilliseconds}ms");
         base.OnCreate(savedInstanceState);
 

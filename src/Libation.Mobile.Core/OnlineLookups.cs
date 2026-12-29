@@ -38,6 +38,9 @@ public sealed class GoogleBooksLookup(HttpClient http)
         return Array.Empty<GoogleBookResult>();
     }
 
+    public Task<List<GoogleBookResult>> SearchAppleAsync(string q, CancellationToken ct) => ItunesAsync(q, ct);
+    public Task<List<GoogleBookResult>> SearchOpenLibraryAsync(string q, CancellationToken ct) => OpenLibraryAsync(q, ct);
+
     private async Task<List<GoogleBookResult>> ItunesAsync(string q, CancellationToken ct)
     {
         var list = new List<GoogleBookResult>();
@@ -204,5 +207,83 @@ public sealed class AudnexChapters(HttpClient http)
             catch (Exception) { /* next region */ }
         }
         return (Array.Empty<AudiobookChapter>(), 0, string.Empty);
+    }
+}
+
+/// <summary>Reads the Google Play Store web pages (play.google.com) for books and audiobooks.</summary>
+public sealed class PlayStoreLookup(HttpClient http)
+{
+    private const string Agent = "Mozilla/5.0 (Linux; Android 10; Redmi 9i) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
+
+    private async Task<string> GetAsync(string url, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.TryAddWithoutValidation("User-Agent", Agent);
+        request.Headers.TryAddWithoutValidation("Accept-Language", "en-IN,en;q=0.9");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        using var response = await http.SendAsync(request, timeout.Token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(timeout.Token);
+    }
+
+    /// <param name="kind">"books" or "audiobooks"</param>
+    public async Task<List<GoogleBookResult>> SearchAsync(string query, string kind, CancellationToken ct)
+    {
+        var html = await GetAsync($"https://play.google.com/store/search?q={Uri.EscapeDataString(query)}&c={kind}&hl=en&gl=IN", ct);
+        html = html.Replace("\\/", "/").Replace("\\u003d", "=").Replace("\\u0026", "&").Replace("&amp;", "&");
+        var ids = Regex.Matches(html, @"/store/" + kind + @"/details(?:/[^""'?\s\\]*)?\?id=([A-Za-z0-9_\-]{6,})")
+            .Select(m => m.Groups[1].Value).Distinct().Take(8).ToList();
+        var tasks = ids.Select(id => DetailsAsync(id, kind, ct)).ToList();
+        var all = await Task.WhenAll(tasks);
+        return all.Where(r => r is not null).Select(r => r!).ToList();
+    }
+
+    private async Task<GoogleBookResult?> DetailsAsync(string id, string kind, CancellationToken ct)
+    {
+        try
+        {
+            var html = await GetAsync($"https://play.google.com/store/{kind}/details?id={Uri.EscapeDataString(id)}&hl=en&gl=IN", ct);
+            string title = string.Empty, author = string.Empty, description = string.Empty, date = string.Empty, cover = string.Empty;
+            foreach (Match m in Regex.Matches(html, @"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", RegexOptions.Singleline))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(m.Groups[1].Value);
+                    var root = doc.RootElement;
+                    if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0) root = root[0];
+                    if (root.ValueKind != JsonValueKind.Object) continue;
+                    string Str(string n) => root.TryGetProperty(n, out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() ?? string.Empty : string.Empty;
+                    if (title.Length == 0) title = Str("name");
+                    if (description.Length == 0) description = Str("description");
+                    if (date.Length == 0) date = Str("datePublished");
+                    if (cover.Length == 0) cover = Str("image");
+                    if (author.Length == 0 && root.TryGetProperty("author", out var a))
+                    {
+                        if (a.ValueKind == JsonValueKind.Object && a.TryGetProperty("name", out var n1)) author = n1.GetString() ?? string.Empty;
+                        else if (a.ValueKind == JsonValueKind.Array)
+                            author = string.Join(", ", a.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.Object && x.TryGetProperty("name", out var n2) ? n2.GetString() : x.GetString()).Where(x => !string.IsNullOrWhiteSpace(x)));
+                        else if (a.ValueKind == JsonValueKind.String) author = a.GetString() ?? string.Empty;
+                    }
+                }
+                catch (JsonException) { }
+            }
+            string Meta(string property)
+            {
+                var m = Regex.Match(html, @"<meta[^>]+(?:property|name)=""" + Regex.Escape(property) + @"""[^>]+content=""([^""]*)""", RegexOptions.IgnoreCase);
+                if (!m.Success) m = Regex.Match(html, @"<meta[^>]+content=""([^""]*)""[^>]+(?:property|name)=""" + Regex.Escape(property) + @"""", RegexOptions.IgnoreCase);
+                return m.Success ? WebUtility.HtmlDecode(m.Groups[1].Value) : string.Empty;
+            }
+            if (title.Length == 0) title = Regex.Replace(Meta("og:title"), @"\s+-\s+(Books|Audiobooks)\s+on\s+Google\s+Play.*$", string.Empty, RegexOptions.IgnoreCase);
+            if (description.Length == 0) description = Meta("og:description");
+            if (cover.Length == 0) cover = Meta("og:image");
+            if (title.Length == 0) return null;
+            if (cover.Contains("googleusercontent.com", StringComparison.OrdinalIgnoreCase) || cover.Contains("books.google", StringComparison.OrdinalIgnoreCase))
+                cover = Regex.Replace(cover, @"=[swh]\d+(-[a-z0-9-]+)?$", "=w800");
+            return new GoogleBookResult(WebUtility.HtmlDecode(title), WebUtility.HtmlDecode(author), string.Empty, date.Length >= 4 ? date : string.Empty,
+                WebUtility.HtmlDecode(Regex.Replace(description, "<[^>]*>", " ")).Trim(), cover);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception) { return null; }
     }
 }

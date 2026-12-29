@@ -6,7 +6,9 @@ namespace Libation.Mobile.UI.ViewModels;
 public sealed record OnlineBookResult(string Source, string Title, string Author, string Narrator, string Date,
     string Description, string Series, string CoverUrl, string Asin, string Length = "")
 {
-    public bool HasAsin => Asin.Length > 0;
+    public bool IsHeader => Source == "#header";
+    public bool IsCard => Source != "#header";
+    public bool HasAsin => Asin.Length > 0 && !IsHeader;
     public bool HasLength => Length.Length > 0;
     public string LengthLabel => "Duration: " + Length;
 }
@@ -40,7 +42,7 @@ public sealed partial class MainViewModel
     public bool IsAudibleImportPage => _onlinePage == "audible";
     public bool IsBookResultsPage => _onlinePage is "audible" or "play";
     public bool IsCoverSearchPage => _onlinePage == "cover";
-    public string OnlinePageTitle => _onlinePage switch { "audible" => "Import from Audible", "play" => "Play Store", _ => "Find cover" };
+    public string OnlinePageTitle => _onlinePage switch { "audible" => "Import from Audible", "play" => "Sources", _ => "Find cover" };
     public string OnlineQuery { get => _onlineQuery; set => SetField(ref _onlineQuery, value); }
     public string OnlineStatus { get => _onlineStatus; private set { SetField(ref _onlineStatus, value); OnPropertyChanged(nameof(HasOnlineStatus)); } }
     public bool HasOnlineStatus => !string.IsNullOrWhiteSpace(_onlineStatus);
@@ -83,21 +85,47 @@ public sealed partial class MainViewModel
         _ => SearchAudibleForEditAsync()
     };
 
+    private static OnlineBookResult Header(string text) => new("#header", text, "", "", "", "", "", "", "");
+
     public async Task SearchPlayBooksAsync()
     {
         var query = OnlineQuery.Trim();
         if (query.Length == 0) return;
         var ct = NewOnlineToken();
-        OnlineBusy = true; OnlineStatus = "Searching Google Play Books…"; OnlineResults.Clear();
+        OnlineBusy = true; OnlineStatus = "Searching Google, Apple Books and Open Library…"; OnlineResults.Clear();
         try
         {
-            var found = await new GoogleBooksLookup(OnlineHttp).SearchAsync(query, null, ct);
-            foreach (var r in found)
-                OnlineResults.Add(new OnlineBookResult("Google Play Books", r.Title, r.Author, r.Publisher, r.Date, r.Description, string.Empty, r.CoverUrl, string.Empty));
+            var play = new PlayStoreLookup(OnlineHttp);
+            var lookup = new GoogleBooksLookup(OnlineHttp);
+            async Task<List<GoogleBookResult>> Safe(Func<Task<List<GoogleBookResult>>> f)
+            {
+                try { return await f(); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception) { return new List<GoogleBookResult>(); }
+            }
+            var books = Safe(() => play.SearchAsync(query, "books", ct));
+            var audio = Safe(() => play.SearchAsync(query, "audiobooks", ct));
+            var apple = Safe(() => lookup.SearchAppleAsync(query, ct));
+            var open = Safe(() => lookup.SearchOpenLibraryAsync(query, ct));
+            await Task.WhenAll(books, audio, apple, open);
+            void Add(string source, string kind, List<GoogleBookResult> list)
+            {
+                foreach (var r in list)
+                    OnlineResults.Add(new OnlineBookResult(source, r.Title, r.Author, kind, r.Date, r.Description, string.Empty, r.CoverUrl, string.Empty));
+            }
+            var google = books.Result.Count + audio.Result.Count;
+            if (google > 0)
+            {
+                OnlineResults.Add(Header("Google Play"));
+                Add("Google Play Books", "Audiobook", audio.Result);
+                Add("Google Play Books", "Ebook", books.Result);
+            }
+            if (apple.Result.Count > 0) { OnlineResults.Add(Header("Apple Books")); Add("Apple Books", string.Empty, apple.Result); }
+            if (open.Result.Count > 0) { OnlineResults.Add(Header("Open Library")); Add("Open Library", string.Empty, open.Result); }
             OnlineStatus = OnlineResults.Count == 0 ? "No results. Edit the search and try again." : string.Empty;
         }
         catch (OperationCanceledException) { }
-        catch (Exception) { OnlineStatus = "Could not reach Google Play Books. Check your connection."; }
+        catch (Exception) { OnlineStatus = "Could not search. Check your connection."; }
         finally { OnlineBusy = false; }
     }
 
@@ -106,7 +134,7 @@ public sealed partial class MainViewModel
     private async Task ApplyPlayResultAsync(OnlineBookResult r)
     {
         if (_detailBook is not { } book) return;
-        OnlineBusy = true; OnlineStatus = "Importing from Google Play Books…";
+        OnlineBusy = true; OnlineStatus = "Importing from " + r.Source + "…";
         try
         {
             var current = _allBooks.FirstOrDefault(b => b.Id == book.Id) ?? book;
@@ -122,7 +150,7 @@ public sealed partial class MainViewModel
             await _repository.UpsertAsync(updated);
             await ReloadAfterEditAsync(book.Id);
             CloseOnlinePage();
-            AudioImportStatus = "Imported from Google Play Books: " + updated.Title;
+            AudioImportStatus = "Imported from " + r.Source + ": " + updated.Title;
         }
         catch (Exception) { OnlineStatus = "Import failed. Try again."; }
         finally { OnlineBusy = false; }

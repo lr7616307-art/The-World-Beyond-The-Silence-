@@ -2260,7 +2260,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _menuBook = _allBooks.FirstOrDefault(book => book.Id == audiobookId &&
             (!AudiobookIds.IsAudible(book.Id) || book.HasPlayableAudio));
         _isBookMenuVisible = _menuBook is not null;
-        OnPropertyChanged(nameof(MenuBook)); OnPropertyChanged(nameof(MenuCanScan));
+        OnPropertyChanged(nameof(MenuBook)); OnPropertyChanged(nameof(MenuCanScan)); OnPropertyChanged(nameof(MenuAudioMissing)); OnPropertyChanged(nameof(MenuAudioPresent));
         OnPropertyChanged(nameof(IsMenuBookOwned)); OnPropertyChanged(nameof(IsMenuBookEditable));
         OnPropertyChanged(nameof(IsBookMenuVisible));
         OnPropertyChanged(nameof(MenuCanUploadToTelegram));

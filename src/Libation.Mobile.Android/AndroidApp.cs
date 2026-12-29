@@ -360,6 +360,69 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             }
             catch (System.Exception) { return null; }
         };
+        Libation.Mobile.Core.PlatformActions.EnsureStorageAccess = () => MainActivity.EnsureAudioReadAccess();
+        Libation.Mobile.Core.PlatformActions.FindAudioFiles = (names, size, ct) => System.Threading.Tasks.Task.Run<System.Collections.Generic.IReadOnlyList<string>>(() =>
+        {
+            var found = new System.Collections.Generic.List<string>();
+            var wanted = new System.Collections.Generic.HashSet<string>(System.Linq.Enumerable.Select(names, n => n.ToLowerInvariant()));
+            var audioExtensions = new[] { ".m4b", ".m4a", ".mp3", ".aac", ".ogg", ".opus", ".flac", ".wav", ".aax", ".aaxc" };
+            bool Match(string? name, long length)
+            {
+                if (string.IsNullOrEmpty(name)) return false;
+                var lower = name.ToLowerInvariant();
+                if (wanted.Contains(lower)) return true;
+                return size > 0 && length == size && System.Linq.Enumerable.Any(audioExtensions, e => lower.EndsWith(e, System.StringComparison.Ordinal));
+            }
+            var resolver = global::Android.App.Application.Context.ContentResolver!;
+            try
+            {
+                var collection = global::Android.Provider.MediaStore.Audio.Media.ExternalContentUri!;
+                using var cursor = resolver.Query(collection, ["_id", "_display_name", "_size"], null, null, null);
+                while (cursor is not null && cursor.MoveToNext())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (Match(cursor.GetString(1), cursor.GetLong(2)))
+                        found.Add(global::Android.Content.ContentUris.WithAppendedId(collection, cursor.GetLong(0))!.ToString()!);
+                }
+            }
+            catch (System.OperationCanceledException) { throw; }
+            catch (System.Exception) { }
+            // Folders the person already gave the app access to (for example the download folder), searched down to six levels.
+            try
+            {
+                foreach (var grant in resolver.PersistedUriPermissions)
+                {
+                    if (grant.Uri is null) continue;
+                    string rootId;
+                    try { rootId = global::Android.Provider.DocumentsContract.GetTreeDocumentId(grant.Uri); } catch (System.Exception) { continue; }
+                    var stack = new System.Collections.Generic.Stack<(string Id, int Depth)>();
+                    stack.Push((rootId, 0));
+                    var visited = 0;
+                    while (stack.Count > 0 && visited < 30000)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var (id, depth) = stack.Pop();
+                        var children = global::Android.Provider.DocumentsContract.BuildChildDocumentsUriUsingTree(grant.Uri, id)!;
+                        using var cursor = resolver.Query(children, ["document_id", "_display_name", "_size", "mime_type"], null, null, null);
+                        while (cursor is not null && cursor.MoveToNext())
+                        {
+                            visited++;
+                            var childId = cursor.GetString(0)!;
+                            if (cursor.GetString(3) == global::Android.Provider.DocumentsContract.Document.MimeTypeDir)
+                            { if (depth < 6) stack.Push((childId, depth + 1)); continue; }
+                            if (Match(cursor.GetString(1), cursor.GetLong(2)))
+                            {
+                                var uri = global::Android.Provider.DocumentsContract.BuildDocumentUriUsingTree(grant.Uri, childId)!.ToString()!;
+                                if (!found.Contains(uri)) found.Add(uri);
+                            }
+                        }
+                    }
+                }
+            }
+            catch (System.OperationCanceledException) { throw; }
+            catch (System.Exception) { }
+            return found;
+        }, ct);
         MainView.PlatformTorrentFactory = (library, dataDirectory, downloadTempDirectory, deleteArchives) =>
             Libation.Mobile.Torrent.TorrentPlatform.Create(
                 library, dataDirectory, deleteArchives, downloadTempDirectory);
