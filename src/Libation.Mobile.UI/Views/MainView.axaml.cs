@@ -766,7 +766,7 @@ public partial class MainView : UserControl
         await PlayAudiobookAsync(book);
     }
 
-    private async void ScanMenuBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async void ScanMissingFileClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_viewModel.MenuBook is not { } book) return;
         _viewModel.CloseBookMenu();

@@ -2629,7 +2629,7 @@
                     <TextBlock Grid.Column="1" Text="Play" VerticalAlignment="Center"/>
                   </Grid>
                 </Button>
-                <Button FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding MenuAudioMissing}" Click="ScanMenuBookClicked" ToolTip.Tip="Scan">
+                <Button FontSize="15" MinHeight="46" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="{Binding MenuAudioMissing}" Click="ScanMissingFileClicked" ToolTip.Tip="Scan">
                   <Grid ColumnDefinitions="24,*" ColumnSpacing="12">
                     <Path Grid.Column="0" Data="M 3,8 L 3,4 L 8,4 M 16,4 L 21,4 L 21,8 M 21,16 L 21,20 L 16,20 M 8,20 L 3,20 L 3,16 M 3,12 L 21,12" Width="20" Height="20" Stretch="Uniform" Stroke="{DynamicResource T_E4E6F0}" StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="Scan" VerticalAlignment="Center"/>
