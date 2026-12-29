@@ -64,6 +64,13 @@
     <AndroidNativeLibrary Include="native-libs/armeabi-v7a/libmp3lame.so" Abi="armeabi-v7a"
                           Condition="Exists('native-libs/armeabi-v7a/libmp3lame.so')" />
   </ItemGroup>
+  <!-- libFLAC (FLAC encoder), built by CI into native-libs/<abi>/. -->
+  <ItemGroup>
+    <AndroidNativeLibrary Include="native-libs/arm64-v8a/libFLAC.so" Abi="arm64-v8a"
+                          Condition="Exists('native-libs/arm64-v8a/libFLAC.so')" />
+    <AndroidNativeLibrary Include="native-libs/armeabi-v7a/libFLAC.so" Abi="armeabi-v7a"
+                          Condition="Exists('native-libs/armeabi-v7a/libFLAC.so')" />
+  </ItemGroup>
   <!-- Telegram app keys are supplied by CI from repository secrets (-p:TelegramApiId / -p:TelegramApiHash).
        They are embedded as assembly metadata; empty when the secrets are missing. -->
   <ItemGroup>

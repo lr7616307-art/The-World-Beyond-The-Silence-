@@ -26,6 +26,13 @@ public sealed partial class MainViewModel
     public bool ConvertFormatMp3 => _convertFormat == ConvertFormat.Mp3;
     public bool ConvertFormatM4a => _convertFormat == ConvertFormat.M4a;
     public bool ConvertFormatOpus => _convertFormat == ConvertFormat.Opus;
+    public bool ConvertFormatFlac => _convertFormat == ConvertFormat.Flac;
+    public bool ConvertFormatWav => _convertFormat == ConvertFormat.Wav;
+    public bool ConvertHasBitrate => !AudioConversion.IsLossless(_convertFormat);
+    public bool ConvertIsLossless => AudioConversion.IsLossless(_convertFormat);
+    public string ConvertLosslessNote => _convertFormat == ConvertFormat.Wav
+        ? "Lossless: keeps the decoded audio as it is. Very large files, and WAV cannot keep the cover or chapters. Files over 4 GB are not possible."
+        : "Lossless: keeps the decoded audio as it is. Much larger than the original, with no gain in quality.";
     public bool ConvertQualitySmall => _convertQuality == ConvertQuality.Small;
     public bool ConvertQualityNormal => _convertQuality == ConvertQuality.Normal;
     public bool ConvertQualityHigh => _convertQuality == ConvertQuality.High;
@@ -58,6 +65,8 @@ public sealed partial class MainViewModel
         {
             if (_convertBook is null) return string.Empty;
             var ms = ChapterImportRules.LocalDurationMs(_convertBook);
+            if (AudioConversion.IsLossless(_convertFormat))
+                return _convertFormat == ConvertFormat.Wav ? "Estimated size: about 160–640 MB per hour" : "Estimated size: about 60–300 MB per hour";
             var est = AudioConversion.EstimateBytes(ms, CurrentKbps());
             if (est <= 0) return "Estimated size: unknown";
             var text = "Estimated size: ≈ " + AudioConversion.FormatSize(est);
@@ -91,6 +100,7 @@ public sealed partial class MainViewModel
     {
         foreach (var n in new[] { nameof(IsConvertPageVisible), nameof(ConvertBook), nameof(ConvertIsCompress), nameof(ConvertIsConvert),
             nameof(ConvertFormatM4b), nameof(ConvertFormatMp3), nameof(ConvertFormatM4a), nameof(ConvertFormatOpus),
+            nameof(ConvertFormatFlac), nameof(ConvertFormatWav), nameof(ConvertHasBitrate), nameof(ConvertIsLossless), nameof(ConvertLosslessNote),
             nameof(ConvertQualitySmall), nameof(ConvertQualityNormal), nameof(ConvertQualityHigh), nameof(ConvertQualityCustom),
             nameof(ConvertSmallLabel), nameof(ConvertNormalLabel), nameof(ConvertHighLabel), nameof(ConvertCustomLabel),
             nameof(ConvertKeepMetadata), nameof(ConvertReplace), nameof(ConvertBusy), nameof(ConvertIdle), nameof(ConvertStatus),
@@ -122,11 +132,20 @@ public sealed partial class MainViewModel
     public void SetConvertOperation(string op)
     {
         _convertOperation = op;
-        if (op == "compress") { _convertQuality = ConvertQuality.Normal; }
+        if (op == "compress")
+        {
+            _convertQuality = ConvertQuality.Normal;
+            if (AudioConversion.IsLossless(_convertFormat)) _convertFormat = ConvertFormat.M4b;
+        }
         else { _convertQuality = ConvertQuality.High; if (_convertFormat == ConvertFormat.M4b) _convertFormat = ConvertFormat.Mp3; }
         RaiseConvert();
     }
-    public void SetConvertFormat(ConvertFormat f) { _convertFormat = f; RaiseConvert(); }
+    public void SetConvertFormat(ConvertFormat f)
+    {
+        _convertFormat = f;
+        if (AudioConversion.IsLossless(f)) _convertOperation = "convert";
+        RaiseConvert();
+    }
     public void SetConvertQuality(ConvertQuality q) { _convertQuality = q; RaiseConvert(); }
     public void StepConvertCustom(int delta) { _convertQuality = ConvertQuality.Custom; _convertCustomKbps = AudioConversion.ClampKbps(_convertCustomKbps + delta); RaiseConvert(); }
     public void ToggleConvertKeepMetadata() { _convertKeepMetadata = !_convertKeepMetadata; RaiseConvert(); }
@@ -138,6 +157,8 @@ public sealed partial class MainViewModel
         var book = _convertBook;
         var format = _convertFormat; var kbps = CurrentKbps();
         var mono = _convertQuality is ConvertQuality.Small or ConvertQuality.Normal || (_convertQuality == ConvertQuality.Custom && kbps <= 64);
+        // Lossless keeps the source channels and has no bitrate.
+        if (AudioConversion.IsLossless(format)) { mono = false; kbps = 0; }
         var keepMeta = _convertKeepMetadata; var replace = _convertReplace;
         _convertBusy = true; _convertStatus = string.Empty;
         // Everything from here on is shown in the notification, so the page closes at once.
@@ -156,6 +177,8 @@ public sealed partial class MainViewModel
         if (transcode is null) return (false, "Conversion is not available on this device.");
         if (format == ConvertFormat.Mp3 && AudioConversion.Mp3Available?.Invoke() == false)
             return (false, "MP3 is not available in this build. Choose M4B, M4A or Opus.");
+        if (format == ConvertFormat.Flac && AudioConversion.FlacAvailable?.Invoke() == false)
+            return (false, "FLAC is not available in this build.");
         HookNotificationActions();
         var notify = Views.MainView.PlatformDownloadNotificationAction;
         var notificationId = 7000 + Math.Abs(book.Id.GetHashCode() % 900);
@@ -163,6 +186,7 @@ public sealed partial class MainViewModel
         lock (_convertJobs) _convertJobs[notificationId] = cts;
         var started = DateTime.UtcNow;
         var label = AudioConversion.Label(format);
+        var rateText = AudioConversion.IsLossless(format) ? "lossless" : kbps + " kbps";
         var created = new List<string>();
         try
         {
@@ -174,7 +198,7 @@ public sealed partial class MainViewModel
             var asin = AudiobookIds.IsAudible(book.Id) ? book.Id[AudiobookIds.AudiblePrefix.Length..] : string.Empty;
             var tags = new ConvertTags(book.Title, book.Author, book.Narrator, book.Series, book.Description, book.Genre, book.ReleaseDate,
                 asin, book.Chapters, cover, totalMs);
-            var stem = AudioConversion.SafeName(book.Title) + " (" + label + " " + kbps + "k)";
+            var stem = AudioConversion.SafeName(book.Title) + " (" + label + (AudioConversion.IsLossless(format) ? "" : " " + kbps + "k") + ")";
             var newTracks = new List<AudioTrack>();
             for (var i = 0; i < sources.Count; i++)
             {
@@ -193,13 +217,14 @@ public sealed partial class MainViewModel
                     var pct = (int)(overall * 100);
                     var elapsed = (DateTime.UtcNow - started).TotalSeconds;
                     var left = overall > 0.02 && elapsed > 3 ? TimeSpan.FromSeconds(elapsed / overall - elapsed) : (TimeSpan?)null;
-                    var text = $"Converting to {label} ({kbps} kbps) · {pct}%" + (left is { } l ? $" · {(int)l.TotalMinutes}:{l.Seconds:00} left" : string.Empty);
+                    var text = $"Converting to {label} ({rateText}) · {pct}%" + (left is { } l ? $" · {(int)l.TotalMinutes}:{l.Seconds:00} left" : string.Empty);
                     notify?.Invoke(notificationId, book.Title, text, true, null, null);
                     OnUi(() => { _convertStatus = $"Converting… {pct}%"; OnPropertyChanged(nameof(ConvertStatus)); });
                 });
-                notify?.Invoke(notificationId, book.Title, $"Converting to {label} ({kbps} kbps) · 0%", true, null, null);
+                notify?.Invoke(notificationId, book.Title, $"Converting to {label} ({rateText}) · 0%", true, null, null);
                 await transcode(job, progress, cts.Token);
-                if (format != ConvertFormat.Opus && keepMeta)
+                // Opus writes its own tags while encoding; WAV has no reliable place for a cover or chapters.
+                if (format is not (ConvertFormat.Opus or ConvertFormat.Wav) && keepMeta)
                     ConversionTagWriter.Write(output, sources.Count > 1 ? tags with { Chapters = Array.Empty<AudiobookChapter>() } : tags, includeChapters: sources.Count == 1);
                 var expected = book.Tracks.Count > 0 ? book.Tracks[i].SafeDuration : totalMs;
                 var check = ConversionTagWriter.Verify(output, expected, sources.Count == 1 ? book.Chapters.Count(c => !c.IsSection) : 0);

@@ -12,7 +12,8 @@ internal sealed class OpusSink : IPcmSink
     private readonly OpusOggWriteStream _writer;
     private readonly int _inRate, _outRate;
     private double _pos;
-    private short[] _carry = Array.Empty<short>();
+    private short[] _input = new short[32 * 1024], _output = new short[32 * 1024];
+    private int _carried;
     public int Channels { get; }
 
     public OpusSink(TranscodeJob job, int inRate, int channels)
@@ -21,6 +22,8 @@ internal sealed class OpusSink : IPcmSink
         _outRate = job.BitrateKbps >= 64 ? 48000 : 24000;
         var encoder = OpusCodecFactory.CreateEncoder(_outRate, channels, OpusApplication.OPUS_APPLICATION_AUDIO);
         encoder.Bitrate = job.BitrateKbps * 1000;
+        // Managed encoder on a phone CPU: medium effort is much faster than the default for speech.
+        encoder.Complexity = 5;
         var tags = new OpusTags();
         var t = job.Tags;
         void Set(string k, string v) { if (!string.IsNullOrWhiteSpace(v)) tags.Fields[k] = v; }
@@ -53,25 +56,30 @@ internal sealed class OpusSink : IPcmSink
 
     public void Write(short[] interleaved, int count)
     {
-        // Linear resampling from the source rate to the Opus rate, frame by frame.
-        var all = _carry.Length == 0 ? interleaved.AsSpan(0, count).ToArray() : _carry.Concat(interleaved.Take(count)).ToArray();
-        var frames = all.Length / Channels;
+        // Linear resampling from the source rate to the Opus rate, frame by frame. Buffers are reused.
+        var total = _carried + count;
+        if (_input.Length < total) Array.Resize(ref _input, total);
+        Array.Copy(interleaved, 0, _input, _carried, count);
+        var frames = total / Channels;
         var step = (double)_inRate / _outRate;
-        var output = new List<short>((int)(frames / step) * Channels + 8);
+        var needed = ((int)(frames / step) + 4) * Channels;
+        if (_output.Length < needed) _output = new short[needed];
+        var written = 0;
         while (_pos + 1 < frames)
         {
             var i = (int)_pos; var frac = _pos - i;
             for (var c = 0; c < Channels; c++)
             {
-                var a = all[i * Channels + c]; var b = all[(i + 1) * Channels + c];
-                output.Add((short)(a + (b - a) * frac));
+                var a = _input[i * Channels + c]; var b = _input[(i + 1) * Channels + c];
+                _output[written++] = (short)(a + (b - a) * frac);
             }
             _pos += step;
         }
         var consumed = Math.Min(frames, (int)_pos);
         _pos -= consumed;
-        _carry = all.AsSpan(consumed * Channels).ToArray();
-        if (output.Count > 0) _writer.WriteSamples(output.ToArray(), 0, output.Count);
+        _carried = total - consumed * Channels;
+        Array.Copy(_input, consumed * Channels, _input, 0, _carried);
+        if (written > 0) _writer.WriteSamples(_output, 0, written);
     }
 
     public void Finish() { _writer.Finish(); _file.Flush(); }
