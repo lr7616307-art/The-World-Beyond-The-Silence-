@@ -32,24 +32,173 @@ public static class AndroidAudioTranscoder
         };
     }
 
+    private static MediaExtractor OpenExtractor(string path)
+    {
+        var extractor = new MediaExtractor();
+        try
+        {
+            if (AudioPath.IsReference(path))
+                extractor.SetDataSource(global::Android.App.Application.Context, global::Android.Net.Uri.Parse(path)!, null);
+            else
+                extractor.SetDataSource(path);
+            return extractor;
+        }
+        catch (Exception) { extractor.Dispose(); throw; }
+    }
+
+    private static int FindAudioTrack(MediaExtractor extractor)
+    {
+        for (var i = 0; i < extractor.TrackCount; i++)
+            if (extractor.GetTrackFormat(i).GetString(MediaFormat.KeyMime)?.StartsWith("audio/", StringComparison.Ordinal) == true) return i;
+        return -1;
+    }
+
+    /// <summary>Cuts the book into parts (at chapter starts when it has chapters) that are converted side by side.</summary>
+    private static List<(long StartUs, long EndUs)> PlanRanges(TranscodeJob job, long durationUs)
+    {
+        const long OpenEnd = long.MaxValue / 4;
+        if (durationUs <= 0 || job.Format == ConvertFormat.Opus) return new() { (0, OpenEnd) };
+        var minutes = durationUs / 60_000_000d;
+        var parts = (int)Math.Clamp(Math.Ceiling(minutes / 12d), 1, 40);
+        if (parts <= 1) return new() { (0, OpenEnd) };
+        var starts = job.Tags.Chapters.Where(c => !c.IsSection).Select(c => c.StartPositionMilliseconds * 1000L)
+            .Where(u => u > 0 && u < durationUs).OrderBy(u => u).ToList();
+        var cuts = new List<long> { 0 };
+        for (var i = 1; i < parts; i++)
+        {
+            var ideal = durationUs * i / parts;
+            var snapped = ideal;
+            if (starts.Count > 0)
+            {
+                var nearest = starts.OrderBy(u => Math.Abs(u - ideal)).First();
+                if (Math.Abs(nearest - ideal) < durationUs / parts / 2) snapped = nearest;
+            }
+            if (snapped > cuts[^1]) cuts.Add(snapped);
+        }
+        var ranges = new List<(long, long)>();
+        for (var i = 0; i < cuts.Count; i++) ranges.Add((cuts[i], i + 1 < cuts.Count ? cuts[i + 1] : OpenEnd));
+        return ranges;
+    }
+
     private static void Run(TranscodeJob job, IProgress<double> progress, CancellationToken ct)
     {
-        using var extractor = new MediaExtractor();
-        if (AudioPath.IsReference(job.SourcePath))
-            extractor.SetDataSource(global::Android.App.Application.Context, global::Android.Net.Uri.Parse(job.SourcePath)!, null);
-        else
-            extractor.SetDataSource(job.SourcePath);
-        var trackIndex = -1; MediaFormat? format = null;
-        for (var i = 0; i < extractor.TrackCount; i++)
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long durationUs;
+        using (var probe = OpenExtractor(job.SourcePath))
         {
-            var f = extractor.GetTrackFormat(i);
-            if (f.GetString(MediaFormat.KeyMime)?.StartsWith("audio/", StringComparison.Ordinal) == true) { trackIndex = i; format = f; break; }
+            var t = FindAudioTrack(probe);
+            if (t < 0) throw new IOException("No audio track was found in this file.");
+            var f = probe.GetTrackFormat(t);
+            durationUs = f.ContainsKey(MediaFormat.KeyDuration) ? f.GetLong(MediaFormat.KeyDuration) : 0L;
         }
-        if (trackIndex < 0 || format is null) throw new IOException("No audio track was found in this file.");
-        extractor.SelectTrack(trackIndex);
-        var durationUs = format.ContainsKey(MediaFormat.KeyDuration) ? format.GetLong(MediaFormat.KeyDuration) : 0L;
-        var mime = format.GetString(MediaFormat.KeyMime)!;
+        var ranges = PlanRanges(job, durationUs);
+        var workers = job.Format == ConvertFormat.Opus ? 1 : Math.Clamp(Environment.ProcessorCount, 2, 4);
+        DiagnosticLog.Write($"convert: start {job.Format} {job.BitrateKbps}k, {durationUs / 60_000_000d:0.0} min of audio, {ranges.Count} part(s), {workers} worker(s)");
 
+        if (ranges.Count == 1)
+        {
+            ConvertRange(job, ranges[0].StartUs, ranges[0].EndUs, durationUs, progress.Report, ct);
+            progress.Report(1.0);
+            DiagnosticLog.Write($"convert: encoded in {clock.Elapsed.TotalSeconds:0}s");
+            return;
+        }
+
+        var temp = Path.Combine(Path.GetDirectoryName(job.OutputPath)!, ".parts-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            var ext = job.Format == ConvertFormat.Mp3 ? ".mp3" : ".m4a";
+            var files = new string[ranges.Count];
+            var fractions = new double[ranges.Count];
+            long lastReport = 0;
+            void Report()
+            {
+                double sum; lock (fractions) sum = fractions.Sum();
+                var now = Environment.TickCount64;
+                if (now - lastReport < 1500) return;
+                lastReport = now;
+                progress.Report(Math.Min(0.97, sum / ranges.Count));
+            }
+            try
+            {
+                Parallel.For(0, ranges.Count, new ParallelOptions { MaxDegreeOfParallelism = workers, CancellationToken = ct }, i =>
+                {
+                    files[i] = Path.Combine(temp, $"part{i:000}{ext}");
+                    var part = job with { OutputPath = files[i] };
+                    ConvertRange(part, ranges[i].StartUs, ranges[i].EndUs, ranges[i].EndUs == long.MaxValue / 4 ? durationUs : ranges[i].EndUs,
+                        f => { lock (fractions) fractions[i] = f; Report(); }, ct);
+                    lock (fractions) fractions[i] = 1;
+                });
+            }
+            catch (AggregateException ae) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ae.Flatten().InnerExceptions[0]).Throw(); }
+            DiagnosticLog.Write($"convert: parts encoded in {clock.Elapsed.TotalSeconds:0}s, joining");
+            var existing = files.Where(File.Exists).ToList();
+            if (job.Format == ConvertFormat.Mp3) JoinMp3(existing, job.OutputPath);
+            else JoinAac(existing, job.OutputPath);
+            progress.Report(1.0);
+            DiagnosticLog.Write($"convert: finished in {clock.Elapsed.TotalSeconds:0}s ({durationUs / 1_000_000d / Math.Max(1, clock.Elapsed.TotalSeconds):0}x real time)");
+        }
+        finally { try { Directory.Delete(temp, true); } catch (Exception) { } }
+    }
+
+    private static void JoinMp3(List<string> parts, string output)
+    {
+        using var o = File.Create(output);
+        foreach (var p in parts) { using var i = File.OpenRead(p); i.CopyTo(o); }
+    }
+
+    /// <summary>Copies the already encoded AAC frames of every part, in order, into one MP4 file (no re-encoding).</summary>
+    private static void JoinAac(List<string> parts, string output)
+    {
+        MediaMuxer? muxer = null; var track = -1; long offsetUs = 0;
+        try
+        {
+            foreach (var part in parts)
+            {
+                using var ex = new MediaExtractor();
+                ex.SetDataSource(part);
+                var t = FindAudioTrack(ex);
+                if (t < 0) continue;
+                ex.SelectTrack(t);
+                var format = ex.GetTrackFormat(t);
+                if (muxer is null)
+                {
+                    muxer = new MediaMuxer(output, MuxerOutputType.Mpeg4);
+                    track = muxer.AddTrack(format);
+                    muxer.Start();
+                }
+                var rate = format.GetInteger(MediaFormat.KeySampleRate);
+                var buf = Java.Nio.ByteBuffer.AllocateDirect(256 * 1024)!;
+                var info = new MediaCodec.BufferInfo();
+                long last = 0;
+                while (true)
+                {
+                    buf.Clear();
+                    var n = ex.ReadSampleData(buf, 0);
+                    if (n < 0) break;
+                    last = ex.SampleTime;
+                    info.Set(0, n, last + offsetUs, MediaCodecBufferFlags.KeyFrame);
+                    muxer.WriteSampleData(track, buf, info);
+                    ex.Advance();
+                }
+                offsetUs += last + 1024L * 1_000_000L / rate;
+            }
+            muxer?.Stop();
+        }
+        finally { try { muxer?.Release(); } catch (Exception) { } }
+    }
+
+    /// <summary>Decodes [startUs, endUs) of the source and encodes it into <paramref name="job"/>.OutputPath.</summary>
+    private static void ConvertRange(TranscodeJob job, long startUs, long endUs, long totalUs, Action<double> report, CancellationToken ct)
+    {
+        using var extractor = OpenExtractor(job.SourcePath);
+        var trackIndex = FindAudioTrack(extractor);
+        if (trackIndex < 0) throw new IOException("No audio track was found in this file.");
+        var format = extractor.GetTrackFormat(trackIndex);
+        extractor.SelectTrack(trackIndex);
+        if (startUs > 0) extractor.SeekTo(startUs, MediaExtractorSeekTo.PreviousSync);
+        var mime = format.GetString(MediaFormat.KeyMime)!;
+        var spanUs = Math.Max(1, (endUs >= long.MaxValue / 4 ? totalUs : endUs) - startUs);
         var decoder = MediaCodec.CreateDecoderByType(mime);
         IPcmSink? sink = null;
         try
@@ -59,22 +208,25 @@ public static class AndroidAudioTranscoder
             var info = new MediaCodec.BufferInfo();
             bool inDone = false, outDone = false;
             int rate = format.GetInteger(MediaFormat.KeySampleRate), channels = format.GetInteger(MediaFormat.KeyChannelCount);
-            var lastReport = 0L;
+            long lastReport = 0;
+            byte[] bytes = new byte[64 * 1024];
             while (!outDone)
             {
                 ct.ThrowIfCancellationRequested();
+                var fed = false;
                 if (!inDone)
                 {
-                    var idx = decoder.DequeueInputBuffer(10_000);
+                    var idx = decoder.DequeueInputBuffer(0);
                     if (idx >= 0)
                     {
                         var buf = decoder.GetInputBuffer(idx)!;
                         var n = extractor.ReadSampleData(buf, 0);
-                        if (n < 0) { decoder.QueueInputBuffer(idx, 0, 0, 0, MediaCodecBufferFlags.EndOfStream); inDone = true; }
+                        if (n < 0 || extractor.SampleTime >= endUs) { decoder.QueueInputBuffer(idx, 0, 0, 0, MediaCodecBufferFlags.EndOfStream); inDone = true; }
                         else { decoder.QueueInputBuffer(idx, 0, n, extractor.SampleTime, MediaCodecBufferFlags.None); extractor.Advance(); }
+                        fed = true;
                     }
                 }
-                var o = decoder.DequeueOutputBuffer(info, 10_000);
+                var o = decoder.DequeueOutputBuffer(info, fed ? 0 : 4_000);
                 if (o == (int)MediaCodecInfoState.OutputFormatChanged)
                 {
                     var of = decoder.OutputFormat;
@@ -84,35 +236,41 @@ public static class AndroidAudioTranscoder
                 {
                     if (info.Size > 0)
                     {
-                        var ob = decoder.GetOutputBuffer(o)!;
-                        ob.Position(info.Offset); ob.Limit(info.Offset + info.Size);
-                        var bytes = new byte[info.Size];
-                        ob.Get(bytes);
-                        var samples = new short[bytes.Length / 2];
-                        Buffer.BlockCopy(bytes, 0, samples, 0, samples.Length * 2);
-                        if (sink is null)
+                        var frames = info.Size / (2 * Math.Max(1, channels));
+                        var bufStart = info.PresentationTimeUs;
+                        var bufEnd = bufStart + frames * 1_000_000L / rate;
+                        if (bufStart >= endUs) outDone = true;
+                        else if (bufEnd > startUs)
                         {
-                            var outChannels = job.Mono ? 1 : Math.Min(channels, 2);
-                            sink = CreateSink(job, rate, outChannels);
+                            var skip = bufStart < startUs ? (int)((startUs - bufStart) * rate / 1_000_000L) : 0;
+                            var keep = bufEnd > endUs ? frames - (int)((bufEnd - endUs) * rate / 1_000_000L) : frames;
+                            keep = Math.Min(keep, frames);
+                            if (keep > skip)
+                            {
+                                var ob = decoder.GetOutputBuffer(o)!;
+                                ob.Position(info.Offset); ob.Limit(info.Offset + info.Size);
+                                if (bytes.Length < info.Size) bytes = new byte[info.Size];
+                                ob.Get(bytes, 0, info.Size);
+                                var all = new short[frames * channels];
+                                Buffer.BlockCopy(bytes, 0, all, 0, all.Length * 2);
+                                var samples = skip == 0 && keep == frames ? all : all.AsSpan(skip * channels, (keep - skip) * channels).ToArray();
+                                sink ??= CreateSink(job, rate, job.Mono ? 1 : Math.Min(channels, 2));
+                                var mixed = Mix(samples, channels, sink.Channels);
+                                sink.Write(mixed, mixed.Length);
+                            }
+                            if (bufEnd >= endUs) outDone = true;
                         }
-                        var mixed = Mix(samples, channels, sink.Channels);
-                        sink.Write(mixed, mixed.Length);
-                        if (durationUs > 0 && info.PresentationTimeUs - lastReport > 2_000_000)
-                        {
-                            lastReport = info.PresentationTimeUs;
-                            progress.Report(Math.Min(0.99, (double)info.PresentationTimeUs / durationUs));
-                        }
+                        if (bufStart - startUs > lastReport + 3_000_000) { lastReport = bufStart - startUs; report(Math.Min(0.99, (double)(bufStart - startUs) / spanUs)); }
                     }
                     decoder.ReleaseOutputBuffer(o, false);
                     if ((info.Flags & MediaCodecBufferFlags.EndOfStream) != 0) outDone = true;
                 }
             }
             sink?.Finish();
-            sink = null;
-            progress.Report(1.0);
         }
         finally
         {
+            // The output file must be closed before anything else reads it.
             try { sink?.Dispose(); } catch (Exception) { }
             try { decoder.Stop(); } catch (Exception) { }
             decoder.Release();
@@ -188,7 +346,7 @@ internal sealed class AacSink : IPcmSink
         var offset = 0;
         while (offset < bytes.Length)
         {
-            var idx = _encoder.DequeueInputBuffer(10_000);
+            var idx = _encoder.DequeueInputBuffer(5_000);
             if (idx >= 0)
             {
                 var buf = _encoder.GetInputBuffer(idx)!;

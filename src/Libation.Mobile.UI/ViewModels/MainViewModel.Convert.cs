@@ -139,11 +139,13 @@ public sealed partial class MainViewModel
         var format = _convertFormat; var kbps = CurrentKbps();
         var mono = _convertQuality is ConvertQuality.Small or ConvertQuality.Normal || (_convertQuality == ConvertQuality.Custom && kbps <= 64);
         var keepMeta = _convertKeepMetadata; var replace = _convertReplace;
-        _convertBusy = true; _convertStatus = "Converting…"; RaiseConvert();
+        _convertBusy = true; _convertStatus = string.Empty;
+        // Everything from here on is shown in the notification, so the page closes at once.
+        _isConvertPageVisible = false; RaiseConvert();
         var ok = await ConvertBookAsync(book, format, kbps, mono, keepMeta, replace);
         _convertBusy = false;
         _convertStatus = ok.Message;
-        if (ok.Success) _isConvertPageVisible = false;
+        AudioImportStatus = ok.Message;
         RaiseConvert();
     }
 
@@ -182,8 +184,11 @@ public sealed partial class MainViewModel
                 created.Add(output);
                 var index = i; var count = sources.Count;
                 var job = new TranscodeJob(sources[i], output, format, kbps, mono, keepMeta ? tags : tags with { Cover = null, Chapters = Array.Empty<AudiobookChapter>(), Description = string.Empty });
+                long lastNotifyTick = 0;
                 var progress = new Progress<double>(fraction =>
                 {
+                    if (fraction < 1 && Environment.TickCount64 - lastNotifyTick < 1500) return;
+                    lastNotifyTick = Environment.TickCount64;
                     var overall = (index + Math.Clamp(fraction, 0, 1)) / count;
                     var pct = (int)(overall * 100);
                     var elapsed = (DateTime.UtcNow - started).TotalSeconds;
