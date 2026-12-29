@@ -77,25 +77,6 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}"
           cp libmp3lame.so "$GITHUB_WORKSPACE/src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}/libmp3lame.so"
           ls -l libmp3lame.so
-      # Probe only (does not affect the APK): measures arthenica ffmpeg-kit-audio 6.0-2.LTS and checks its encoders.
-      - name: Probe ffmpeg-kit-audio AAR for this ABI
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -uo pipefail
-          d="$RUNNER_TEMP/ffkit"; mkdir -p "$d"
-          curl -fL --retry 4 --retry-delay 5 -o "$d/ffmpeg-kit-audio.aar" \
-            https://repo1.maven.org/maven2/com/arthenica/ffmpeg-kit-audio/6.0-2.LTS/ffmpeg-kit-audio-6.0-2.LTS.aar
-          ls -l "$d/ffmpeg-kit-audio.aar"
-          unzip -q -o "$d/ffmpeg-kit-audio.aar" -d "$d/aar"
-          echo "ABIs in AAR:"; ls "$d/aar/jni" 2>/dev/null || echo "(none)"
-          so=$(find "$d/aar/jni/${{ matrix.abi }}" -name 'libffmpegkit.so' 2>/dev/null | head -n1)
-          if [ -z "$so" ]; then echo "no ${{ matrix.abi }} build in AAR"; exit 0; fi
-          ls -l "$(dirname "$so")"/*.so
-          echo "Encoder check (${{ matrix.abi }}):"
-          for enc in libmp3lame libopus aac libvorbis; do
-            if strings "$(dirname "$so")"/*.so | grep -qi "$enc"; then echo "  $enc: present"; else echo "  $enc: not found"; fi
-          done
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
