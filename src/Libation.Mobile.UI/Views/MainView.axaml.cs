@@ -766,6 +766,33 @@ public partial class MainView : UserControl
         await PlayAudiobookAsync(book);
     }
 
+    private void ConvertMenuBookClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_viewModel.MenuBook is { } book) _viewModel.OpenConvertPage(book.Id);
+    }
+    private void CloseConvertClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CloseConvertPage();
+    private void ConvertOperationClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { if (sender is Button { Tag: string t }) _viewModel.SetConvertOperation(t); }
+    private void ConvertFormatClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { if (sender is Button { Tag: string t } && Enum.TryParse<Libation.Mobile.Core.Conversion.ConvertFormat>(t, out var f)) _viewModel.SetConvertFormat(f); }
+    private void ConvertQualityClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { if (sender is Button { Tag: string t } && Enum.TryParse<Libation.Mobile.Core.Conversion.ConvertQuality>(t, out var q)) _viewModel.SetConvertQuality(q); }
+    private void ConvertCustomStepClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    { if (sender is Button { Tag: string t } && int.TryParse(t, out var d)) _viewModel.StepConvertCustom(d); }
+    private void ConvertKeepMetadataClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ToggleConvertKeepMetadata();
+    private void ConvertReplaceClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ToggleConvertReplace();
+    private async void StartConvertClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _viewModel.StartConvertAsync();
+    private void CancelConvertClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CancelCurrentConvert();
+    private void OpenConversionSettingsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenConversionSettingsPage();
+    private void OpenNotificationSettingsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.OpenNotificationSettingsPage();
+    private void AutoConvertToggleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ToggleAutoConvert();
+    private void AutoFormatClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleAutoFormat();
+    private void AutoQualityClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleAutoQuality();
+    private void AutoSizeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleAutoSize();
+    private void AutoChargingClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ToggleAutoCharging();
+    private void AutoKeepClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.ToggleAutoKeep();
+    private void NotificationStyleClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _viewModel.CycleNotificationStyle();
+
     private async void ScanMissingFileClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_viewModel.MenuBook is not { } book) return;
@@ -4026,6 +4053,7 @@ public partial class MainView : UserControl
             }
 
             _viewModel.ReportDownloadSettingsStatus("Download queue started.");
+            _viewModel.SnapshotForAutoConvert();
             PlatformDownloadNotificationStartAction?.Invoke("VØRATH · Audiobook downloads");
             var perBook = new Dictionary<string, (long Bytes, DateTimeOffset At, double Speed, int? Percent, string Stage)>();
             var lastNotifiedAt = new Dictionary<string, DateTimeOffset>();
@@ -4111,6 +4139,7 @@ public partial class MainView : UserControl
                     {
                         await _viewModel.RefreshDownloadQueueAsync(cancellation.Token);
                         await _viewModel.RefreshLibraryAfterDownloadAsync(cancellation.Token);
+                        _ = _viewModel.AutoConvertNewAsync();
                     }
                 }
                 finally

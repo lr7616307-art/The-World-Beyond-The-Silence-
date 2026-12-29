@@ -56,6 +56,27 @@ jobs:
           ls -l src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}/libtdjson.so
           readelf -d src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}/libtdjson.so | grep NEEDED || true
           nm -D --defined-only src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}/libtdjson.so | grep -E "td_(create_client_id|send|receive|execute)" || { echo "td_* json exports missing"; exit 1; }
+      - name: Build LAME (MP3 encoder) for this ABI
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          case "${{ matrix.abi }}" in
+            arm64-v8a) TRIPLE=aarch64-linux-android; CC="$BIN/aarch64-linux-android24-clang" ;;
+            armeabi-v7a) TRIPLE=arm-linux-androideabi; CC="$BIN/armv7a-linux-androideabi24-clang" ;;
+          esac
+          work="$RUNNER_TEMP/lame-${{ matrix.abi }}"; mkdir -p "$work"; cd "$work"
+          curl -fL --retry 4 --retry-delay 5 -o lame.tar.gz https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+          tar -xzf lame.tar.gz; cd lame-3.100
+          ./configure --host="$TRIPLE" CC="$CC" AR="$BIN/llvm-ar" RANLIB="$BIN/llvm-ranlib" CFLAGS="-O2 -fPIC" \
+            --disable-shared --enable-static --disable-frontend --disable-decoder --disable-gtktest --disable-analyzer-hooks
+          make -j4
+          "$CC" -shared -o libmp3lame.so -Wl,--whole-archive libmp3lame/.libs/libmp3lame.a -Wl,--no-whole-archive -lm
+          mkdir -p "$GITHUB_WORKSPACE/src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}"
+          cp libmp3lame.so "$GITHUB_WORKSPACE/src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}/libmp3lame.so"
+          ls -l libmp3lame.so
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

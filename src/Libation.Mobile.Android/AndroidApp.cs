@@ -360,6 +360,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
             }
             catch (System.Exception) { return null; }
         };
+        AndroidAudioTranscoder.Install();
         Libation.Mobile.Core.PlatformActions.EnsureStorageAccess = () => MainActivity.EnsureAudioReadAccess();
         Libation.Mobile.Core.PlatformActions.FindAudioFiles = (names, size, ct) => System.Threading.Tasks.Task.Run<System.Collections.Generic.IReadOnlyList<string>>(() =>
         {

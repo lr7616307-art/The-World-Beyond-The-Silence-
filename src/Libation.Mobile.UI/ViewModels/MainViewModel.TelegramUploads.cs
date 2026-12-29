@@ -115,6 +115,7 @@ public sealed partial class MainViewModel
     {
         Views.MainView.PlatformDownloadActionReceived = (id, op) => OnUi(() =>
         {
+            if (CancelConvertJob(id, op)) return;
             var download = TelegramDownloads.FirstOrDefault(d => d.NotificationId == id);
             if (download is not null)
             {
