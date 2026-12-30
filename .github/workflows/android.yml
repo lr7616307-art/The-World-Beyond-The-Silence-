@@ -87,7 +87,7 @@ jobs:
           tar -xJf flac.tar.xz
           cmake -S flac-1.5.0 -B build \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI="${{ matrix.abi }}" -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release \
+            -DANDROID_ABI="${{ matrix.abi }}" -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release -DHAVE_FSEEKO=1 \
             -DBUILD_SHARED_LIBS=ON -DWITH_OGG=OFF -DBUILD_CXXLIBS=OFF -DBUILD_PROGRAMS=OFF \
             -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -DBUILD_DOCS=OFF -DINSTALL_MANPAGES=OFF
           cmake --build build -j4
