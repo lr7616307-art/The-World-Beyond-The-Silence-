@@ -225,7 +225,17 @@ public sealed partial class MainViewModel
                 await transcode(job, progress, cts.Token);
                 // Opus writes its own tags while encoding; WAV has no reliable place for a cover or chapters.
                 if (format is not (ConvertFormat.Opus or ConvertFormat.Wav) && keepMeta)
-                    ConversionTagWriter.Write(output, sources.Count > 1 ? tags with { Chapters = Array.Empty<AudiobookChapter>() } : tags, includeChapters: sources.Count == 1);
+                {
+                    try
+                    {
+                        ConversionTagWriter.Write(output, sources.Count > 1 ? tags with { Chapters = Array.Empty<AudiobookChapter>() } : tags, includeChapters: sources.Count == 1);
+                    }
+                    // A finished FLAC is still good audio without its tags; the check below confirms the file itself.
+                    catch (Exception ex) when (format == ConvertFormat.Flac)
+                    {
+                        DiagnosticLog.Write("convert: FLAC tags not written: " + ex.Message);
+                    }
+                }
                 var expected = book.Tracks.Count > 0 ? book.Tracks[i].SafeDuration : totalMs;
                 var check = ConversionTagWriter.Verify(output, expected, sources.Count == 1 ? book.Chapters.Count(c => !c.IsSection) : 0);
                 DiagnosticLog.Write($"convert: {label} {kbps}k mono={mono} part {i + 1}/{count} verify={(check.Ok ? "ok" : "FAILED")} {check.Detail}");
