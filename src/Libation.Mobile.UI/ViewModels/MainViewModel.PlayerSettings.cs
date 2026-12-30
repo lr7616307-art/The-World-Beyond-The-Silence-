@@ -17,10 +17,13 @@ public sealed partial class MainViewModel
     public string FadeAtEndLabel => PlayerSettingsStore.Current.FadeAtEnd ? "On" : "Off";
     public string FadeLengthLabel => $"{PlayerSettingsStore.Current.FadeMilliseconds / 1000.0:0.#} seconds";
 
-    public string NotificationPlayerLabel => PlayerSettingsStore.Current.NotificationPlayer == 1
-        ? "Notification player 1 – skip buttons and Save note, no chapter buttons"
-        : "Notification player 2 – chapter buttons and skip buttons, no Save note";
-    public void CycleNotificationPlayer() => UpdatePlayerSettings(s => s with { NotificationPlayer = s.NotificationPlayer == 1 ? 2 : 1 });
+    public string NotificationPlayerLabel => PlayerSettingsStore.Current.NotificationPlayer switch
+    {
+        1 => "Classic 1 – skip buttons and Save note",
+        3 => "Card – cover card with skip buttons and bookmark",
+        _ => "Classic 2 – chapter buttons and skip buttons"
+    };
+    public void CycleNotificationPlayer() => UpdatePlayerSettings(s => s with { NotificationPlayer = s.NotificationPlayer switch { 1 => 2, 2 => 3, _ => 1 } });
 
     private void RaisePlayerSettings()
     {

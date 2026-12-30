@@ -1,6 +1,6 @@
 namespace Libation.Mobile.Core.Conversion;
 
-public enum ConvertFormat { M4b, Mp3, M4a, Opus, Flac, Wav }
+public enum ConvertFormat { M4b, Mp3, M4a }
 public enum ConvertQuality { Small, Normal, High, Custom }
 
 /// <summary>Everything that must survive a conversion. Chapters keep their start times.</summary>
@@ -21,10 +21,8 @@ public static class AudioConversion
     /// <summary>Set by the Android host: false when the MP3 encoder library is not part of this build.</summary>
     public static Func<bool>? Mp3Available { get; set; }
 
-    /// <summary>Set by the Android host: false when libFLAC is not part of this build.</summary>
-    public static Func<bool>? FlacAvailable { get; set; }
-
-    public static bool IsLossless(ConvertFormat f) => f is ConvertFormat.Flac or ConvertFormat.Wav;
+    /// <summary>Set by the Android host: the real length of an audio file, or 0 when unknown.</summary>
+    public static Func<string, long>? SourceDurationMs { get; set; }
 
     /// <summary>Set by the Android host: where converted files are written (private app storage).</summary>
     public static Func<string>? OutputDirectory { get; set; }
@@ -34,12 +32,12 @@ public static class AudioConversion
 
     public static string Extension(ConvertFormat f) => f switch
     {
-        ConvertFormat.M4b => ".m4b", ConvertFormat.Mp3 => ".mp3", ConvertFormat.M4a => ".m4a", ConvertFormat.Flac => ".flac", ConvertFormat.Wav => ".wav", _ => ".opus"
+        ConvertFormat.M4b => ".m4b", ConvertFormat.Mp3 => ".mp3", _ => ".m4a"
     };
 
     public static string Label(ConvertFormat f) => f switch
     {
-        ConvertFormat.M4b => "M4B", ConvertFormat.Mp3 => "MP3", ConvertFormat.M4a => "M4A", ConvertFormat.Flac => "FLAC", ConvertFormat.Wav => "WAV", _ => "Opus"
+        ConvertFormat.M4b => "M4B", ConvertFormat.Mp3 => "MP3", _ => "M4A"
     };
 
     public static int PresetKbps(ConvertFormat f, ConvertQuality q) => q switch

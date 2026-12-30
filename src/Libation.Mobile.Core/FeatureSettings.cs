@@ -35,6 +35,8 @@ public static class FeatureSettingsStore
                 if (_current is not null) return _current;
                 try { _current = File.Exists(FilePath) ? JsonSerializer.Deserialize<FeatureSettings>(File.ReadAllText(FilePath)) ?? new() : new(); }
                 catch (Exception) { _current = new(); }
+                // Formats removed since the setting was saved fall back to MP3.
+                if (!Enum.IsDefined(_current.AutoFormat)) _current = _current with { AutoFormat = ConvertFormat.Mp3 };
                 return _current;
             }
         }

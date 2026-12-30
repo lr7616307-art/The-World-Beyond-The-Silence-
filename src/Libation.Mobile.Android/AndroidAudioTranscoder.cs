@@ -1,14 +1,16 @@
 using Android.Media;
 using Libation.Mobile.Core;
 using Libation.Mobile.Core.Conversion;
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
 namespace Libation.Mobile.Android;
 
 /// <summary>
 /// Decodes any audio Android can read (m4b, m4a, mp3, ogg, flac…) to PCM and encodes it again:
-/// AAC (M4B/M4A) with Android's own encoder, MP3 with LAME and FLAC with libFLAC (both built by CI),
-/// Opus with a managed encoder and WAV as plain PCM.
+/// AAC (M4B/M4A) with Android's own encoder and MP3 with LAME (built by CI). Decoding runs in Java
+/// (PcmDecoder) so .NET is only crossed once per large block of audio.
 /// Works the same on ARMv7 and ARM64. Tags, cover and chapters are written afterwards by the caller
 /// (Opus writes its own).
 /// </summary>
@@ -18,7 +20,8 @@ public static class AndroidAudioTranscoder
     {
         AudioConversion.Transcoder = (job, progress, ct) => Task.Run(() => Run(job, progress, ct), ct);
         AudioConversion.Mp3Available = LameEncoder.IsAvailable;
-        AudioConversion.FlacAvailable = FlacSink.IsAvailable;
+        AudioConversion.SourceDurationMs = path => { try { return ProbeSource(path).DurationUs / 1000; } catch (Exception) { return 0; } };
+        JavaPcm.Load();
         AudioConversion.OutputDirectory = () =>
             Path.Combine(global::Android.App.Application.Context.FilesDir!.AbsolutePath, "converted");
         AudioConversion.IsCharging = () =>
@@ -48,6 +51,15 @@ public static class AndroidAudioTranscoder
         catch (Exception) { extractor.Dispose(); throw; }
     }
 
+    private static (long DurationUs, string Mime) ProbeSource(string path)
+    {
+        using var probe = OpenExtractor(path);
+        var t = FindAudioTrack(probe);
+        if (t < 0) throw new IOException("No audio track was found in this file.");
+        var f = probe.GetTrackFormat(t);
+        return (f.ContainsKey(MediaFormat.KeyDuration) ? f.GetLong(MediaFormat.KeyDuration) : 0L, f.GetString(MediaFormat.KeyMime) ?? "?");
+    }
+
     private static int FindAudioTrack(MediaExtractor extractor)
     {
         for (var i = 0; i < extractor.TrackCount; i++)
@@ -58,8 +70,7 @@ public static class AndroidAudioTranscoder
     /// <summary>Cuts the book into parts (at chapter starts when it has chapters) that are converted side by side.</summary>
     private static List<(long StartUs, long EndUs)> PlanRanges(TranscodeJob job, long durationUs)
     {
-        // Only MP3 and AAC parts can be joined without encoding them again.
-        if (durationUs <= 0 || job.Format is not (ConvertFormat.Mp3 or ConvertFormat.M4b or ConvertFormat.M4a)) return new() { (0, OpenEnd) };
+        if (durationUs <= 0) return new() { (0, OpenEnd) };
         var minutes = durationUs / 60_000_000d;
         var parts = (int)Math.Clamp(Math.Ceiling(minutes / 8d), 1, 60);
         if (parts <= 1) return new() { (0, OpenEnd) };
@@ -98,14 +109,7 @@ public static class AndroidAudioTranscoder
     private static void Run(TranscodeJob job, IProgress<double> progress, CancellationToken ct)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        long durationUs;
-        using (var probe = OpenExtractor(job.SourcePath))
-        {
-            var t = FindAudioTrack(probe);
-            if (t < 0) throw new IOException("No audio track was found in this file.");
-            var f = probe.GetTrackFormat(t);
-            durationUs = f.ContainsKey(MediaFormat.KeyDuration) ? f.GetLong(MediaFormat.KeyDuration) : 0L;
-        }
+        var (durationUs, sourceMime) = ProbeSource(job.SourcePath);
         var ranges = PlanRanges(job, durationUs);
         var workers = ranges.Count == 1 ? 1 : Math.Min(Workers(job.Format), ranges.Count);
         var timings = new Timings();
@@ -118,7 +122,7 @@ public static class AndroidAudioTranscoder
             var split = ranges.Count == 1
                 ? $"encoder busy {encode:0}s of {wall:0}s"
                 : $"worker time: decode {Math.Max(0, Sec(timings.TotalTicks) - encode):0}s, encode {encode:0}s";
-            DiagnosticLog.Write($"bench: {job.Format} {RuntimeInformation.ProcessArchitecture}, {Environment.ProcessorCount} cores, {workers} worker(s), " +
+            DiagnosticLog.Write($"bench: {sourceMime} -> {job.Format} {RuntimeInformation.ProcessArchitecture}, {Environment.ProcessorCount} cores, {workers} worker(s), " +
                 $"{durationUs / 60_000_000d:0.0} min in {wall:0}s ({durationUs / 1_000_000d / wall:0.0}x real time); {split}");
         }
         DiagnosticLog.Write($"convert: start {job.Format} {job.BitrateKbps}k, {durationUs / 60_000_000d:0.0} min of audio, {ranges.Count} part(s), {workers} worker(s)");
@@ -224,82 +228,27 @@ public static class AndroidAudioTranscoder
         Timings timings, bool pipelined)
     {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        using var extractor = OpenExtractor(job.SourcePath);
-        var trackIndex = FindAudioTrack(extractor);
-        if (trackIndex < 0) throw new IOException("No audio track was found in this file.");
-        var format = extractor.GetTrackFormat(trackIndex);
-        extractor.SelectTrack(trackIndex);
-        if (startUs > 0) extractor.SeekTo(startUs, MediaExtractorSeekTo.PreviousSync);
-        var mime = format.GetString(MediaFormat.KeyMime)!;
         var spanUs = Math.Max(1, (endUs >= long.MaxValue / 4 ? totalUs : endUs) - startUs);
-        var decoder = MediaCodec.CreateDecoderByType(mime);
         IPcmSink? sink = null;
+        using var decoder = new JavaPcm(job.SourcePath, startUs, endUs, job.Mono);
         try
         {
-            decoder.Configure(format, null, null, MediaCodecConfigFlags.None);
-            decoder.Start();
-            var info = new MediaCodec.BufferInfo();
-            bool inDone = false, outDone = false;
-            int rate = format.GetInteger(MediaFormat.KeySampleRate), channels = format.GetInteger(MediaFormat.KeyChannelCount);
+            var pcm = new short[JavaPcm.BlockSize];
             long lastReport = 0;
-            byte[] bytes = new byte[64 * 1024];
-            short[] pcm = new short[32 * 1024], mixed = new short[32 * 1024];
-            while (!outDone)
+            while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                while (!inDone)
+                var count = decoder.Read(pcm);
+                if (count < 0) break;
+                if (count == 0) continue;
+                if (sink is null)
                 {
-                    var idx = decoder.DequeueInputBuffer(0);
-                    if (idx < 0) break;
-                    var buf = decoder.GetInputBuffer(idx)!;
-                    var n = extractor.ReadSampleData(buf, 0);
-                    var time = extractor.SampleTime;
-                    if (n < 0 || time >= endUs) { decoder.QueueInputBuffer(idx, 0, 0, 0, MediaCodecBufferFlags.EndOfStream); inDone = true; }
-                    else { decoder.QueueInputBuffer(idx, 0, n, time, MediaCodecBufferFlags.None); extractor.Advance(); }
+                    var created = new TimedSink(CreateSink(job, decoder.SampleRate, decoder.Channels), timings);
+                    sink = pipelined ? new PipelinedSink(created) : created;
                 }
-                var o = decoder.DequeueOutputBuffer(info, 2_000);
-                if (o == (int)MediaCodecInfoState.OutputFormatChanged)
-                {
-                    var of = decoder.OutputFormat;
-                    rate = of.GetInteger(MediaFormat.KeySampleRate); channels = of.GetInteger(MediaFormat.KeyChannelCount);
-                }
-                else if (o >= 0)
-                {
-                    if (info.Size > 0)
-                    {
-                        var frames = info.Size / (2 * Math.Max(1, channels));
-                        var bufStart = info.PresentationTimeUs;
-                        var bufEnd = bufStart + frames * 1_000_000L / rate;
-                        if (bufStart >= endUs) outDone = true;
-                        else if (bufEnd > startUs)
-                        {
-                            var skip = bufStart < startUs ? (int)((startUs - bufStart) * rate / 1_000_000L) : 0;
-                            var keep = bufEnd > endUs ? frames - (int)((bufEnd - endUs) * rate / 1_000_000L) : frames;
-                            keep = Math.Min(keep, frames);
-                            if (keep > skip)
-                            {
-                                var ob = decoder.GetOutputBuffer(o)!;
-                                ob.Position(info.Offset); ob.Limit(info.Offset + info.Size);
-                                if (bytes.Length < info.Size) bytes = new byte[info.Size];
-                                ob.Get(bytes, 0, info.Size);
-                                var count = (keep - skip) * channels;
-                                if (pcm.Length < count) pcm = new short[count];
-                                Buffer.BlockCopy(bytes, skip * channels * 2, pcm, 0, count * 2);
-                                if (sink is null)
-                                {
-                                    var created = new TimedSink(CreateSink(job, rate, job.Mono ? 1 : Math.Min(channels, 2)), timings);
-                                    sink = pipelined ? new PipelinedSink(created) : created;
-                                }
-                                if (channels == sink.Channels) sink.Write(pcm, count);
-                                else sink.Write(mixed, Mix(pcm, count, channels, sink.Channels, ref mixed));
-                            }
-                            if (bufEnd >= endUs) outDone = true;
-                        }
-                        if (bufStart - startUs > lastReport + 3_000_000) { lastReport = bufStart - startUs; report(Math.Min(0.99, (double)(bufStart - startUs) / spanUs)); }
-                    }
-                    decoder.ReleaseOutputBuffer(o, false);
-                    if ((info.Flags & MediaCodecBufferFlags.EndOfStream) != 0) outDone = true;
-                }
+                sink.Write(pcm, count);
+                var done = decoder.PositionUs - startUs;
+                if (done > lastReport + 3_000_000) { lastReport = done; report(Math.Min(0.99, (double)done / spanUs)); }
             }
             sink?.Finish();
         }
@@ -307,8 +256,6 @@ public static class AndroidAudioTranscoder
         {
             // The output file must be closed before anything else reads it.
             try { sink?.Dispose(); } catch (Exception) { }
-            try { decoder.Stop(); } catch (Exception) { }
-            decoder.Release();
             Interlocked.Add(ref timings.TotalTicks, System.Diagnostics.Stopwatch.GetTimestamp() - started);
         }
     }
@@ -316,33 +263,8 @@ public static class AndroidAudioTranscoder
     private static IPcmSink CreateSink(TranscodeJob job, int rate, int channels) => job.Format switch
     {
         ConvertFormat.Mp3 => new Mp3Sink(job.OutputPath, rate, channels, job.BitrateKbps),
-        ConvertFormat.Opus => new OpusSink(job, rate, channels),
-        ConvertFormat.Flac => new FlacSink(job.OutputPath, rate, channels),
-        ConvertFormat.Wav => new WavSink(job.OutputPath, rate, channels),
         _ => new AacSink(job.OutputPath, rate, channels, job.BitrateKbps)
     };
-
-    /// <summary>Converts interleaved samples from <paramref name="from"/> to 1 or 2 channels into a reused buffer.</summary>
-    private static int Mix(short[] data, int count, int from, int to, ref short[] result)
-    {
-        var frames = count / Math.Max(1, from);
-        if (result.Length < frames * to) result = new short[frames * to];
-        for (var i = 0; i < frames; i++)
-        {
-            if (to == 1)
-            {
-                var sum = 0;
-                for (var c = 0; c < from; c++) sum += data[i * from + c];
-                result[i] = (short)(sum / from);
-            }
-            else
-            {
-                result[i * 2] = data[i * from];
-                result[i * 2 + 1] = from > 1 ? data[i * from + 1] : data[i * from];
-            }
-        }
-        return frames * to;
-    }
 
     /// <summary>Counts the time spent inside the encoder.</summary>
     private sealed class TimedSink(IPcmSink inner, Timings timings) : IPcmSink
@@ -365,6 +287,65 @@ internal interface IPcmSink : IDisposable
     int Channels { get; }
     void Write(short[] interleaved, int count);
     void Finish();
+}
+
+/// <summary>Runs the encoder on its own thread so decoding and encoding happen at the same time.</summary>
+internal sealed class PipelinedSink : IPcmSink
+{
+    private readonly IPcmSink _inner;
+    private readonly BlockingCollection<(short[] Data, int Count)> _queue = new(8);
+    private readonly Thread _worker;
+    private volatile Exception? _error;
+    public int Channels => _inner.Channels;
+
+    public PipelinedSink(IPcmSink inner)
+    {
+        _inner = inner;
+        _worker = new Thread(() =>
+        {
+            foreach (var (data, count) in _queue.GetConsumingEnumerable())
+            {
+                // After a failure the queue is still emptied, so the decoder never blocks on it.
+                try { if (_error is null) _inner.Write(data, count); }
+                catch (Exception ex) { _error = ex; }
+                finally { ArrayPool<short>.Shared.Return(data); }
+            }
+        }) { IsBackground = true, Name = "convert-encoder" };
+        _worker.Start();
+    }
+
+    public void Write(short[] interleaved, int count)
+    {
+        ThrowIfFailed();
+        var copy = ArrayPool<short>.Shared.Rent(count);
+        Array.Copy(interleaved, copy, count);
+        _queue.Add((copy, count));
+    }
+
+    public void Finish()
+    {
+        Drain();
+        ThrowIfFailed();
+        _inner.Finish();
+    }
+
+    private void Drain()
+    {
+        if (!_queue.IsAddingCompleted) _queue.CompleteAdding();
+        _worker.Join();
+    }
+
+    private void ThrowIfFailed()
+    {
+        if (_error is { } error) throw new IOException(error.Message, error);
+    }
+
+    public void Dispose()
+    {
+        Drain();
+        _queue.Dispose();
+        _inner.Dispose();
+    }
 }
 
 internal sealed class AacSink : IPcmSink

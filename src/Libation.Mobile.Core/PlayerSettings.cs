@@ -37,7 +37,7 @@ public sealed record PlayerSettings(
         AutoRewindSeconds = AutoRewindSeconds >= 5 ? 5 : AutoRewindChoices.Contains(AutoRewindSeconds) ? AutoRewindSeconds : 1,
         SilenceSensitivity = SilenceSensitivityChoices.Contains(SilenceSensitivity) ? SilenceSensitivity : 0,
         FadeMilliseconds = FadeChoices.Contains(FadeMilliseconds) ? FadeMilliseconds : 1000,
-        NotificationPlayer = NotificationPlayer == 1 ? 1 : 2
+        NotificationPlayer = NotificationPlayer is 1 or 3 ? NotificationPlayer : 2
     };
 
     public static T Next<T>(IReadOnlyList<T> choices, T current) where T : IEquatable<T>

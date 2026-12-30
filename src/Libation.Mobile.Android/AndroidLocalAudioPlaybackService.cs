@@ -1224,6 +1224,11 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
 
     private Notification BuildNotification()
     {
+        if (Libation.Mobile.Core.PlayerSettingsStore.Current.NotificationPlayer == 3)
+        {
+            try { return BuildCardNotification(); }
+            catch (Exception ex) { Libation.Mobile.Core.DiagnosticLog.Write("card notification failed: " + ex.Message); }
+        }
         var builder = Build.VERSION.SdkInt >= BuildVersionCodes.O
             ? new Notification.Builder(this, ChannelId)
             : new Notification.Builder(this);
@@ -1327,6 +1332,92 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
         else
             builder.SetProgress(0, 0, false);
         return builder.Build();
+    }
+
+    private Notification BuildCardNotification()
+    {
+        var builder = Build.VERSION.SdkInt >= BuildVersionCodes.O
+            ? new Notification.Builder(this, ChannelId)
+            : new Notification.Builder(this);
+        var launchIntent = new Intent(this, typeof(MainActivity)).PutExtra("open_player", true).SetFlags(ActivityFlags.NewTask | ActivityFlags.SingleTop);
+        var contentPendingIntent = PendingIntent.GetActivity(this, 4102, launchIntent, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
+        var isPlaying = _player?.PlayWhenReady == true;
+        PendingIntent Svc(int code, string action, bool foreground = false)
+        {
+            var i = new Intent(this, typeof(AndroidLocalAudioPlaybackService)).SetAction(action);
+            return foreground && Build.VERSION.SdkInt >= BuildVersionCodes.O
+                ? PendingIntent.GetForegroundService(this, code, i, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)!
+                : PendingIntent.GetService(this, code, i, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)!;
+        }
+        var play = Svc(4103, isPlaying ? ActionPause : ActionResume, !isPlaying);
+        var back = Svc(4104, ActionRewind);
+        var fwd = Svc(4105, ActionForward);
+        var mark = Svc(4111, ActionSaveNote);
+        var dismiss = Svc(4108, ActionDismissNotification);
+
+        var chapter = GetChapterPlaybackInfo();
+        var palette = CardPalette.From(_coverBitmap);
+        var settings = Libation.Mobile.Core.PlayerSettingsStore.Current;
+
+        RemoteViews Fill(int layout, bool big)
+        {
+            var rv = new RemoteViews(PackageName, layout);
+            rv.SetInt(Resource.Id.card_bg, "setColorFilter", palette.Background);
+            rv.SetInt(Resource.Id.card_fade, "setColorFilter", palette.Background);
+            if (_coverBitmap is not null) rv.SetImageViewBitmap(Resource.Id.card_cover, _coverBitmap);
+            rv.SetTextViewText(Resource.Id.card_chapter, string.IsNullOrWhiteSpace(chapter.Title) ? _title : chapter.Title);
+            rv.SetTextColor(Resource.Id.card_chapter, new global::Android.Graphics.Color(palette.Title));
+            rv.SetTextViewText(Resource.Id.card_book, _title);
+            rv.SetTextColor(Resource.Id.card_book, new global::Android.Graphics.Color(palette.Accent));
+            rv.SetImageViewResource(Resource.Id.card_play, isPlaying ? Resource.Drawable.card_pause : Resource.Drawable.card_play);
+            rv.SetInt(Resource.Id.card_play, "setColorFilter", palette.Title);
+            rv.SetOnClickPendingIntent(Resource.Id.card_play, play);
+            if (big)
+            {
+                rv.SetTextViewText(Resource.Id.card_source, "VØRATH");
+                rv.SetTextColor(Resource.Id.card_source, new global::Android.Graphics.Color(palette.Title));
+                rv.SetInt(Resource.Id.card_back, "setColorFilter", palette.Title);
+                rv.SetInt(Resource.Id.card_fwd, "setColorFilter", palette.Title);
+                rv.SetInt(Resource.Id.card_mark, "setColorFilter", palette.Title);
+                rv.SetTextViewText(Resource.Id.card_back_text, settings.SkipBackSeconds.ToString());
+                rv.SetTextViewText(Resource.Id.card_fwd_text, settings.SkipForwardSeconds.ToString());
+                rv.SetTextColor(Resource.Id.card_back_text, new global::Android.Graphics.Color(palette.Title));
+                rv.SetTextColor(Resource.Id.card_fwd_text, new global::Android.Graphics.Color(palette.Title));
+                rv.SetOnClickPendingIntent(Resource.Id.card_back_box, back);
+                rv.SetOnClickPendingIntent(Resource.Id.card_fwd_box, fwd);
+                rv.SetOnClickPendingIntent(Resource.Id.card_mark, mark);
+                var max = (int)Math.Min(Math.Max(chapter.DurationMilliseconds, 0), int.MaxValue);
+                var value = (int)Math.Clamp(chapter.ElapsedMilliseconds, 0L, Math.Max(max, 0));
+                rv.SetProgressBar(Resource.Id.card_progress, Math.Max(max, 1), value, false);
+                rv.SetTextViewText(Resource.Id.card_elapsed, ClockText(chapter.ElapsedMilliseconds));
+                rv.SetTextViewText(Resource.Id.card_total, max > 0 ? ClockText(max) : string.Empty);
+                rv.SetTextColor(Resource.Id.card_elapsed, new global::Android.Graphics.Color(palette.Title));
+                rv.SetTextColor(Resource.Id.card_total, new global::Android.Graphics.Color(palette.Title));
+            }
+            return rv;
+        }
+
+        builder.SetSmallIcon(Resource.Drawable.ic_voroth_notification_playing)
+            .SetContentTitle(_title)
+            .SetContentText(chapter.Title)
+            .SetContentIntent(contentPendingIntent)
+            .SetDeleteIntent(dismiss)
+            .SetOngoing(!_forceSwipeable && (_player?.PlayWhenReady == true || IsPauseGracePeriod()))
+            .SetOnlyAlertOnce(true)
+            .SetVisibility(NotificationVisibility.Public)
+            .SetCategory(Notification.CategoryTransport)
+            .SetCustomContentView(Fill(Resource.Layout.notification_card_small, false))
+            .SetCustomBigContentView(Fill(Resource.Layout.notification_card, true));
+        if (_coverBitmap is not null) builder.SetLargeIcon(_coverBitmap);
+        // The media session keeps lock-screen and headset controls working with the card style too.
+        UpdateMediaSession(chapter);
+        return builder.Build();
+    }
+
+    private static string ClockText(long milliseconds)
+    {
+        var t = TimeSpan.FromMilliseconds(Math.Max(0, milliseconds));
+        return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}";
     }
 
     /// <summary>Saves a note at the live playback position. Works with the app closed; one tap makes one note.</summary>

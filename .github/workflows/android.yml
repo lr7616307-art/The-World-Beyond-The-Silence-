@@ -77,26 +77,6 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}"
           cp libmp3lame.so "$GITHUB_WORKSPACE/src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}/libmp3lame.so"
           ls -l libmp3lame.so
-      - name: Build libFLAC (FLAC encoder) for this ABI
-        shell: bash
-        run: |
-          set -euo pipefail
-          NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
-          work="$RUNNER_TEMP/flac-${{ matrix.abi }}"; mkdir -p "$work"; cd "$work"
-          curl -fL --retry 4 --retry-delay 5 -o flac.tar.xz https://github.com/xiph/flac/releases/download/1.5.0/flac-1.5.0.tar.xz
-          tar -xJf flac.tar.xz
-          cmake -S flac-1.5.0 -B build \
-            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI="${{ matrix.abi }}" -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release -DHAVE_FSEEKO=1 \
-            -DBUILD_SHARED_LIBS=ON -DWITH_OGG=OFF -DBUILD_CXXLIBS=OFF -DBUILD_PROGRAMS=OFF \
-            -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF -DBUILD_DOCS=OFF -DINSTALL_MANPAGES=OFF
-          cmake --build build -j4
-          so=$(find build -name 'libFLAC.so' | head -n1)
-          test -n "$so"
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" "$so"
-          mkdir -p "$GITHUB_WORKSPACE/src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}"
-          cp -L "$so" "$GITHUB_WORKSPACE/src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}/libFLAC.so"
-          ls -l "$GITHUB_WORKSPACE/src/Libation.Mobile.Android/native-libs/${{ matrix.abi }}/libFLAC.so"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

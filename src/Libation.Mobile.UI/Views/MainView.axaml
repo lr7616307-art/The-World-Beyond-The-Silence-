@@ -2697,7 +2697,7 @@
                 </Button>
                 </Grid>
                 <TextBlock Text="Output format" FontSize="13" FontWeight="SemiBold" Opacity="0.8"/>
-                <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
                   <Button Grid.Column="0" Tag="M4b" Click="ConvertFormatClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="2,10" Background="Transparent" BorderThickness="1" BorderBrush="{DynamicResource T_302B45}" CornerRadius="12">
                   <StackPanel Spacing="2"><TextBlock Text="M4B" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center"/><TextBlock Text="AAC" FontSize="10" Opacity="0.7" HorizontalAlignment="Center"/><TextBlock Text="●" FontSize="11" Foreground="{DynamicResource T_A68CFF}" HorizontalAlignment="Center" IsVisible="{Binding ConvertFormatM4b}"/></StackPanel>
                 </Button>
@@ -2707,19 +2707,9 @@
                   <Button Grid.Column="2" Tag="M4a" Click="ConvertFormatClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="2,10" Background="Transparent" BorderThickness="1" BorderBrush="{DynamicResource T_302B45}" CornerRadius="12">
                   <StackPanel Spacing="2"><TextBlock Text="M4A" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center"/><TextBlock Text="AAC" FontSize="10" Opacity="0.7" HorizontalAlignment="Center"/><TextBlock Text="●" FontSize="11" Foreground="{DynamicResource T_A68CFF}" HorizontalAlignment="Center" IsVisible="{Binding ConvertFormatM4a}"/></StackPanel>
                 </Button>
-                  <Button Grid.Row="1" Grid.Column="0" Tag="Opus" Click="ConvertFormatClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="2,10" Background="Transparent" BorderThickness="1" BorderBrush="{DynamicResource T_302B45}" CornerRadius="12">
-                  <StackPanel Spacing="2"><TextBlock Text="Opus" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center"/><TextBlock Text="OGG" FontSize="10" Opacity="0.7" HorizontalAlignment="Center"/><TextBlock Text="●" FontSize="11" Foreground="{DynamicResource T_A68CFF}" HorizontalAlignment="Center" IsVisible="{Binding ConvertFormatOpus}"/></StackPanel>
-                </Button>
-                  <Button Grid.Row="1" Grid.Column="1" Tag="Flac" Click="ConvertFormatClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="2,10" Background="Transparent" BorderThickness="1" BorderBrush="{DynamicResource T_302B45}" CornerRadius="12">
-                  <StackPanel Spacing="2"><TextBlock Text="FLAC" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center"/><TextBlock Text="Lossless" FontSize="10" Opacity="0.7" HorizontalAlignment="Center"/><TextBlock Text="●" FontSize="11" Foreground="{DynamicResource T_A68CFF}" HorizontalAlignment="Center" IsVisible="{Binding ConvertFormatFlac}"/></StackPanel>
-                </Button>
-                  <Button Grid.Row="1" Grid.Column="2" Tag="Wav" Click="ConvertFormatClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="2,10" Background="Transparent" BorderThickness="1" BorderBrush="{DynamicResource T_302B45}" CornerRadius="12">
-                  <StackPanel Spacing="2"><TextBlock Text="WAV" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center"/><TextBlock Text="PCM" FontSize="10" Opacity="0.7" HorizontalAlignment="Center"/><TextBlock Text="●" FontSize="11" Foreground="{DynamicResource T_A68CFF}" HorizontalAlignment="Center" IsVisible="{Binding ConvertFormatWav}"/></StackPanel>
-                </Button>
                 </Grid>
-                <TextBlock Text="{Binding ConvertLosslessNote}" IsVisible="{Binding ConvertIsLossless}" FontSize="12" Opacity="0.8" TextWrapping="Wrap"/>
-                <TextBlock Text="Quality (bitrate)" IsVisible="{Binding ConvertHasBitrate}" FontSize="13" FontWeight="SemiBold" Opacity="0.8"/>
-                <Border IsVisible="{Binding ConvertHasBitrate}" CornerRadius="14" Padding="4" Background="{DynamicResource T_171525}" BorderBrush="{DynamicResource T_302B45}" BorderThickness="1">
+                <TextBlock Text="Quality (bitrate)" FontSize="13" FontWeight="SemiBold" Opacity="0.8"/>
+                <Border CornerRadius="14" Padding="4" Background="{DynamicResource T_171525}" BorderBrush="{DynamicResource T_302B45}" BorderThickness="1">
                   <StackPanel>
                     <Button Tag="Small" Click="ConvertQualityClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Padding="10,11">
                   <Grid ColumnDefinitions="24,*" ColumnSpacing="8"><TextBlock Text="○" FontSize="16" Foreground="{DynamicResource T_8A8D9A}" IsVisible="{Binding !ConvertQualitySmall}"/><TextBlock Text="◉" FontSize="16" Foreground="{DynamicResource T_A68CFF}" IsVisible="{Binding ConvertQualitySmall}"/><TextBlock Grid.Column="1" Text="{Binding ConvertSmallLabel}" FontSize="14" VerticalAlignment="Center"/></Grid>
