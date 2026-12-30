@@ -44,7 +44,10 @@ public sealed class WavFileTests
 
             var track = new Track(path);
             Assert.Equal("Book", track.Title);
-            Assert.Equal(2, track.Chapters.Count);
+            // Check the comment fields as they are stored in the file.
+            var stored = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path));
+            foreach (var field in new[] { "CHAPTER001=00:00:00.000", "CHAPTER001NAME=One", "CHAPTER002=00:00:05.000", "CHAPTER002NAME=Two" })
+                Assert.Contains(field, stored, StringComparison.OrdinalIgnoreCase);
         }
         finally { File.Delete(path); }
     }

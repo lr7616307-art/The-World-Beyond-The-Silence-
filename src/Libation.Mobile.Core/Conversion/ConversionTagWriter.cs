@@ -27,7 +27,19 @@ public static class ConversionTagWriter
             track.EmbeddedPictures.Clear();
             track.EmbeddedPictures.Add(PictureInfo.fromBinaryData(t.Cover, PictureInfo.PIC_TYPE.Front));
         }
-        if (includeChapters && t.Chapters.Count > 0)
+        if (includeChapters && t.Chapters.Count > 0 && path.EndsWith(".flac", StringComparison.OrdinalIgnoreCase))
+        {
+            // FLAC keeps chapters as numbered comment fields; ATL's chapter list lost one of them, so write them directly.
+            var n = 0;
+            foreach (var c in t.Chapters.Where(c => !c.IsSection).OrderBy(c => c.StartPositionMilliseconds))
+            {
+                n++;
+                var ts = TimeSpan.FromMilliseconds(Math.Max(0, c.StartPositionMilliseconds));
+                TrySet(track, $"CHAPTER{n:000}", $"{(int)ts.TotalHours:00}:{ts.Minutes:00}:{ts.Seconds:00}.{ts.Milliseconds:000}");
+                TrySet(track, $"CHAPTER{n:000}NAME", c.Title);
+            }
+        }
+        else if (includeChapters && t.Chapters.Count > 0)
         {
             track.Chapters.Clear();
             var list = t.Chapters.Where(c => !c.IsSection).OrderBy(c => c.StartPositionMilliseconds).ToList();
