@@ -35,7 +35,7 @@ public sealed class AndroidBackgroundWorkService : Service
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
         // Foreground first: Android requires it after StartForegroundService, even if we stop at once.
-        StartForeground(NotificationId, Build());
+        StartForeground(NotificationId, BuildNotification());
         if (BackgroundWork.Count > 0)
         {
             Acquire();
@@ -49,12 +49,12 @@ public sealed class AndroidBackgroundWorkService : Service
         return StartCommandResult.NotSticky;
     }
 
-    private Notification Build()
+    private Notification BuildNotification()
     {
-        if (global::Android.OS.Build.VERSION.SdkInt >= BuildVersionCodes.O
+        if (Build.VERSION.SdkInt >= BuildVersionCodes.O
             && GetSystemService(NotificationService) is NotificationManager manager)
             manager.CreateNotificationChannel(new NotificationChannel(ChannelId, "Background work", NotificationImportance.Low));
-        var builder = global::Android.OS.Build.VERSION.SdkInt >= BuildVersionCodes.O
+        var builder = Build.VERSION.SdkInt >= BuildVersionCodes.O
             ? new Notification.Builder(this, ChannelId)
             : new Notification.Builder(this);
         var open = PackageManager?.GetLaunchIntentForPackage(PackageName!);
