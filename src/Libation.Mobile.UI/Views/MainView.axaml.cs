@@ -83,10 +83,20 @@ public partial class MainView : UserControl
     private readonly IDownloadQueue? _downloadQueue;
     private readonly DownloadQueueWorker? _downloadWorker;
     private readonly IAudioDownloadCompletionHandler? _downloadCompletionHandler;
-    private CancellationTokenSource? _downloadRunCts;
-    private TaskCompletionSource? _downloadRunCompletion;
-    private readonly System.Threading.SemaphoreSlim _downloadRunGate = new(1, 1);
-    private bool _downloadQueueRestartRequested;
+    // The run state is static: a recreated view must see (and control) downloads an earlier view started.
+    private static CancellationTokenSource? _downloadRunCts;
+    private static TaskCompletionSource? _downloadRunCompletion;
+    private static readonly System.Threading.SemaphoreSlim _downloadRunGate = new(1, 1);
+    private static bool _downloadQueueRestartRequested;
+
+    /// <summary>Everything that owns running work. Built once per process and reused by every view.</summary>
+    private sealed record AppCore(MainViewModel ViewModel, IDownloadQueue Queue, DownloadQueueWorker Worker,
+        IAudioDownloadCompletionHandler Completion, TelegramCatalogueService? Telegram);
+    private static AppCore? _core;
+
+    private static IStorageProvider? LiveStorageProvider()
+        => _activeView is not null && _activeView.TryGetTarget(out var view) ? view.CurrentStorageProvider() : _lastStorageProvider;
+
     private string? _playingAudiobookId;
     private long _playbackSessionGeneration;
     private readonly DispatcherTimer _playbackProgressTimer = new(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(250) };
@@ -157,10 +167,8 @@ public partial class MainView : UserControl
         DiagnosticLog.Write("startup step 'Audible sign-in panel attached' completed");
     }
 
-    public MainView()
+    private AppCore BuildCore()
     {
-        DiagnosticLog.Write("app view created");
-        _stallWatchdog = new UiStallWatchdog();
         var dataDirectory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var downloadTempDirectory = string.IsNullOrWhiteSpace(PlatformPersistentDownloadDirectory)
             ? Path.Combine(dataDirectory, "download-temp")
@@ -173,8 +181,7 @@ public partial class MainView : UserControl
         var repository = new JsonLibraryRepository(Path.Combine(dataDirectory, "library.json"));
         var queue = MeasureStartupStep("download queue factory", () => PlatformDownloadQueueFactory?.Invoke())
             ?? new JsonDownloadQueue(Path.Combine(dataDirectory, "download-queue.json"));
-        _downloadQueue = queue;
-        var provider = MeasureStartupStep("library provider factory", () => PlatformLibraryCatalogProviderFactory?.Invoke());
+                var provider = MeasureStartupStep("library provider factory", () => PlatformLibraryCatalogProviderFactory?.Invoke());
         var syncService = provider is null ? null : new LibrarySyncService(provider, repository);
         var syncStateStore = new JsonSyncStateStore(Path.Combine(dataDirectory, "library-sync-state.json"));
         var downloadSettingsStore = new JsonDownloadSettingsStore(Path.Combine(dataDirectory, "download-settings.json"));
@@ -188,33 +195,31 @@ public partial class MainView : UserControl
             () => constructedViewModel?.CurrentDownloadSettings.DeleteArchivesAfterImport ?? false));
         var telegramMessageSource = MeasureStartupStep("Telegram message source factory", () => PlatformTelegramMessageSourceFactory?.Invoke());
         var audiobookBayAccountService = MeasureStartupStep("Audiobook Bay account factory", () => PlatformAudiobookBayAccountServiceFactory?.Invoke());
-        _telegramCatalogue = telegramMessageSource is { } catalogueSource
+        var telegramCatalogue = telegramMessageSource is { } catalogueSource
             ? new TelegramCatalogueService(catalogueSource, telegramStore, repository) { CoverDirectory = coverDirectory }
             : null;
-        _viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
+        var viewModel = new MainViewModel(repository, queue, syncService, audioImport, new CoverArtImportService(coverDirectory),
             syncStateStore, PlatformWidevineDiagnosticFactory, new AudiobookFileImportService(audioImport, coverDirectory),
             MeasureStartupStep("audiobook details provider factory", () => PlatformAudiobookDetailsProviderFactory?.Invoke()), downloadSettingsStore,
             MeasureStartupStep("Telegram account factory", () => PlatformTelegramAccountServiceFactory?.Invoke()),
-            _telegramCatalogue,
+            telegramCatalogue,
             torrentServices?.Library,
             audiobookBayAccountService);
-        constructedViewModel = _viewModel;
-        _viewModel.TelegramUploader = telegramMessageSource as ITelegramUploader;
-        _viewModel.AudibleLibraryAddPage = MeasureStartupStep("Audible library add factory", () => PlatformAudibleLibraryAddPageFactory?.Invoke());
-        _viewModel.AudibleMarketplaceProvider = PlatformAudibleMarketplaceProvider;
-        _viewModel.UniversalArchiveSearchProvider = SearchArchiveOrgUniversalAsync;
+        constructedViewModel = viewModel;
+        viewModel.TelegramUploader = telegramMessageSource as ITelegramUploader;
+        viewModel.AudibleLibraryAddPage = MeasureStartupStep("Audible library add factory", () => PlatformAudibleLibraryAddPageFactory?.Invoke());
+        viewModel.AudibleMarketplaceProvider = PlatformAudibleMarketplaceProvider;
         var downloadPublisher = new StorageFolderAudioDownloadPublisher(
-            () => CurrentStorageProvider(),
+            () => LiveStorageProvider(),
             downloadSettingsStore, repository, audioImport,
             new AudiobookFileImportService(audioImport, coverDirectory),
             new CoverArtImportService(coverDirectory));
-        _downloadCompletionHandler = downloadPublisher;
-        var ordinaryDownloadSource = new QueuedHttpsAudioDownloadSource(Path.Combine(downloadTempDirectory, "download-staging"));
+                var ordinaryDownloadSource = new QueuedHttpsAudioDownloadSource(Path.Combine(downloadTempDirectory, "download-staging"));
         var routedDownloadSource = new RoutedAudioDownloadSource(
             ordinaryDownloadSource,
             cancellationToken => PlatformAudibleDownloadSourceFactory is null
                 ? Task.FromResult<IAuthorizedAudioDownloadSource?>(null)
-                : PlatformAudibleDownloadSourceFactory(_viewModel.CurrentDownloadSettings.AudibleQuality, cancellationToken));
+                : PlatformAudibleDownloadSourceFactory(viewModel.CurrentDownloadSettings.AudibleQuality, cancellationToken));
         var directFetcher = MeasureStartupStep("direct audiobook fetcher factory", () => PlatformDirectAudiobookFetcherFactory?.Invoke());
         if (directFetcher is not null)
             directFetcher.BookInfoLookup = async (queueItem, lookupToken) =>
@@ -226,23 +231,47 @@ public partial class MainView : UserControl
                     : new DirectBookInfo(match.Title, match.Author, match.Narrator, match.Series,
                         match.Description, match.CoverImageUrl);
             };
-        _downloadWorker = new DownloadQueueWorker(
+        var worker = new DownloadQueueWorker(
             queue,
             new AudioFileDownloader(new HttpClient { Timeout = Timeout.InfiniteTimeSpan }),
             routedDownloadSource,
             downloadPublisher,
             directFetcher,
-            () => _viewModel.CurrentDownloadSettings.AudibleQuality,
+            () => viewModel.CurrentDownloadSettings.AudibleQuality,
             new[]
             {
                 MeasureStartupStep("Telegram transport factory", () => PlatformTelegramTransportFactory?.Invoke(
                     telegramStore, Path.Combine(downloadTempDirectory, "telegram-staging"),
-                    () => _viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport)),
+                    () => viewModel.CurrentDownloadSettings.DeleteArchivesAfterImport)),
                 torrentServices?.Transport,
                 new LibriVoxDownloadTransport(new LibriVoxCatalogueService(),
                     Path.Combine(downloadTempDirectory, "librivox-staging")),
                 CreateArchiveOrgDownloadTransport(downloadTempDirectory)
             }.OfType<IDownloadTransport>().ToArray());
+        return new AppCore(viewModel, queue, worker, downloadPublisher, telegramCatalogue);
+    }
+
+    public MainView()
+    {
+        DiagnosticLog.Write("app view created");
+        _stallWatchdog = new UiStallWatchdog();
+        // Reopening the app builds a new view; the work-owning objects are kept from the first one.
+        if (_core is null)
+        {
+            _core = BuildCore();
+        }
+        else
+        {
+            DiagnosticLog.Write("app view recreated; reusing the running app core");
+            if (_activeView is not null && _activeView.TryGetTarget(out var previous)) previous.DataContext = null;
+            _core.ViewModel.DetachViewHandlers();
+        }
+        _viewModel = _core.ViewModel;
+        _downloadQueue = _core.Queue;
+        _downloadWorker = _core.Worker;
+        _downloadCompletionHandler = _core.Completion;
+        _telegramCatalogue = _core.Telegram;
+        _viewModel.UniversalArchiveSearchProvider = SearchArchiveOrgUniversalAsync;
         // The platform player adapter is created after the first Home frame.
         InitializeComponent();
         DiagnosticLog.Write($"startup milestone: MainView constructed and XAML loaded in {_viewConstructionClock.ElapsedMilliseconds}ms");
@@ -3956,9 +3985,9 @@ public partial class MainView : UserControl
             _viewModel.ReportDownloadSettingsStatus("The download is still stopping. Tap Remove again in a moment.");
     }
 
-    private string? _preferredNextDownloadId;
-    private Action? _spawnExtraDownloadSlot;
-    private bool _pauseForRemoval;
+    private static string? _preferredNextDownloadId;
+    private static Action? _spawnExtraDownloadSlot;
+    private static bool _pauseForRemoval;
 
     private async Task StartPendingDownloadsAsync(string? preferredId = null)
     {

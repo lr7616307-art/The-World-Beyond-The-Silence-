@@ -39,6 +39,7 @@ public class MainActivity : AvaloniaMainActivity
 
     protected override void OnDestroy()
     {
+        Libation.Mobile.Core.DiagnosticLog.Write($"lifecycle: activity destroyed (finishing={IsFinishing}, background jobs={Libation.Mobile.Core.BackgroundWork.Count})");
         Libation.Mobile.Core.PlayerSettingsStore.Changed -= OnPlayerSettingsChanged;
         base.OnDestroy();
     }
@@ -60,6 +61,7 @@ public class MainActivity : AvaloniaMainActivity
     {
         Current = this;
         Libation.Mobile.Core.DiagnosticLog.Write($"startup milestone: MainActivity OnCreate entered at {ColdStartClock.ElapsedMilliseconds}ms");
+        Libation.Mobile.Core.DiagnosticLog.Write($"lifecycle: activity created (restored={savedInstanceState is not null}, process age={ColdStartClock.ElapsedMilliseconds}ms, background jobs={Libation.Mobile.Core.BackgroundWork.Count})");
         base.OnCreate(savedInstanceState);
 
         // Keep Android document-provider access validation aligned with playback.

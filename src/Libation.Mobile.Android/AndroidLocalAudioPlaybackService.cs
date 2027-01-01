@@ -1889,6 +1889,13 @@ public sealed class AndroidLocalAudioPlaybackService : Service, IPlayerListener
     public override void OnTaskRemoved(Intent? rootIntent)
     {
         SavePlaybackSnapshot();
+        // Swiping the app away must not stop a book that is playing: the foreground service carries on.
+        if (_player?.PlayWhenReady == true)
+        {
+            Libation.Mobile.Core.DiagnosticLog.Write("app removed from Recents while playing; playback continues");
+            base.OnTaskRemoved(rootIntent);
+            return;
+        }
         StopPauseGraceTimer();
         KeepOrRemoveNotificationOnStop();
         base.OnTaskRemoved(rootIntent);

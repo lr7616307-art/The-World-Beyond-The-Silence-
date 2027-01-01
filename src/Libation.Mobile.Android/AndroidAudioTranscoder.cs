@@ -100,6 +100,8 @@ public static class AndroidAudioTranscoder
         ? Math.Clamp(Environment.ProcessorCount - 2, 2, 6)
         : Math.Clamp(Environment.ProcessorCount / 2, 2, 4);
 
+    private static int _runningConversions;
+
     /// <summary>Time spent decoding and encoding, added up over all workers, for the benchmark line.</summary>
     private sealed class Timings
     {
@@ -108,10 +110,17 @@ public static class AndroidAudioTranscoder
 
     private static void Run(TranscodeJob job, IProgress<double> progress, CancellationToken ct)
     {
+        var share = Interlocked.Increment(ref _runningConversions);
+        try { RunShared(job, progress, ct, share); }
+        finally { Interlocked.Decrement(ref _runningConversions); }
+    }
+
+    private static void RunShared(TranscodeJob job, IProgress<double> progress, CancellationToken ct, int share)
+    {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var (durationUs, sourceMime) = ProbeSource(job.SourcePath);
         var ranges = PlanRanges(job, durationUs);
-        var workers = ranges.Count == 1 ? 1 : Math.Min(Workers(job.Format), ranges.Count);
+        var workers = ranges.Count == 1 ? 1 : Math.Min(Math.Max(1, Workers(job.Format) / share), ranges.Count);
         var timings = new Timings();
         void Bench()
         {

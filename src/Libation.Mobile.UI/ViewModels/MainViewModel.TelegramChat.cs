@@ -22,6 +22,15 @@ public sealed partial class MainViewModel
 
     public event Action? TgScrollToBottomRequested;
     public event Action? TgIncomingMessageAppended;
+
+    /// <summary>Drops the subscriptions of a discarded view before a new one attaches to this view model.</summary>
+    public void DetachViewHandlers()
+    {
+        PropertyChanged = null;
+        TgScrollToBottomRequested = null;
+        TgIncomingMessageAppended = null;
+        AudiobookBayPageLoaded = null;
+    }
     private bool _telegramLiveUpdatesAttached;
 
     private void AttachTelegramLiveUpdates()
@@ -716,6 +725,7 @@ public sealed partial class MainViewModel
         row.State = TelegramDownloadState.Downloading;
         TelegramDownloadNotify(row, "Downloading… 0%", true);
         var file = row.File;
+        var work = BackgroundWork.Begin("telegram download");
         _ = Task.Run(async () =>
         {
             string temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "vorath-dl-" + Guid.NewGuid().ToString("N") + System.IO.Path.GetExtension(row.Name));
@@ -773,7 +783,11 @@ public sealed partial class MainViewModel
                 OnUi(() => { row.Error = reason; row.State = TelegramDownloadState.Failed; SaveTelegramDownloads(); });
                 TelegramDownloadNotify(row, "Download failed: " + reason, false);
             }
-            finally { try { System.IO.File.Delete(temp); } catch (Exception) { } }
+            finally
+            {
+                try { System.IO.File.Delete(temp); } catch (Exception) { }
+                work.Dispose();
+            }
         });
     }
 }

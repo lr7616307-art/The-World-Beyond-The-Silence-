@@ -43,14 +43,14 @@ public static class AudioConversion
     public static int PresetKbps(ConvertFormat f, ConvertQuality q) => q switch
     {
         ConvertQuality.Small => 32,
-        ConvertQuality.Normal => 64,
-        ConvertQuality.High => f == ConvertFormat.Mp3 ? 128 : 96,
-        _ => 64
+        ConvertQuality.Normal => 48,
+        ConvertQuality.High => 64,
+        _ => 48
     };
 
     public static bool PresetMono(ConvertQuality q) => q is ConvertQuality.Small or ConvertQuality.Normal;
 
-    public static int ClampKbps(int kbps) => Math.Clamp(kbps, 16, 320);
+    public static int ClampKbps(int kbps) => Math.Clamp(kbps, 16, 64);
 
     public static long EstimateBytes(long durationMs, int kbps) => durationMs <= 0 ? 0 : durationMs * kbps * 1000L / 8000L;
 

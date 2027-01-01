@@ -176,6 +176,7 @@ public sealed partial class MainViewModel
             OnDetailsSent = () => { record.DetailsSent = true; SaveUploads(); },
             OnPartSent = n => { record.PartsSent = n; SaveUploads(); OnUi(() => row.Status = $"Uploading · {n} of {record.AudioPaths.Count} files sent"); }
         };
+        var work = BackgroundWork.Begin("telegram upload");
         _ = Task.Run(async () =>
         {
             try
@@ -199,6 +200,7 @@ public sealed partial class MainViewModel
                 OnUi(() => { row.Status = message; row.State = TelegramUploadState.Failed; SaveUploads(); });
                 notify?.Invoke(record.Id, record.Title, "Upload failed: " + message, false, null, null);
             }
+            finally { work.Dispose(); }
         });
     }
 }

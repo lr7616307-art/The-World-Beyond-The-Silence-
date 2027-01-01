@@ -147,6 +147,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         MainView.PlatformLibraryCatalogProviderFactory =
             () => new SavedIdentityAudibleCatalogProvider(snapshots);
         MainView.PlatformUploadNotificationAction = AndroidUploadNotifier.Notify;
+        Libation.Mobile.Core.BackgroundWork.ActiveChanged = active => AndroidBackgroundWorkService.Signal(this, active);
         MainView.PlatformDownloadNotificationAction = AndroidFileTransfers.Notify;
         MainView.PlatformSaveToDownloadsFunc = AndroidFileTransfers.SaveToDownloads;
         MainView.PlatformCancelNotificationAction = id =>

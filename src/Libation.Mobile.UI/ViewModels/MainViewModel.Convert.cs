@@ -10,10 +10,14 @@ public sealed partial class MainViewModel
     private string _convertOperation = "compress";
     private ConvertFormat _convertFormat = ConvertFormat.M4b;
     private ConvertQuality _convertQuality = ConvertQuality.Normal;
-    private int _convertCustomKbps = 64;
+    private int _convertCustomKbps = 48;
     private bool _convertKeepMetadata = true;
     private bool _convertReplace;
-    private bool _convertBusy;
+    private int _convertRunning;
+    // Two at a time keeps decoder instances and memory within what small phones can give.
+    private readonly SemaphoreSlim _convertSlots = new(2, 2);
+    private int _convertNotificationCounter = 7000;
+    private readonly HashSet<string> _reservedOutputs = new(StringComparer.Ordinal);
     private string _convertStatus = string.Empty;
     private readonly Dictionary<int, CancellationTokenSource> _convertJobs = new();
     private HashSet<string> _autoSnapshot = new();
@@ -35,8 +39,7 @@ public sealed partial class MainViewModel
     public string ConvertCustomLabel => $"Custom – {_convertCustomKbps} kbps";
     public bool ConvertKeepMetadata => _convertKeepMetadata;
     public bool ConvertReplace => _convertReplace;
-    public bool ConvertBusy => _convertBusy;
-    public bool ConvertIdle => !_convertBusy;
+    public bool ConvertBusy => _convertRunning > 0;
     public string ConvertStatus => _convertStatus;
     public string ConvertTitle => _convertBook?.Title ?? string.Empty;
     public string ConvertAuthor => _convertBook?.Author ?? string.Empty;
@@ -92,7 +95,7 @@ public sealed partial class MainViewModel
             nameof(ConvertFormatM4b), nameof(ConvertFormatMp3), nameof(ConvertFormatM4a),
             nameof(ConvertQualitySmall), nameof(ConvertQualityNormal), nameof(ConvertQualityHigh), nameof(ConvertQualityCustom),
             nameof(ConvertSmallLabel), nameof(ConvertNormalLabel), nameof(ConvertHighLabel), nameof(ConvertCustomLabel),
-            nameof(ConvertKeepMetadata), nameof(ConvertReplace), nameof(ConvertBusy), nameof(ConvertIdle), nameof(ConvertStatus),
+            nameof(ConvertKeepMetadata), nameof(ConvertReplace), nameof(ConvertBusy), nameof(ConvertStatus),
             nameof(ConvertTitle), nameof(ConvertAuthor), nameof(ConvertOriginalLine), nameof(ConvertEstimate) })
             OnPropertyChanged(n);
     }
@@ -110,14 +113,14 @@ public sealed partial class MainViewModel
         _convertOperation = "compress";
         _convertFormat = ext == ".mp3" ? ConvertFormat.Mp3 : ConvertFormat.M4b;
         _convertQuality = ConvertQuality.Normal;
-        _convertCustomKbps = 64;
+        _convertCustomKbps = 48;
         _convertKeepMetadata = true; _convertReplace = false; _convertStatus = string.Empty;
         _isConvertPageVisible = true;
         _isBookMenuVisible = false; OnPropertyChanged(nameof(IsBookMenuVisible));
         RaiseConvert();
     }
 
-    public void CloseConvertPage() { if (_convertBusy) { } _isConvertPageVisible = false; RaiseConvert(); }
+    public void CloseConvertPage() { _isConvertPageVisible = false; RaiseConvert(); }
     public void SetConvertOperation(string op)
     {
         _convertOperation = op;
@@ -133,16 +136,15 @@ public sealed partial class MainViewModel
 
     public async Task StartConvertAsync()
     {
-        if (_convertBook is null || _convertBusy) return;
+        if (_convertBook is null) return;
         var book = _convertBook;
         var format = _convertFormat; var kbps = CurrentKbps();
-        var mono = _convertQuality is ConvertQuality.Small or ConvertQuality.Normal || (_convertQuality == ConvertQuality.Custom && kbps <= 64);
+        var mono = _convertQuality is ConvertQuality.Small or ConvertQuality.Normal || (_convertQuality == ConvertQuality.Custom && kbps <= 48);
         var keepMeta = _convertKeepMetadata; var replace = _convertReplace;
-        _convertBusy = true; _convertStatus = string.Empty;
+        _convertStatus = string.Empty;
         // Everything from here on is shown in the notification, so the page closes at once.
         _isConvertPageVisible = false; RaiseConvert();
         var ok = await ConvertBookAsync(book, format, kbps, mono, keepMeta, replace);
-        _convertBusy = false;
         _convertStatus = ok.Message;
         AudioImportStatus = ok.Message;
         RaiseConvert();
@@ -157,19 +159,34 @@ public sealed partial class MainViewModel
             return (false, "MP3 is not available in this build. Choose M4B or M4A.");
         HookNotificationActions();
         var notify = Views.MainView.PlatformDownloadNotificationAction;
-        var notificationId = 7000 + Math.Abs(book.Id.GetHashCode() % 900);
+        var notificationId = Interlocked.Increment(ref _convertNotificationCounter);
         var cts = new CancellationTokenSource();
         lock (_convertJobs) _convertJobs[notificationId] = cts;
         var started = DateTime.UtcNow;
         var label = AudioConversion.Label(format);
         var rateText = kbps + " kbps";
         var created = new List<string>();
+        var reserved = new List<string>();
+        var holdsSlot = false;
+        using var work = BackgroundWork.Begin("conversion");
+        Interlocked.Increment(ref _convertRunning);
+        OnUi(RaiseConvert);
         try
         {
+            if (_convertSlots.CurrentCount == 0)
+                notify?.Invoke(notificationId, book.Title, "Waiting for another conversion to finish…", true, null, null);
+            await _convertSlots.WaitAsync(cts.Token);
+            holdsSlot = true;
+            started = DateTime.UtcNow;
             var sources = book.Tracks.Count > 0 ? book.Tracks.Select(t => t.Path).ToList() : new List<string> { book.AudioFilePath! };
             var totalMs = ChapterImportRules.LocalDurationMs(book);
             var dir = AudioConversion.OutputDirectory?.Invoke() ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "converted");
             Directory.CreateDirectory(dir);
+            if (Volatile.Read(ref _convertRunning) == 1)
+            {
+                // Nothing else is converting, so any temporary output here was left by a killed process.
+                foreach (var stale in Directory.EnumerateFiles(dir, ".converting-*")) TryDeleteFile(stale);
+            }
             var cover = ReadCoverBytes(book);
             var asin = AudiobookIds.IsAudible(book.Id) ? book.Id[AudiobookIds.AudiblePrefix.Length..] : string.Empty;
             var tags = new ConvertTags(book.Title, book.Author, book.Narrator, book.Series, book.Description, book.Genre, book.ReleaseDate,
@@ -179,8 +196,17 @@ public sealed partial class MainViewModel
             for (var i = 0; i < sources.Count; i++)
             {
                 var name = sources.Count > 1 ? $"{stem} {i + 1:00}" : stem;
-                var output = Path.Combine(dir, name + AudioConversion.Extension(format));
-                var n = 1; while (File.Exists(output)) output = Path.Combine(dir, $"{name} ({++n}){AudioConversion.Extension(format)}");
+                var final = Path.Combine(dir, name + AudioConversion.Extension(format));
+                lock (_reservedOutputs)
+                {
+                    var n = 1;
+                    while (File.Exists(final) || _reservedOutputs.Contains(final))
+                        final = Path.Combine(dir, $"{name} ({++n}){AudioConversion.Extension(format)}");
+                    _reservedOutputs.Add(final);
+                }
+                reserved.Add(final);
+                // Work in a temporary file; it gets the real name only after it passes the check.
+                var output = Path.Combine(dir, ".converting-" + Guid.NewGuid().ToString("N") + AudioConversion.Extension(format));
                 created.Add(output);
                 var index = i; var count = sources.Count;
                 var job = new TranscodeJob(sources[i], output, format, kbps, mono, keepMeta ? tags : tags with { Cover = null, Chapters = Array.Empty<AudiobookChapter>(), Description = string.Empty });
@@ -193,7 +219,7 @@ public sealed partial class MainViewModel
                     var pct = (int)(overall * 100);
                     var elapsed = (DateTime.UtcNow - started).TotalSeconds;
                     var left = overall > 0.02 && elapsed > 3 ? TimeSpan.FromSeconds(elapsed / overall - elapsed) : (TimeSpan?)null;
-                    var text = $"Converting to {label} ({rateText}) · {pct}%" + (left is { } l ? $" · {(int)l.TotalMinutes}:{l.Seconds:00} left" : string.Empty);
+                    var text = $"Converting to {label} ({rateText}) · {pct}% · {(int)elapsed / 60}:{(int)elapsed % 60:00} elapsed" + (left is { } l ? $" · {(int)l.TotalMinutes}:{l.Seconds:00} left" : string.Empty);
                     notify?.Invoke(notificationId, book.Title, text, true, null, null);
                     OnUi(() => { _convertStatus = $"Converting… {pct}%"; OnPropertyChanged(nameof(ConvertStatus)); });
                 });
@@ -209,7 +235,9 @@ public sealed partial class MainViewModel
                 if (!check.Ok && actual > 0 && stored > 0) { var second = ConversionTagWriter.Verify(output, stored, chapterCount); if (second.Ok) check = second; }
                 DiagnosticLog.Write($"convert: {label} {kbps}k mono={mono} part {i + 1}/{count} verify={(check.Ok ? "ok" : "FAILED")} {check.Detail}");
                 if (!check.Ok) throw new IOException("The converted file did not pass the check: " + check.Detail);
-                newTracks.Add(new AudioTrack(output, expected, book.Tracks.Count > 0 ? book.Tracks[i].Title : string.Empty));
+                File.Move(output, final);
+                created[i] = final;
+                newTracks.Add(new AudioTrack(final, expected, book.Tracks.Count > 0 ? book.Tracks[i].Title : string.Empty));
             }
             var size = created.Sum(f => new FileInfo(f).Length);
             Audiobook result;
@@ -254,7 +282,14 @@ public sealed partial class MainViewModel
             notify?.Invoke(notificationId, book.Title, msg, false, null, null);
             return (false, msg);
         }
-        finally { lock (_convertJobs) _convertJobs.Remove(notificationId); }
+        finally
+        {
+            if (holdsSlot) _convertSlots.Release();
+            lock (_reservedOutputs) foreach (var path in reserved) _reservedOutputs.Remove(path);
+            lock (_convertJobs) _convertJobs.Remove(notificationId);
+            Interlocked.Decrement(ref _convertRunning);
+            OnUi(RaiseConvert);
+        }
     }
 
     public void CancelCurrentConvert()

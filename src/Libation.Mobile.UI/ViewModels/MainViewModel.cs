@@ -3227,12 +3227,21 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
     }
 
+    private bool _startupCompleted;
+
     /// <summary>Completes non-critical startup work after Home is already interactive.</summary>
     public async Task CompleteStartupInitializationAsync(CancellationToken cancellationToken = default)
     {
         await _loadGate.WaitAsync(cancellationToken);
         try
         {
+            // A recreated view reuses this view model; restoring twice would duplicate rows of running transfers.
+            if (_startupCompleted)
+            {
+                await ReloadQueueAsync(cancellationToken);
+                return;
+            }
+            _startupCompleted = true;
             RestoreTelegramUploads();
             await LoadDownloadSettingsAsync(cancellationToken);
             await LoadTelegramStateAsync(cancellationToken);
@@ -3785,8 +3794,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             AudioImportStatus = "Audiobook import cancelled.";
             return ImportOutcome.Failed;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            DiagnosticLog.Write($"import failed {fileName}: {ex.GetType().Name}: {ex.Message}");
             AudioImportStatus = "Could not import this audiobook. Check that the file is a supported audio format and try again.";
             return ImportOutcome.Failed;
         }

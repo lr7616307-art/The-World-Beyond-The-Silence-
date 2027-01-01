@@ -22,5 +22,8 @@
     <service android:name="org.libationmobile.app.AndroidDownloadNotificationService"
              android:exported="false"
              android:foregroundServiceType="dataSync" />
+    <service android:name="org.libationmobile.app.AndroidBackgroundWorkService"
+             android:exported="false"
+             android:foregroundServiceType="dataSync" />
   </application>
 </manifest>

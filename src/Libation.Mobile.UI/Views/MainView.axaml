@@ -2744,7 +2744,7 @@
                 </Border>
                 <TextBlock Text="{Binding ConvertEstimate}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource T_A68CFF}" HorizontalAlignment="Center"/>
                 <TextBlock Text="{Binding ConvertStatus}" FontSize="12" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"/>
-                <Button Content="Start Conversion" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="17" Padding="14,13" IsEnabled="{Binding ConvertIdle}" Click="StartConvertClicked"/>
+                <Button Content="Start Conversion" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" FontSize="17" Padding="14,13" Click="StartConvertClicked"/>
                 <Button Content="Cancel conversion" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsVisible="{Binding ConvertBusy}" Click="CancelConvertClicked"/>
                 <TextBlock Text="Conversion keeps running in the background. You can follow it in the notification bar." FontSize="11" Opacity="0.62" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"/>
               </StackPanel>

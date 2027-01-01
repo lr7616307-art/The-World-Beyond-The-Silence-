@@ -104,11 +104,17 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(audiobookId);
         ArgumentException.ThrowIfNullOrWhiteSpace(reference);
-        var fallbackTitle = Path.GetFileNameWithoutExtension(fileName);
+        // Some file managers give a name without an audio extension: go by the file's content then.
+        var knownName = LocalAudioImportService.IsSupportedFileName(fileName);
+        var fallbackTitle = knownName ? Path.GetFileNameWithoutExtension(fileName) : fileName;
+        string? detected;
+        using (var probe = source.CanSeek ? null : AudioPath.TryOpenSeekable(reference))
+            detected = AudioSniffer.DetectExtension(probe ?? (source.CanSeek ? source : null));
+        if (!knownName && detected is not null) fileName += detected;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         try { if (AudioPath.IsReference(reference)) AudioPath.ReferencePersister?.Invoke(reference); } catch (Exception) { }
         var persistMs = clock.ElapsedMilliseconds;
-        var result = await Task.Run(() =>
+        AudiobookImportResult Read()
         {
             // Prefer a real seekable descriptor over the picker's stream: some providers hand back
             // non-seekable streams, which used to force a full temporary copy of the audio file.
@@ -150,6 +156,21 @@ public sealed class AudiobookFileImportService(LocalAudioImportService audioImpo
             finally
             {
                 try { File.Delete(temporary); } catch (Exception) { }
+            }
+        }
+
+        var result = await Task.Run(() =>
+        {
+            try { return Read(); }
+            catch (Exception ex) when (detected is not null && !cancellationToken.IsCancellationRequested)
+            {
+                // The content is recognisably audio, so unreadable tags must not block the import.
+                DiagnosticLog.Write($"import without tags {fileName}: {ex.GetType().Name}: {ex.Message}");
+                long size = 0;
+                try { if (source.CanSeek) size = source.Length; } catch (Exception) { }
+                var named = BookNameResolver.Resolve(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, fileName);
+                return new AudiobookImportResult(reference, named.Title, named.Author, string.Empty, string.Empty,
+                    string.Empty, size, null, Array.Empty<AudiobookChapter>());
             }
         }, cancellationToken);
         DiagnosticLog.Write($"import timing {fileName}: persist={persistMs}ms metadata+cover+chapters={clock.ElapsedMilliseconds - persistMs}ms total={clock.ElapsedMilliseconds}ms chapters={result.Chapters.Count}");
